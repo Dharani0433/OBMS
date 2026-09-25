@@ -1,0 +1,73 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny catch-all to prevent unintended data access
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Validation helper for bloodBanks entity
+    function isValidBloodBank(data) {
+      return data.keys().hasAll([
+        'bankId', 'name', 'address', 'city', 'state',
+        'contactNumber', 'email', 'operatingStatus', 'isActive',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'bankId', 'name', 'address', 'city', 'state',
+        'contactNumber', 'email', 'operatingStatus', 'operatingHours',
+        'isActive', 'createdAt', 'updatedAt'
+      ]) &&
+      data.bankId is string && data.bankId.size() > 0 && data.bankId.size() <= 100 &&
+      data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
+      data.address is map &&
+      data.city is string && data.city.size() > 0 && data.city.size() <= 100 &&
+      data.state is string && data.state.size() > 0 && data.state.size() <= 100 &&
+      data.contactNumber is string && data.contactNumber.size() > 0 && data.contactNumber.size() <= 50 &&
+      data.email is string && data.email.size() > 0 && data.email.size() <= 150 &&
+      (data.operatingStatus == 'OPEN' || data.operatingStatus == 'CLOSED') &&
+      (!('operatingHours' in data) || data.operatingHours is map) &&
+      data.isActive is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Existing donors collection
+    match /donors/{donorId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && isValidId(donorId);
+    }
+
+    // Newly added bloodBanks collection with Auto-ID
+    match /bloodBanks/{bloodBankId} {
+      allow read: if true;
+      allow create: if isSignedIn() &&
+        isValidId(bloodBankId) &&
+        isValidBloodBank(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+        isValidId(bloodBankId) &&
+        isValidBloodBank(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isSignedIn() && isValidId(bloodBankId);
+    }
+  }
+}
