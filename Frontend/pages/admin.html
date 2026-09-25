@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Dashboard - OBMS | National Blood Management System</title>
+  <meta name="description" content="Central administration console for monitoring donors, blood inventory, hospital requisitions, and centres.">
+
+  <!-- Google Fonts Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Font Awesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+  <!-- Bootstrap 5 CSS -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
+  <!-- Chart.js for lightweight, beautiful visual reports -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <!-- Custom Stylesheets -->
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <link rel="stylesheet" href="../assets/css/dashboard.css">
+  <link rel="stylesheet" href="../assets/css/responsive.css">
+</head>
+<body>
+
+  <!-- Mobile Drawer Backdrop -->
+  <div class="sidebar-backdrop"></div>
+
+  <div class="dashboard-layout">
+    <!-- ADMIN SIDEBAR -->
+    <aside class="dashboard-sidebar">
+      <div class="sidebar-brand">
+        <a href="index.html" class="brand-logo">
+          <div class="brand-icon" style="background:#0f172a;">
+            <i class="fa-solid fa-shield-halved text-danger"></i>
+          </div>
+          <div>
+            <span>OBMS<span class="text-crimson">.</span></span>
+            <span class="brand-tagline">Admin Console</span>
+          </div>
+        </a>
+      </div>
+
+      <div class="sidebar-content">
+        <div class="sidebar-section-title">Core Management</div>
+        <ul class="sidebar-menu">
+          <li>
+            <a href="admin.html" class="sidebar-link active">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-chart-line"></i><span>Dashboard</span></span>
+            </a>
+          </li>
+          <li>
+            <a href="#usersSection" class="sidebar-link">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-users"></i><span>Users</span></span>
+            </a>
+          </li>
+          <li>
+            <a href="donor.html" class="sidebar-link">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-hand-holding-heart"></i><span>Donors</span></span>
+            </a>
+          </li>
+          <li>
+            <a href="recipient.html" class="sidebar-link">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-hospital-user"></i><span>Recipients</span></span>
+            </a>
+          </li>
+          <li>
+            <a href="blood-banks.html" class="sidebar-link">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-hospital"></i><span>Blood Banks</span></span>
+            </a>
+          </li>
+          <li>
+            <a href="inventory.html" class="sidebar-link">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-boxes-stacked"></i><span>Blood Inventory</span></span>
+            </a>
+          </li>
+          <li>
+            <a href="blood-request.html" class="sidebar-link">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-truck-medical"></i><span>Blood Requests</span></span>
+            </a>
+          </li>
+          <li>
+            <a href="donation.html" class="sidebar-link">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-calendar-check"></i><span>Donations</span></span>
+            </a>
+          </li>
+        </ul>
+
+        <div class="sidebar-section-title">System & Governance</div>
+        <ul class="sidebar-menu">
+          <li>
+            <a href="#" class="sidebar-link" onclick="window.OBMS_UI.showToast('Generating consolidated national clinical compliance report (PDF)...', 'info'); return false;">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-file-pdf"></i><span>Reports</span></span>
+            </a>
+          </li>
+          <li>
+            <a href="#" class="sidebar-link" onclick="window.OBMS_UI.showToast('System configuration: API endpoints connected, SSL 256-bit active.', 'info'); return false;">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-sliders"></i><span>Settings</span></span>
+            </a>
+          </li>
+          <li>
+            <a href="#" class="sidebar-link text-danger" onclick="window.OBMS_AUTH.logout(); return false;">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-arrow-right-from-bracket text-danger"></i><span class="text-danger">Logout</span></span>
+            </a>
+          </li>
+        </ul>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-user-card">
+          <div class="sidebar-user-avatar" style="background:#0f172a;color:#ffffff;">A</div>
+          <div class="sidebar-user-info">
+            <h5 class="sidebar-user-name">System Administrator</h5>
+            <p class="sidebar-user-role">Super Admin &bull; Root</p>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ADMIN MAIN BODY -->
+    <div class="dashboard-main">
+      <header class="dashboard-topbar">
+        <div class="topbar-left">
+          <button class="btn btn-sm btn-outline-secondary d-lg-none" id="sidebarToggle" aria-label="Toggle navigation drawer">
+            <i class="fa-solid fa-bars"></i>
+          </button>
+          <h4 class="mb-0 fw-bold">Executive Administrative Command</h4>
+        </div>
+        <div class="topbar-right">
+          <span class="badge-blood badge-status-available"><i class="fa-solid fa-shield"></i> System Healthy</span>
+          <button class="btn-blood-ghost btn-sm" onclick="loadAdminDashboard()">
+            <i class="fa-solid fa-rotate-right"></i> Refresh
+          </button>
+        </div>
+      </header>
+
+      <main class="dashboard-content">
+        <!-- Page Header -->
+        <div class="page-header">
+          <div class="page-header-title">
+            <h1>National Operations Summary</h1>
+            <p>Overall operational telemetry, hospital blood requests, inventory status, and user registry.</p>
+          </div>
+        </div>
+
+        <!-- 8 Statistics Cards -->
+        <div class="row g-3 mb-4">
+          <!-- Total Users -->
+          <div class="col-sm-6 col-lg-3">
+            <div class="metric-card h-100">
+              <div class="metric-header">
+                <span class="metric-label">Total Users</span>
+                <div class="metric-icon-box blue"><i class="fa-solid fa-users"></i></div>
+              </div>
+              <div class="metric-value" id="adminTotalUsers">...</div>
+              <div class="metric-footer"><i class="fa-solid fa-check text-success"></i> Registered accounts</div>
+            </div>
+          </div>
+
+          <!-- Total Donors -->
+          <div class="col-sm-6 col-lg-3">
+            <div class="metric-card h-100">
+              <div class="metric-header">
+                <span class="metric-label">Total Donors</span>
+                <div class="metric-icon-box teal"><i class="fa-solid fa-hand-holding-heart"></i></div>
+              </div>
+              <div class="metric-value" id="adminTotalDonors">...</div>
+              <div class="metric-footer"><i class="fa-solid fa-heart text-danger"></i> Voluntary lifesavers</div>
+            </div>
+          </div>
+
+          <!-- Total Recipients -->
+          <div class="col-sm-6 col-lg-3">
+            <div class="metric-card h-100">
+              <div class="metric-header">
+                <span class="metric-label">Total Recipients</span>
+                <div class="metric-icon-box amber"><i class="fa-solid fa-hospital-user"></i></div>
+              </div>
+              <div class="metric-value" id="adminTotalRecipients">...</div>
+              <div class="metric-footer"><i class="fa-solid fa-hospital text-info"></i> Patients & clinics</div>
+            </div>
+          </div>
+
+          <!-- Blood Banks -->
+          <div class="col-sm-6 col-lg-3">
+            <div class="metric-card h-100">
+              <div class="metric-header">
+                <span class="metric-label">Blood Banks</span>
+                <div class="metric-icon-box red"><i class="fa-solid fa-hospital"></i></div>
+              </div>
+              <div class="metric-value" id="adminBloodBanks">...</div>
+              <div class="metric-footer"><i class="fa-solid fa-building text-secondary"></i> Licensed centers</div>
+            </div>
+          </div>
+
+          <!-- Blood Units -->
+          <div class="col-sm-6 col-lg-3">
+            <div class="metric-card h-100">
+              <div class="metric-header">
+                <span class="metric-label">Blood Units</span>
+                <div class="metric-icon-box red"><i class="fa-solid fa-droplet"></i></div>
+              </div>
+              <div class="metric-value" id="adminBloodUnits">...</div>
+              <div class="metric-footer"><i class="fa-solid fa-vial text-danger"></i> Available in cold chain</div>
+            </div>
+          </div>
+
+          <!-- Pending Requests -->
+          <div class="col-sm-6 col-lg-3">
+            <div class="metric-card h-100">
+              <div class="metric-header">
+                <span class="metric-label">Pending Requests</span>
+                <div class="metric-icon-box amber"><i class="fa-solid fa-hourglass-half"></i></div>
+              </div>
+              <div class="metric-value" id="adminPendingRequests">...</div>
+              <div class="metric-footer"><i class="fa-solid fa-bolt text-warning"></i> Awaiting clearance</div>
+            </div>
+          </div>
+
+          <!-- Emergency Requests -->
+          <div class="col-sm-6 col-lg-3">
+            <div class="metric-card h-100" style="border-left: 4px solid var(--status-out);">
+              <div class="metric-header">
+                <span class="metric-label">Emergency Requests</span>
+                <div class="metric-icon-box red" style="background:#fee2e2;color:#dc2626;"><i class="fa-solid fa-truck-medical"></i></div>
+              </div>
+              <div class="metric-value text-danger" id="adminEmergencyRequests">...</div>
+              <div class="metric-footer text-danger fw-bold"><i class="fa-solid fa-circle-exclamation"></i> Immediate priority</div>
+            </div>
+          </div>
+
+          <!-- Completed Donations -->
+          <div class="col-sm-6 col-lg-3">
+            <div class="metric-card h-100">
+              <div class="metric-header">
+                <span class="metric-label">Completed Donations</span>
+                <div class="metric-icon-box teal"><i class="fa-solid fa-circle-check"></i></div>
+              </div>
+              <div class="metric-value" id="adminCompletedDonations">...</div>
+              <div class="metric-footer"><i class="fa-solid fa-medal text-success"></i> Fulfilled sessions</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Inventory Stock Bar Chart -->
+        <div class="dashboard-panel mb-4">
+          <div class="panel-header">
+            <h3><i class="fa-solid fa-chart-column text-primary"></i> Blood Group Stock Levels (Real-Time Units)</h3>
+            <a href="inventory.html" class="btn-blood-ghost btn-sm">Full Inventory View &rarr;</a>
+          </div>
+          <div class="panel-body">
+            <div style="height: 280px; position: relative;">
+              <canvas id="inventoryChart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3 Recent Tables Grid -->
+        <div class="row g-4 mb-4">
+          <!-- Recent Blood Requests -->
+          <div class="col-lg-6">
+            <div class="dashboard-panel h-100 mb-0">
+              <div class="panel-header">
+                <h3><i class="fa-solid fa-truck-medical text-danger"></i> Recent Blood Requests</h3>
+              </div>
+              <div class="panel-body no-padding" id="adminRequestsTable">
+                <!-- Loaded dynamically via admin.js -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Recent Donations -->
+          <div class="col-lg-6">
+            <div class="dashboard-panel h-100 mb-0">
+              <div class="panel-header">
+                <h3><i class="fa-solid fa-hand-holding-heart text-success"></i> Recent Donations</h3>
+              </div>
+              <div class="panel-body no-padding" id="adminDonationsTable">
+                <!-- Loaded dynamically via admin.js -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Recent Registered Users Table -->
+        <div class="dashboard-panel" id="usersSection">
+          <div class="panel-header">
+            <h3><i class="fa-solid fa-users text-primary"></i> Registered Platform Users</h3>
+            <span class="badge bg-light text-muted border">Donors & Recipients</span>
+          </div>
+          <div class="panel-body no-padding" id="adminUsersTable">
+            <!-- Loaded dynamically via admin.js -->
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="../assets/js/api.js"></script>
+  <script src="../assets/js/auth.js"></script>
+  <script src="../assets/js/main.js"></script>
+  <script src="../assets/js/admin.js"></script>
+</body>
+</html>

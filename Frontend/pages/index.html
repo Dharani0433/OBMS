@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OBMS - Online Blood Management System | Save Lives Through Blood Donation</title>
+  <meta name="description" content="OBMS connects voluntary blood donors, recipients, hospitals, and certified blood banks in real-time to save lives.">
+
+  <!-- Google Fonts Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Font Awesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+  <!-- Bootstrap 5 CSS -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
+
+  <!-- Custom Stylesheets -->
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <link rel="stylesheet" href="../assets/css/responsive.css">
+</head>
+<body>
+
+  <!-- Top Emergency Alert Ribbon -->
+  <aside style="background-color: var(--primary-dark); color: #ffffff; padding: 0.4rem 1rem; font-size: 0.8rem; text-align: center; font-weight: 500;">
+    <i class="fa-solid fa-bell me-1"></i> Emergency Hotline 24/7: <strong>1800-OBMS-BLOOD (1800-626-7256)</strong> &bull; Priority dispatch active nationwide
+  </aside>
+
+  <!-- Navbar -->
+  <header class="obms-navbar">
+    <div class="obms-container">
+      <div class="nav-wrapper">
+        <a href="index.html" class="brand-logo" id="brandLogo">
+          <div class="brand-icon">
+            <i class="fa-solid fa-droplet"></i>
+          </div>
+          <div>
+            <span>OBMS<span class="text-crimson">.</span></span>
+            <span class="brand-tagline">Blood Management</span>
+          </div>
+        </a>
+
+        <ul class="nav-links-public" id="navLinksPublic">
+          <li><a href="index.html" class="active">Home</a></li>
+          <li><a href="#about">About</a></li>
+          <li><a href="inventory.html">Blood Availability</a></li>
+          <li><a href="blood-banks.html">Blood Banks</a></li>
+          <li><a href="donation.html">Donate Blood</a></li>
+        </ul>
+
+        <div class="nav-actions nav-actions-auth">
+          <a href="login.html" class="btn-blood-ghost btn-sm" id="navLoginBtn">
+            <i class="fa-solid fa-right-to-bracket"></i> Login
+          </a>
+          <a href="register.html" class="btn-blood-primary btn-sm" id="navRegisterBtn">
+            <i class="fa-solid fa-user-plus"></i> Register
+          </a>
+        </div>
+
+        <button class="mobile-toggle-btn" aria-label="Toggle navigation menu">
+          <i class="fa-solid fa-bars"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero Section -->
+    <section class="hero-section" id="home">
+      <div class="obms-container">
+        <div class="hero-grid">
+          <div class="hero-content">
+            <div class="hero-pill">
+              <i class="fa-solid fa-heart-pulse"></i> Certified National Healthcare Network
+            </div>
+            <h1 class="hero-title">
+              Online Blood <span class="crimson">Management</span> System
+            </h1>
+            <p class="hero-subtitle">
+              OBMS securely bridges blood donors, patients in critical need, hospitals, and licensed blood banks. Ensure verified blood availability, initiate emergency requests, and save lives in real-time.
+            </p>
+            <div class="hero-actions">
+              <a href="inventory.html" class="btn-blood-primary btn-lg" id="heroFindBloodBtn">
+                <i class="fa-solid fa-magnifying-glass"></i> Find Blood
+              </a>
+              <a href="donation.html" class="btn-blood-outline btn-lg" id="heroBecomeDonorBtn">
+                <i class="fa-solid fa-hand-holding-droplet"></i> Become a Donor
+              </a>
+            </div>
+          </div>
+
+          <div class="hero-visual-card">
+            <div class="blood-drop-avatar">
+              <i class="fa-solid fa-droplet"></i>
+            </div>
+            <h3 style="font-weight: 700; margin-bottom: 0.5rem;">Urgent Units Needed</h3>
+            <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 1.25rem;">
+              Currently tracking high demand for <strong>O-Negative</strong> and <strong>B-Negative</strong> packed red blood cells across regional trauma centers.
+            </p>
+
+            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1.5rem;">
+              <span class="badge-blood badge-urgency-emergency"><i class="fa-solid fa-bolt"></i> O- Critical</span>
+              <span class="badge-blood badge-urgency-urgent">B- High Demand</span>
+              <span class="badge-blood badge-status-available">A+ Sufficient</span>
+              <span class="badge-blood badge-status-available">AB+ Sufficient</span>
+            </div>
+
+            <a href="blood-request.html" class="btn-blood-danger" style="width: 100%; justify-content: center;">
+              <i class="fa-solid fa-truck-medical"></i> Place Emergency Request
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Statistics Section -->
+    <section class="stats-section">
+      <div class="obms-container">
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="stat-icon"><i class="fa-solid fa-users"></i></div>
+            <div class="stat-value" id="statRegisteredDonors">12,450+</div>
+            <div class="stat-label">Registered Donors</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-icon"><i class="fa-solid fa-hospital"></i></div>
+            <div class="stat-value" id="statBloodBanks">180+</div>
+            <div class="stat-label">Blood Banks & Hospitals</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-icon"><i class="fa-solid fa-vial"></i></div>
+            <div class="stat-value" id="statBloodUnits">4,820</div>
+            <div class="stat-label">Blood Units Available</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-icon"><i class="fa-solid fa-heart-circle-check"></i></div>
+            <div class="stat-value" id="statSuccessfulDonations">28,900+</div>
+            <div class="stat-label">Successful Donations</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features Section -->
+    <section class="section-padding" id="features">
+      <div class="obms-container">
+        <div class="section-head">
+          <span class="section-subtitle-tag">Integrated Healthcare Capabilities</span>
+          <h2>Comprehensive Blood Management</h2>
+          <p>A digitized, transparent ecosystem designed for rapid medical response and donor safety.</p>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card">
+            <div class="feature-icon-wrapper">
+              <i class="fa-solid fa-magnifying-glass"></i>
+            </div>
+            <h3>Find Blood</h3>
+            <p>Search real-time inventory by blood group, specific blood component (Whole Blood, Plasma, Platelets), and regional location.</p>
+            <a href="inventory.html" class="feature-link">Search Availability <i class="fa-solid fa-arrow-right"></i></a>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon-wrapper">
+              <i class="fa-solid fa-hand-holding-heart"></i>
+            </div>
+            <h3>Donate Blood</h3>
+            <p>Schedule voluntary blood donation appointments at accredited blood bank centers, view eligibility, and earn donor certificates.</p>
+            <a href="donation.html" class="feature-link">Register Donation <i class="fa-solid fa-arrow-right"></i></a>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon-wrapper">
+              <i class="fa-solid fa-boxes-stacked"></i>
+            </div>
+            <h3>Blood Inventory</h3>
+            <p>Continuous monitoring of stock levels, testing status, and expiry schedules to minimize waste and ensure patient safety.</p>
+            <a href="inventory.html" class="feature-link">View Stock Levels <i class="fa-solid fa-arrow-right"></i></a>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon-wrapper" style="background-color: #fef2f2; color: #dc2626;">
+              <i class="fa-solid fa-truck-medical"></i>
+            </div>
+            <h3>Emergency Requests</h3>
+            <p>Expedited, high-priority blood dispatch with automated proximity matching for critical surgeries and emergency trauma units.</p>
+            <a href="blood-request.html" class="feature-link" style="color: #dc2626;">Emergency Dispatch <i class="fa-solid fa-arrow-right"></i></a>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon-wrapper">
+              <i class="fa-solid fa-hospital-user"></i>
+            </div>
+            <h3>Blood Bank Management</h3>
+            <p>Complete directory of state-licensed blood centres with 24/7 operating status, contact details, and laboratory verification.</p>
+            <a href="blood-banks.html" class="feature-link">Locate Centres <i class="fa-solid fa-arrow-right"></i></a>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon-wrapper">
+              <i class="fa-solid fa-route"></i>
+            </div>
+            <h3>Request Tracking</h3>
+            <p>End-to-end transparent visibility from medical verification and cross-matching to final dispatch and hospital arrival.</p>
+            <a href="recipient.html" class="feature-link">Track Your Order <i class="fa-solid fa-arrow-right"></i></a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- How It Works Section -->
+    <section class="section-padding how-it-works-section" id="how-it-works">
+      <div class="obms-container">
+        <div class="section-head">
+          <span class="section-subtitle-tag">Simplified Workflow</span>
+          <h2>How OBMS Works</h2>
+          <p>Four easy steps connecting voluntary donors and patients seamlessly.</p>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <div class="step-number">1</div>
+            <h3>Register</h3>
+            <p>Create a secure account as a voluntary donor or recipient seeking life-saving blood units.</p>
+          </div>
+
+          <div class="step-card">
+            <div class="step-number">2</div>
+            <h3>Find or Donate</h3>
+            <p>Explore real-time blood stock across accredited banks or schedule a scheduled donation session.</p>
+          </div>
+
+          <div class="step-card">
+            <div class="step-number">3</div>
+            <h3>Submit Request</h3>
+            <p>Enter patient hospital details, required component, unit count, and clinical urgency level.</p>
+          </div>
+
+          <div class="step-card">
+            <div class="step-number">4</div>
+            <h3>Track Status</h3>
+            <p>Follow status updates through approval, cross-match, and hospital delivery dispatch.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- About Section -->
+    <section class="section-padding" id="about">
+      <div class="obms-container">
+        <div style="background:#ffffff;border:1px solid var(--border-color);border-radius:var(--radius-lg);padding:3rem;box-shadow:var(--shadow-sm);">
+          <div class="row align-items-center">
+            <div class="col-lg-6 mb-4 mb-lg-0">
+              <span class="section-subtitle-tag">About Our Mission</span>
+              <h2 style="font-size:2rem;margin-bottom:1rem;">Every Second Counts in Blood Transfusion</h2>
+              <p style="color:var(--text-secondary);line-height:1.7;">
+                The Online Blood Management System (OBMS) is established to eliminate clinical shortages and prevent delays during urgent medical requirements. By connecting regional blood centers, verified volunteer donors, and emergency care facilities on one unified digital network, OBMS ensures that no patient suffers due to lack of blood access.
+              </p>
+              <ul style="list-style:none;padding:0;margin:1.5rem 0;color:var(--text-secondary);">
+                <li style="margin-bottom:0.5rem;"><i class="fa-solid fa-check text-success me-2"></i> 100% verified blood component safety protocols</li>
+                <li style="margin-bottom:0.5rem;"><i class="fa-solid fa-check text-success me-2"></i> Real-time inventory synchronization with blood banks</li>
+                <li><i class="fa-solid fa-check text-success me-2"></i> Fast, priority coordination for critical emergency cases</li>
+              </ul>
+            </div>
+            <div class="col-lg-6 text-center">
+              <div style="background:var(--primary-light);border:2px dashed var(--primary-border);border-radius:var(--radius-lg);padding:2.5rem;">
+                <i class="fa-solid fa-shield-heart" style="font-size:4rem;color:var(--primary-color);margin-bottom:1rem;"></i>
+                <h4 style="font-weight:700;">Safe, Secure & Standardized</h4>
+                <p style="font-size:0.9rem;color:var(--text-muted);margin:0;">Adhering to National Blood Transfusion Council regulations and clinical standards.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Emergency Section -->
+    <section class="obms-container">
+      <div class="emergency-banner">
+        <div class="inner-wrap">
+          <div class="emergency-content">
+            <h2><i class="fa-solid fa-triangle-exclamation me-2"></i> Need Blood Urgently?</h2>
+            <p>
+              Submit an immediate emergency blood request. Our emergency network directly alerts nearby compatible donors and 24/7 operational blood banks within a 50km radius.
+            </p>
+          </div>
+          <div class="emergency-actions">
+            <a href="blood-request.html?urgency=EMERGENCY" class="btn-emergency" id="emergencyRequestCta">
+              <i class="fa-solid fa-truck-medical"></i> Immediate Request
+            </a>
+            <div class="hotline-pill">
+              <i class="fa-solid fa-phone-volume"></i> 1800-626-7256
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="obms-footer">
+    <div class="obms-container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a href="index.html" class="brand-logo">
+            <div class="brand-icon">
+              <i class="fa-solid fa-droplet"></i>
+            </div>
+            <span>OBMS<span class="text-crimson">.</span></span>
+          </a>
+          <p>
+            Online Blood Management System is dedicated to saving human lives by ensuring immediate access to safe, tested blood components.
+          </p>
+          <div class="social-links">
+            <a href="#" aria-label="Facebook"><i class="fa-brands fa-facebook-f"></i></a>
+            <a href="#" aria-label="Twitter"><i class="fa-brands fa-x-twitter"></i></a>
+            <a href="#" aria-label="LinkedIn"><i class="fa-brands fa-linkedin-in"></i></a>
+            <a href="#" aria-label="Instagram"><i class="fa-brands fa-instagram"></i></a>
+          </div>
+        </div>
+
+        <div>
+          <h4 class="footer-title">Quick Links</h4>
+          <ul class="footer-links">
+            <li><a href="index.html">Home</a></li>
+            <li><a href="#about">About OBMS</a></li>
+            <li><a href="inventory.html">Blood Availability</a></li>
+            <li><a href="blood-banks.html">Blood Bank Directory</a></li>
+            <li><a href="donation.html">Donate Blood</a></li>
+            <li><a href="blood-request.html">Request Blood</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h4 class="footer-title">Portals</h4>
+          <ul class="footer-links">
+            <li><a href="donor.html">Donor Portal</a></li>
+            <li><a href="recipient.html">Recipient Portal</a></li>
+            <li><a href="dashboard.html">Hospital Dashboard</a></li>
+            <li><a href="admin.html">Administration</a></li>
+            <li><a href="login.html">Sign In</a></li>
+            <li><a href="register.html">Create Account</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h4 class="footer-title">Emergency Contact</h4>
+          <ul class="footer-links footer-contact">
+            <li>
+              <i class="fa-solid fa-phone"></i>
+              <span>Emergency: 1800-626-7256 (Toll Free 24/7)</span>
+            </li>
+            <li>
+              <i class="fa-solid fa-envelope"></i>
+              <span>helpdesk@obms-blood.org</span>
+            </li>
+            <li>
+              <i class="fa-solid fa-location-dot"></i>
+              <span>National Blood Operations Centre, Healthcare District</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <div>
+          &copy; 2026 OBMS (Online Blood Management System). All rights reserved.
+        </div>
+        <div>
+          <a href="#" style="color:#94a3b8;margin-right:1rem;">Privacy Policy</a>
+          <a href="#" style="color:#94a3b8;margin-right:1rem;">Terms of Service</a>
+          <a href="#" style="color:#94a3b8;">Clinical Guidelines</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Scripts -->
+  <script src="../assets/js/api.js"></script>
+  <script src="../assets/js/auth.js"></script>
+  <script src="../assets/js/main.js"></script>
+</body>
+</html>

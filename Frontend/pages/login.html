@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login - OBMS | Online Blood Management System</title>
+  <meta name="description" content="Sign in to your OBMS account to access blood inventory, donation schedules, and emergency requests.">
+
+  <!-- Google Fonts Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Font Awesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+  <!-- Bootstrap 5 CSS -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
+
+  <!-- Custom Stylesheets -->
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <link rel="stylesheet" href="../assets/css/auth.css">
+  <link rel="stylesheet" href="../assets/css/responsive.css">
+</head>
+<body>
+
+  <!-- Minimal Public Navbar -->
+  <header class="obms-navbar">
+    <div class="obms-container">
+      <div class="nav-wrapper">
+        <a href="index.html" class="brand-logo">
+          <div class="brand-icon">
+            <i class="fa-solid fa-droplet"></i>
+          </div>
+          <div>
+            <span>OBMS<span class="text-crimson">.</span></span>
+            <span class="brand-tagline">Blood Management</span>
+          </div>
+        </a>
+
+        <div class="nav-actions">
+          <span style="font-size: 0.875rem; color: var(--text-muted); display: none; @media(min-width:576px){display:inline;}">New to OBMS?</span>
+          <a href="register.html" class="btn-blood-outline btn-sm">
+            <i class="fa-solid fa-user-plus"></i> Create Account
+          </a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="auth-page">
+    <div class="auth-card-wrapper">
+      <div class="auth-card">
+        <div class="auth-header">
+          <div class="auth-icon-badge">
+            <i class="fa-solid fa-shield-halved"></i>
+          </div>
+          <h1>Welcome Back</h1>
+          <p>Sign in with your registered medical credentials</p>
+        </div>
+
+        <!-- Alert Notification Box -->
+        <div class="auth-alert" id="loginAlertBox" role="alert">
+          <i class="fa-solid fa-circle-exclamation me-2"></i>
+          <span id="loginAlertMsg">Invalid credentials</span>
+        </div>
+
+        <!-- Login Form -->
+        <form id="loginForm" novalidate>
+          <!-- Email Input -->
+          <div class="obms-form-group">
+            <label for="loginEmail" class="obms-form-label">
+              <span>Email Address</span>
+              <span class="required-star">*</span>
+            </label>
+            <div class="input-with-icon">
+              <i class="fa-regular fa-envelope input-icon-prefix"></i>
+              <input 
+                type="email" 
+                id="loginEmail" 
+                class="obms-input" 
+                placeholder="name@healthcare.org" 
+                autocomplete="email"
+                required
+              >
+            </div>
+            <div class="input-error-msg" id="emailError">Please enter a valid email address.</div>
+          </div>
+
+          <!-- Password Input -->
+          <div class="obms-form-group">
+            <div class="obms-form-label">
+              <span>Password</span>
+              <a href="forgot-password.html" style="font-size: 0.8rem; font-weight: 500;">Forgot Password?</a>
+            </div>
+            <div class="input-with-icon">
+              <i class="fa-solid fa-lock input-icon-prefix"></i>
+              <input 
+                type="password" 
+                id="loginPassword" 
+                class="obms-input" 
+                placeholder="Enter your password" 
+                autocomplete="current-password"
+                required
+              >
+              <button type="button" class="password-toggle-btn" id="togglePasswordBtn" aria-label="Toggle password visibility">
+                <i class="fa-regular fa-eye" id="toggleEyeIcon"></i>
+              </button>
+            </div>
+            <div class="input-error-msg" id="passwordError">Password is required.</div>
+          </div>
+
+          <!-- Remember Me Checkbox -->
+          <div class="d-flex justify-content-between align-items-center mb-4">
+            <label class="obms-checkbox-label">
+              <input type="checkbox" id="rememberMe">
+              <span>Remember me on this workstation</span>
+            </label>
+          </div>
+
+          <!-- Submit Button -->
+          <button type="submit" class="btn-blood-primary" id="loginSubmitBtn" style="width: 100%; justify-content: center; padding: 0.75rem;">
+            <i class="fa-solid fa-right-to-bracket"></i> Sign In to Account
+          </button>
+        </form>
+
+        <!-- Test Portal Shortcut Badges (Useful for QA & Evaluation) -->
+        <div style="margin-top: 1.5rem; padding: 0.85rem; background: var(--bg-body); border-radius: var(--radius-sm); border: 1px dashed var(--border-color); font-size: 0.8rem;">
+          <div style="color: var(--text-muted); font-weight: 600; margin-bottom: 0.4rem;">
+            <i class="fa-solid fa-flask-vial text-primary me-1"></i> Quick Test Profiles (Auto-fills credentials):
+          </div>
+          <div class="d-flex gap-2 flex-wrap">
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="fillTestUser('donor@obms.org')">
+              Donor
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="fillTestUser('recipient@obms.org')">
+              Recipient
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="fillTestUser('admin@obms.org')">
+              Admin
+            </button>
+          </div>
+        </div>
+
+        <div class="auth-footer">
+          Don't have an OBMS account? <a href="register.html">Register as a Donor or Recipient</a>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Scripts -->
+  <script src="../assets/js/api.js"></script>
+  <script src="../assets/js/auth.js"></script>
+  <script src="../assets/js/main.js"></script>
+  <script>
+    // Quick Demo autofill helper
+    function fillTestUser(email) {
+      document.getElementById('loginEmail').value = email;
+      document.getElementById('loginPassword').value = 'TestPass@123';
+      window.OBMS_UI.ValidationUtils.clearAllErrors(document.getElementById('loginForm'));
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const form = document.getElementById('loginForm');
+      const emailInput = document.getElementById('loginEmail');
+      const passwordInput = document.getElementById('loginPassword');
+      const toggleBtn = document.getElementById('togglePasswordBtn');
+      const toggleEye = document.getElementById('toggleEyeIcon');
+      const alertBox = document.getElementById('loginAlertBox');
+      const alertMsg = document.getElementById('loginAlertMsg');
+      const submitBtn = document.getElementById('loginSubmitBtn');
+
+      // Password Toggle
+      toggleBtn.addEventListener('click', () => {
+        const isPassword = passwordInput.getAttribute('type') === 'password';
+        passwordInput.setAttribute('type', isPassword ? 'text' : 'password');
+        toggleEye.className = isPassword ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye';
+      });
+
+      // Live validation clearing
+      emailInput.addEventListener('input', () => window.OBMS_UI.ValidationUtils.clearError(emailInput));
+      passwordInput.addEventListener('input', () => window.OBMS_UI.ValidationUtils.clearError(passwordInput));
+
+      // Form Submit
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        window.OBMS_UI.ValidationUtils.clearAllErrors(form);
+        alertBox.className = 'auth-alert';
+
+        let isValid = true;
+        const email = emailInput.value.trim();
+        const password = passwordInput.value;
+
+        if (!email) {
+          window.OBMS_UI.ValidationUtils.showError(emailInput, 'Email address is required.');
+          isValid = false;
+        } else if (!window.OBMS_UI.ValidationUtils.validateEmail(email)) {
+          window.OBMS_UI.ValidationUtils.showError(emailInput, 'Please enter a valid email format.');
+          isValid = false;
+        }
+
+        if (!password) {
+          window.OBMS_UI.ValidationUtils.showError(passwordInput, 'Password is required.');
+          isValid = false;
+        }
+
+        if (!isValid) return;
+
+        // Loading State
+        submitBtn.disabled = true;
+        const originalContent = submitBtn.innerHTML;
+        submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Authenticating...';
+
+        try {
+          // Calling POST /api/auth/login via api.js
+          const response = await window.OBMS_API.login({
+            email,
+            password
+          });
+
+          // Save Session
+          window.OBMS_AUTH.setToken(response.token || 'obms-dev-token');
+          window.OBMS_AUTH.setCurrentUser(response.user || {
+            name: email.split('@')[0],
+            email,
+            role: email.includes('admin') ? 'ADMIN' : email.includes('recipient') ? 'RECIPIENT' : 'DONOR',
+            bloodGroup: 'O+'
+          });
+
+          // Success Alert
+          alertBox.className = 'auth-alert auth-alert-success show';
+          alertMsg.textContent = 'Login successful! Redirecting to your healthcare portal...';
+
+          setTimeout(() => {
+            window.OBMS_AUTH.redirectByRole();
+          }, 800);
+        } catch (error) {
+          alertBox.className = 'auth-alert auth-alert-error show';
+          alertMsg.textContent = error.message || 'Login failed. Please verify your email and password.';
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = originalContent;
+        }
+      });
+    });
+  </script>
+</body>
+</html>
