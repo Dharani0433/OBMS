@@ -1,5 +1,5 @@
-console.log("OBMS Frontend Loaded");
-
-document.getElementById("viewBooks").addEventListener("click", function () {
-    alert("Book list will be displayed here.");
-});
+/**
+ * OBMS - Online Blood Management System
+ * Legacy script compatibility hook
+ */
+console.log("OBMS (Online Blood Management System) Initialized.");
