@@ -11,7 +11,7 @@ router.use(authMiddleware);
 
 router.post(
   '/',
-  requireRole(['DONOR', 'ADMIN', 'BLOOD_BANK']),
+  requireRole(['DONOR', 'ADMIN', 'STAFF', 'BLOOD_BANK']),
   createDonationValidator,
   validate,
   donationController.createDonation
@@ -22,7 +22,7 @@ router.get('/:id', donationController.getDonationById);
 
 router.put(
   '/:id',
-  requireRole(['ADMIN', 'BLOOD_BANK']),
+  requireRole(['ADMIN', 'STAFF', 'BLOOD_BANK']),
   updateDonationValidator,
   validate,
   donationController.updateDonation

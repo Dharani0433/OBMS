@@ -1,10 +1,13 @@
+const { auth, db } = require('../config/firebase');
 const { verifyToken } = require('../utils/jwt');
 const { sendUnauthorized } = require('../utils/response');
 
 /**
- * Middleware to authenticate requests using JWT Bearer token
+ * Middleware to authenticate requests using either:
+ * 1. Firebase ID Token (Bearer <firebase_id_token>)
+ * 2. Application JWT Token (Bearer <jwt_token>) for backward compatibility & local sessions
  */
-const authMiddleware = (req, res, next) => {
+const authMiddleware = async (req, res, next) => {
   const authHeader = req.headers.authorization;
 
   if (!authHeader) {
@@ -18,18 +21,55 @@ const authMiddleware = (req, res, next) => {
 
   const token = parts[1];
 
+  // Strategy 1: Try verifying as Firebase Authentication ID token
   try {
-    const decoded = verifyToken(token);
-    // Attach decoded user information to request
+    if (auth && typeof auth.verifyIdToken === 'function') {
+      const decodedFirebase = await auth.verifyIdToken(token);
+      let role = decodedFirebase.role;
+      let name = decodedFirebase.name;
+
+      // If custom claim role is not present in token, retrieve role from Firestore user doc
+      if (!role && db) {
+        try {
+          const userDoc = await db.collection('users').doc(decodedFirebase.uid).get();
+          if (userDoc.exists) {
+            const userData = userDoc.data();
+            role = userData.role;
+            name = name || userData.name;
+          }
+        } catch (_) {
+          // If Firestore read fails, fall back to default
+        }
+      }
+
+      req.user = {
+        id: decodedFirebase.uid,
+        uid: decodedFirebase.uid,
+        email: decodedFirebase.email,
+        role: (role || 'DONOR').toUpperCase(),
+        name: name || decodedFirebase.email
+      };
+      return next();
+    }
+  } catch (firebaseErr) {
+    // If not a valid Firebase ID token, proceed to Strategy 2 (JWT verification)
+  }
+
+  // Strategy 2: Verify using JWT
+  try {
+    const decodedJwt = verifyToken(token);
+    const userId = decodedJwt.id || decodedJwt.uid;
+
     req.user = {
-      id: decoded.id,
-      email: decoded.email,
-      role: decoded.role,
-      name: decoded.name
+      id: String(userId),
+      uid: String(userId),
+      email: decodedJwt.email,
+      role: (decodedJwt.role || 'DONOR').toUpperCase(),
+      name: decodedJwt.name
     };
-    next();
-  } catch (error) {
-    if (error.name === 'TokenExpiredError') {
+    return next();
+  } catch (jwtErr) {
+    if (jwtErr.name === 'TokenExpiredError') {
       return sendUnauthorized(res, 'Token has expired. Please log in again.');
     }
     return sendUnauthorized(res, 'Invalid token. Authentication failed.');

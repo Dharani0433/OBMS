@@ -5,7 +5,7 @@ const dotenv = require('dotenv');
 // Load environment variables
 dotenv.config();
 
-const { testConnection } = require('./config/database');
+const { testFirestoreConnection } = require('./config/firebase');
 const { notFoundHandler, errorHandler } = require('./middleware/errorMiddleware');
 
 // Import route modules
@@ -16,7 +16,9 @@ const recipientRoutes = require('./routes/recipientRoutes');
 const bloodBankRoutes = require('./routes/bloodBankRoutes');
 const inventoryRoutes = require('./routes/inventoryRoutes');
 const donationRoutes = require('./routes/donationRoutes');
+const appointmentRoutes = require('./routes/appointmentRoutes');
 const bloodRequestRoutes = require('./routes/bloodRequestRoutes');
+const notificationRoutes = require('./routes/notificationRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 
 // Initialize Express application
@@ -47,10 +49,14 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // Health Check Endpoint
-app.get('/api/health', (req, res) => {
+app.get('/api/health', async (req, res) => {
+  const firestoreConnected = await testFirestoreConnection();
   return res.status(200).json({
     success: true,
-    message: 'OBMS API is running'
+    message: 'OBMS API is running',
+    services: {
+      firestore: firestoreConnected ? 'connected' : 'connecting'
+    }
   });
 });
 
@@ -62,7 +68,9 @@ app.use('/api/recipients', recipientRoutes);
 app.use('/api/blood-banks', bloodBankRoutes);
 app.use('/api/blood/inventory', inventoryRoutes);
 app.use('/api/donations', donationRoutes);
+app.use('/api/appointments', appointmentRoutes);
 app.use('/api/blood-requests', bloodRequestRoutes);
+app.use('/api/notifications', notificationRoutes);
 app.use('/api/admin', adminRoutes);
 
 // Register 404 and Global Error Handling Middleware
@@ -79,8 +87,13 @@ if (require.main === module) {
     console.log(` Health check: http://localhost:${PORT}/api/health`);
     console.log(`===============================================`);
 
-    // Verify database connectivity
-    await testConnection();
+    // Verify Firestore database connectivity
+    const firestoreOk = await testFirestoreConnection();
+    if (firestoreOk) {
+      console.log(` [Firebase] Cloud Firestore connected successfully (Project: ${process.env.FIREBASE_PROJECT_ID || 'obms-d42fd'})`);
+    } else {
+      console.log(` [Firebase] Firestore initialized. Note: Provide service account credentials in .env to connect to live Cloud Firestore.`);
+    }
   });
 }
 

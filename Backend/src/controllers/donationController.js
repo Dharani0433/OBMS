@@ -1,28 +1,26 @@
 const donationService = require('../services/donationService');
 const { sendSuccess, sendCreated, sendBadRequest, sendForbidden } = require('../utils/response');
-const { query } = require('../config/database');
 
 /**
  * Create a new blood donation
  */
 const createDonation = async (req, res, next) => {
   try {
-    let donorId = req.body.donor_id;
+    let donorId = req.body.donor_id || req.body.donorId;
 
-    // If caller is DONOR, enforce donor_id to match their own account
+    // If caller is DONOR, enforce donorId to match their own authenticated account
     if (req.user.role === 'DONOR') {
-      const donorRecord = await query('SELECT id FROM donors WHERE user_id = ? LIMIT 1', [req.user.id]);
-      donorId = donorRecord.length > 0 ? donorRecord[0].id : req.user.id;
+      donorId = String(req.user.id);
     } else if (!donorId) {
-      return sendBadRequest(res, 'donor_id is required when creating a donation as staff/admin');
+      return sendBadRequest(res, 'donorId is required when creating a donation as staff/admin');
     }
 
     const donation = await donationService.createDonation({
       ...req.body,
-      donor_id: donorId
+      donorId: String(donorId)
     });
 
-    return sendCreated(res, 'Donation appointment registered successfully', donation);
+    return sendCreated(res, 'Donation registered successfully', donation);
   } catch (error) {
     next(error);
   }
@@ -37,7 +35,7 @@ const getDonations = async (req, res, next) => {
 
     // Donors only see their own donations
     if (req.user.role === 'DONOR') {
-      filters.donorId = req.user.id;
+      filters.donorId = String(req.user.id);
     }
 
     const donations = await donationService.getDonations(filters);
@@ -57,13 +55,9 @@ const getDonationById = async (req, res, next) => {
 
     // If caller is DONOR, verify ownership
     if (req.user.role === 'DONOR') {
-      if (donation.donor_id !== req.user.id) {
-        // Also check if donor_id matches donors.id for this user
-        const donorRows = await query('SELECT id FROM donors WHERE user_id = ?', [req.user.id]);
-        const userDonorId = donorRows.length > 0 ? donorRows[0].id : null;
-        if (donation.donor_id !== userDonorId) {
-          return sendForbidden(res, 'You are not authorized to view this donation');
-        }
+      const userUid = String(req.user.id);
+      if (String(donation.donorId) !== userUid && String(donation.donor_id) !== userUid) {
+        return sendForbidden(res, 'You are not authorized to view this donation');
       }
     }
 

@@ -11,18 +11,8 @@ const notFoundHandler = (req, res, next) => {
  * Centralized Global Error Handler
  */
 const errorHandler = (err, req, res, next) => {
-  const statusCode = err.statusCode || err.status || 500;
-
-  // Log only server-side errors (5xx) or unexpected failures to avoid log noise from routine 4xx validation/client errors
-  if (statusCode >= 500) {
-    console.error('[OBMS Server Error]:', {
-      message: err.message,
-      method: req.method,
-      url: req.originalUrl,
-      timestamp: new Date().toISOString(),
-      ...(process.env.NODE_ENV !== 'production' && { stack: err.stack })
-    });
-  }
+  let statusCode = err.statusCode || err.status || 500;
+  let clientMessage = err.message || 'Internal Server Error';
 
   // Handle specific known error types
   if (err.name === 'UnauthorizedError' || err.name === 'JsonWebTokenError') {
@@ -41,34 +31,67 @@ const errorHandler = (err, req, res, next) => {
     });
   }
 
-  // Database error handling (do not expose internal SQL or connection details)
-  if (err.code && (err.code.startsWith('ER_') || err.code === 'ECONNREFUSED')) {
-    let dbStatusCode = 500;
+  // Handle missing Google credentials gracefully
+  if (err.message && err.message.includes('Could not load the default credentials')) {
+    statusCode = 503;
+    clientMessage = 'Firebase database credentials not configured. Please provide FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY in .env';
+  }
 
+  // Handle Firebase / Firestore specific gRPC error codes
+  if (typeof err.code === 'number') {
+    switch (err.code) {
+      case 5: // NOT_FOUND
+        statusCode = 404;
+        clientMessage = 'Requested resource not found';
+        break;
+      case 6: // ALREADY_EXISTS
+        statusCode = 409;
+        clientMessage = 'Document already exists';
+        break;
+      case 7: // PERMISSION_DENIED
+        statusCode = 403;
+        clientMessage = 'Access denied by database permissions';
+        break;
+      case 9: // FAILED_PRECONDITION
+        statusCode = 400;
+        clientMessage = err.message || 'Database query precondition failed (possible index required)';
+        break;
+      case 14: // UNAVAILABLE
+        statusCode = 503;
+        clientMessage = 'Database service temporarily unavailable';
+        break;
+    }
+  }
+
+  // Handle MySQL error codes if legacy query runs
+  if (typeof err.code === 'string' && (err.code.startsWith('ER_') || err.code === 'ECONNREFUSED')) {
     if (err.code === 'ER_DUP_ENTRY') {
       clientMessage = 'A record with duplicate unique values already exists';
-      dbStatusCode = 409;
+      statusCode = 409;
     } else if (err.code === 'ER_NO_REFERENCED_ROW_2') {
       clientMessage = 'Referenced related record does not exist';
-      dbStatusCode = 400;
+      statusCode = 400;
     } else if (err.code === 'ECONNREFUSED') {
       clientMessage = 'Database service temporarily unavailable';
-      dbStatusCode = 503;
+      statusCode = 503;
     }
+  }
 
-    return res.status(dbStatusCode).json({
-      success: false,
-      message: clientMessage,
-      errors: process.env.NODE_ENV === 'development' ? [err.message] : []
+  // Log only server-side errors (5xx) or unexpected failures to avoid log noise from routine 4xx validation/client errors
+  if (statusCode >= 500) {
+    console.error('[OBMS Server Error]:', {
+      message: err.message,
+      method: req.method,
+      url: req.originalUrl,
+      timestamp: new Date().toISOString(),
+      ...(process.env.NODE_ENV !== 'production' && { stack: err.stack })
     });
   }
 
-  const message = err.message || 'Internal Server Error';
-
   return sendError(
     res,
-    message,
-    process.env.NODE_ENV === 'development' ? [err.stack] : [],
+    clientMessage,
+    process.env.NODE_ENV === 'development' && statusCode >= 500 ? [err.stack] : [],
     statusCode
   );
 };

@@ -12,14 +12,14 @@ router.get('/:id', bloodBankController.getBloodBankById);
 router.post(
   '/',
   authMiddleware,
-  requireRole(['ADMIN', 'BLOOD_BANK']),
+  requireRole(['ADMIN', 'STAFF', 'BLOOD_BANK']),
   bloodBankController.createBloodBank
 );
 
 router.put(
   '/:id',
   authMiddleware,
-  requireRole(['ADMIN', 'BLOOD_BANK']),
+  requireRole(['ADMIN', 'STAFF', 'BLOOD_BANK']),
   bloodBankController.updateBloodBank
 );
 

@@ -1,71 +1,148 @@
-const { query, withTransaction } = require('../config/database');
+const { admin, db } = require('../config/firebase');
+const { toIsoString } = require('./authService');
+
+const BLOOD_INVENTORY_COLLECTION = 'bloodInventory';
+const BLOOD_BANKS_COLLECTION = 'bloodBanks';
 
 /**
- * Determine the dynamic status of a blood inventory record based on expiry and units
+ * Standardize Component Type to match Firestore Schema:
+ * 'Whole Blood', 'Plasma', 'Platelets', 'Red Blood Cells'
  */
-const computeInventoryStatus = (units, expiryDate, currentStatus) => {
-  if (expiryDate && new Date(expiryDate) < new Date(new Date().toDateString())) {
-    return 'EXPIRED';
-  }
-  if (units <= 0) {
-    return 'OUT_OF_STOCK';
-  }
-  if (units < 10) {
-    return 'LOW';
-  }
-  return currentStatus === 'EXPIRED' ? 'AVAILABLE' : (currentStatus || 'AVAILABLE');
+const normalizeComponentType = (type) => {
+  if (!type) return 'Whole Blood';
+  const clean = String(type).toUpperCase().replace(/[_-]/g, ' ').trim();
+  if (clean.includes('PLATELET')) return 'Platelets';
+  if (clean.includes('PLASMA')) return 'Plasma';
+  if (clean.includes('RED') || clean.includes('RBC')) return 'Red Blood Cells';
+  return 'Whole Blood';
 };
 
 /**
- * Get all blood inventory with optional filters
- * Expired units are marked EXPIRED and filtered from active availability
+ * Determine dynamic status based on expiry and quantity
+ */
+const computeInventoryStatus = (quantity, expiryDate, currentStatus = 'AVAILABLE') => {
+  const expiry = expiryDate instanceof Date ? expiryDate : (expiryDate && typeof expiryDate.toDate === 'function' ? expiryDate.toDate() : new Date(expiryDate));
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  if (expiry && expiry < today) {
+    return 'EXPIRED';
+  }
+  if (currentStatus === 'DISCARDED' || currentStatus === 'USED' || currentStatus === 'RESERVED') {
+    return currentStatus;
+  }
+  if (quantity <= 0) {
+    return 'USED';
+  }
+  return 'AVAILABLE';
+};
+
+/**
+ * Format inventory document with both Firestore schema and backward-compatible properties
+ */
+const formatInventory = (docId, data, bankInfo = null) => {
+  const expiryDate = data.expiryDate && typeof data.expiryDate.toDate === 'function' ? data.expiryDate.toDate() : (data.expiryDate ? new Date(data.expiryDate) : null);
+  const collectedDate = data.collectedDate && typeof data.collectedDate.toDate === 'function' ? data.collectedDate.toDate() : (data.collectedDate ? new Date(data.collectedDate) : null);
+  const qty = Number(data.quantity) || 0;
+  const status = computeInventoryStatus(qty, expiryDate, data.status);
+
+  return {
+    id: docId,
+    inventoryId: docId,
+    bloodBankId: data.bloodBankId,
+    blood_bank_id: data.bloodBankId,
+    bloodGroup: data.bloodGroup,
+    blood_group: data.bloodGroup,
+    componentType: data.componentType,
+    component: data.componentType,
+    quantity: qty,
+    units_available: qty,
+    availableUnits: qty,
+    donationId: data.donationId || null,
+    collectedDate: collectedDate ? collectedDate.toISOString().split('T')[0] : null,
+    collection_date: collectedDate ? collectedDate.toISOString().split('T')[0] : null,
+    expiryDate: expiryDate ? expiryDate.toISOString().split('T')[0] : null,
+    expiry_date: expiryDate ? expiryDate.toISOString().split('T')[0] : null,
+    status,
+    blood_bank_name: bankInfo ? bankInfo.name : null,
+    blood_bank_city: bankInfo ? bankInfo.city : null,
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt)
+  };
+};
+
+/**
+ * Get all blood inventory from Firestore with optional filtering
  */
 const getAllInventory = async (filters = {}) => {
-  let sql = `
-    SELECT bi.id, bi.blood_group, bi.component, bi.units_available,
-           bi.collection_date, bi.expiry_date,
-           CASE 
-             WHEN bi.expiry_date < CURDATE() THEN 'EXPIRED'
-             WHEN bi.units_available <= 0 THEN 'OUT_OF_STOCK'
-             WHEN bi.units_available < 10 THEN 'LOW'
-             ELSE bi.status
-           END AS status,
-           bi.blood_bank_id,
-           bb.name AS blood_bank_name,
-           bb.city AS blood_bank_city,
-           bi.created_at, bi.updated_at
-    FROM blood_inventory bi
-    LEFT JOIN blood_banks bb ON bi.blood_bank_id = bb.id
-    WHERE 1=1
-  `;
-  const params = [];
+  let queryRef = db.collection(BLOOD_INVENTORY_COLLECTION);
 
   if (filters.bloodGroup) {
-    sql += ' AND bi.blood_group = ?';
-    params.push(filters.bloodGroup.toUpperCase());
-  }
-
-  if (filters.component) {
-    sql += ' AND bi.component = ?';
-    params.push(filters.component.toUpperCase());
+    queryRef = queryRef.where('bloodGroup', '==', filters.bloodGroup.toUpperCase());
   }
 
   if (filters.bloodBankId) {
-    sql += ' AND bi.blood_bank_id = ?';
-    params.push(filters.bloodBankId);
+    queryRef = queryRef.where('bloodBankId', '==', String(filters.bloodBankId));
   }
 
-  if (filters.excludeExpired) {
-    sql += ' AND bi.expiry_date >= CURDATE()';
+  const snapshot = await queryRef.get();
+
+  // Cache bank details for response enrichment
+  const bankIds = new Set();
+  snapshot.docs.forEach(doc => {
+    const bankId = doc.data().bloodBankId;
+    if (bankId) bankIds.add(bankId);
+  });
+
+  const banksMap = {};
+  for (const bId of bankIds) {
+    try {
+      const bDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(bId).get();
+      if (bDoc.exists) {
+        banksMap[bId] = bDoc.data();
+      }
+    } catch (_) {}
   }
 
-  sql += ' ORDER BY bi.expiry_date ASC, bi.id DESC';
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
 
-  return await query(sql, params);
+  let results = [];
+  snapshot.forEach(doc => {
+    const data = doc.data();
+    const formatted = formatInventory(doc.id, data, banksMap[data.bloodBankId]);
+
+    // Apply component filter if provided
+    if (filters.component) {
+      const normFilterComp = normalizeComponentType(filters.component);
+      if (formatted.componentType !== normFilterComp) return;
+    }
+
+    // Apply expiry exclusion if requested
+    if (filters.excludeExpired) {
+      if (formatted.status === 'EXPIRED') return;
+    }
+
+    // Apply status filter if provided
+    if (filters.status) {
+      if (formatted.status.toUpperCase() !== String(filters.status).toUpperCase()) return;
+    }
+
+    results.push(formatted);
+  });
+
+  // Sort by expiry date ascending
+  results.sort((a, b) => {
+    if (!a.expiryDate) return 1;
+    if (!b.expiryDate) return -1;
+    return new Date(a.expiryDate) - new Date(b.expiryDate);
+  });
+
+  return results;
 };
 
 /**
- * Get inventory aggregated or list by specific blood group
+ * Get inventory aggregated or listed by specific blood group
  */
 const getInventoryByBloodGroup = async (bloodGroup) => {
   const normalizedGroup = bloodGroup.toUpperCase();
@@ -76,105 +153,150 @@ const getInventoryByBloodGroup = async (bloodGroup) => {
  * Add a new blood inventory record
  */
 const addInventory = async ({
+  bloodGroup,
   blood_group,
-  component = 'WHOLE_BLOOD',
+  component,
+  componentType,
+  quantity,
   units_available,
-  collection_date = new Date().toISOString().split('T')[0],
+  collection_date,
+  collectedDate,
   expiry_date,
+  expiryDate,
   blood_bank_id,
+  bloodBankId,
+  donationId = null,
   status = 'AVAILABLE'
 }) => {
-  const units = parseInt(units_available, 10);
-  if (isNaN(units) || units < 0) {
-    const error = new Error('Inventory units cannot be negative');
+  const chosenGroup = (bloodGroup || blood_group || '').toUpperCase();
+  const chosenBankId = String(bloodBankId || blood_bank_id || '');
+  const rawQuantity = quantity !== undefined ? quantity : units_available;
+  const numQuantity = parseInt(rawQuantity, 10);
+
+  if (!chosenGroup || isNaN(numQuantity) || !chosenBankId) {
+    const error = new Error('bloodGroup, valid quantity/units, and bloodBankId are required');
     error.statusCode = 400;
     throw error;
   }
 
-  // Calculate default expiry date if omitted (35-42 days for whole blood/RBC, 5 days for platelets)
-  let calculatedExpiry = expiry_date;
-  if (!calculatedExpiry) {
-    const baseDate = new Date(collection_date);
-    const daysToAdd = component === 'PLATELETS' ? 5 : (component === 'PLASMA' ? 365 : 42);
-    baseDate.setDate(baseDate.getDate() + daysToAdd);
-    calculatedExpiry = baseDate.toISOString().split('T')[0];
+  if (numQuantity < 0) {
+    const error = new Error('Inventory quantity cannot be negative');
+    error.statusCode = 400;
+    throw error;
   }
 
-  const computedStatus = computeInventoryStatus(units, calculatedExpiry, status);
+  const finalComponent = normalizeComponentType(componentType || component);
+  const colDate = collectedDate || collection_date || new Date().toISOString().split('T')[0];
 
-  const result = await query(
-    `INSERT INTO blood_inventory 
-     (blood_group, component, units_available, collection_date, expiry_date, status, blood_bank_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
-    [blood_group.toUpperCase(), component.toUpperCase(), units, collection_date, calculatedExpiry, computedStatus, blood_bank_id]
-  );
+  // Calculate default expiry date if omitted
+  let expDate = expiryDate || expiry_date;
+  if (!expDate) {
+    const baseDate = new Date(colDate);
+    const daysToAdd = finalComponent === 'Platelets' ? 5 : (finalComponent === 'Plasma' ? 365 : 42);
+    baseDate.setDate(baseDate.getDate() + daysToAdd);
+    expDate = baseDate.toISOString().split('T')[0];
+  }
 
-  return {
-    id: result.insertId,
-    blood_group: blood_group.toUpperCase(),
-    component: component.toUpperCase(),
-    units_available: units,
-    collection_date,
-    expiry_date: calculatedExpiry,
+  const computedStatus = computeInventoryStatus(numQuantity, expDate, status);
+  const now = admin.firestore.Timestamp.now();
+
+  const docRef = db.collection(BLOOD_INVENTORY_COLLECTION).doc();
+  const inventoryId = docRef.id;
+
+  const inventoryDoc = {
+    inventoryId,
+    bloodBankId: chosenBankId,
+    bloodGroup: chosenGroup,
+    componentType: finalComponent,
+    quantity: numQuantity,
+    donationId: donationId || null,
+    collectedDate: admin.firestore.Timestamp.fromDate(new Date(colDate)),
+    expiryDate: admin.firestore.Timestamp.fromDate(new Date(expDate)),
     status: computedStatus,
-    blood_bank_id
+    createdAt: now,
+    updatedAt: now
   };
+
+  await docRef.set(inventoryDoc);
+
+  return formatInventory(inventoryId, inventoryDoc);
 };
 
 /**
  * Update an existing inventory record
  */
 const updateInventory = async (id, updateData) => {
-  const existing = await query('SELECT * FROM blood_inventory WHERE id = ?', [id]);
-  if (existing.length === 0) {
+  const docRef = db.collection(BLOOD_INVENTORY_COLLECTION).doc(String(id));
+  const doc = await docRef.get();
+
+  if (!doc.exists) {
     const error = new Error(`Inventory record with ID ${id} not found`);
     error.statusCode = 404;
     throw error;
   }
 
-  const current = existing[0];
-  const newUnits = updateData.units_available !== undefined ? parseInt(updateData.units_available, 10) : current.units_available;
+  const current = doc.data();
+  const newUnits = updateData.quantity !== undefined
+    ? parseInt(updateData.quantity, 10)
+    : (updateData.units_available !== undefined ? parseInt(updateData.units_available, 10) : current.quantity);
 
   if (newUnits < 0) {
-    const error = new Error('Inventory units cannot be negative');
+    const error = new Error('Inventory quantity cannot be negative');
     error.statusCode = 400;
     throw error;
   }
 
-  const newExpiry = updateData.expiry_date || current.expiry_date;
-  const newStatus = computeInventoryStatus(newUnits, newExpiry, updateData.status || current.status);
-  const newBloodGroup = (updateData.blood_group || current.blood_group).toUpperCase();
-  const newComponent = (updateData.component || current.component).toUpperCase();
-  const newBloodBankId = updateData.blood_bank_id || current.blood_bank_id;
+  const newComponent = updateData.componentType || updateData.component
+    ? normalizeComponentType(updateData.componentType || updateData.component)
+    : current.componentType;
 
-  await query(
-    `UPDATE blood_inventory 
-     SET blood_group = ?, component = ?, units_available = ?, expiry_date = ?, status = ?, blood_bank_id = ?, updated_at = NOW()
-     WHERE id = ?`,
-    [newBloodGroup, newComponent, newUnits, newExpiry, newStatus, newBloodBankId, id]
+  const newGroup = updateData.bloodGroup || updateData.blood_group
+    ? (updateData.bloodGroup || updateData.blood_group).toUpperCase()
+    : current.bloodGroup;
+
+  const newBankId = updateData.bloodBankId || updateData.blood_bank_id || current.bloodBankId;
+
+  let newExpiryTimestamp = current.expiryDate;
+  if (updateData.expiryDate || updateData.expiry_date) {
+    newExpiryTimestamp = admin.firestore.Timestamp.fromDate(new Date(updateData.expiryDate || updateData.expiry_date));
+  }
+
+  const newStatus = computeInventoryStatus(
+    newUnits,
+    newExpiryTimestamp,
+    updateData.status || current.status
   );
 
-  return {
-    id: parseInt(id, 10),
-    blood_group: newBloodGroup,
-    component: newComponent,
-    units_available: newUnits,
-    expiry_date: newExpiry,
+  const updates = {
+    bloodGroup: newGroup,
+    componentType: newComponent,
+    bloodBankId: newBankId,
+    quantity: newUnits,
+    expiryDate: newExpiryTimestamp,
     status: newStatus,
-    blood_bank_id: newBloodBankId
+    updatedAt: admin.firestore.Timestamp.now()
   };
+
+  await docRef.update(updates);
+
+  const updatedDoc = await docRef.get();
+  return formatInventory(id, updatedDoc.data());
 };
 
 /**
- * Delete an inventory record
+ * Delete / Discard an inventory record
  */
 const deleteInventory = async (id) => {
-  const result = await query('DELETE FROM blood_inventory WHERE id = ?', [id]);
-  if (result.affectedRows === 0) {
+  const docRef = db.collection(BLOOD_INVENTORY_COLLECTION).doc(String(id));
+  const doc = await docRef.get();
+
+  if (!doc.exists) {
     const error = new Error(`Inventory record with ID ${id} not found`);
     error.statusCode = 404;
     throw error;
   }
+
+  await docRef.delete();
   return true;
 };
 
@@ -184,5 +306,7 @@ module.exports = {
   addInventory,
   updateInventory,
   deleteInventory,
-  computeInventoryStatus
+  computeInventoryStatus,
+  normalizeComponentType,
+  formatInventory
 };
