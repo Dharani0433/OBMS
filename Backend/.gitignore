@@ -16,6 +16,13 @@ yarn-error.log*
 # Coverage directory used by testing tools
 coverage/
 
+# Firebase credentials and service accounts
+*serviceAccount*.json
+serviceAccountKey.json
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+
 # OS and Editor files
 .DS_Store
 Thumbs.db

@@ -1,46 +1,108 @@
-const { query } = require('../config/database');
+const { admin, db } = require('../config/firebase');
 const { sendSuccess, sendCreated, sendNotFound, sendBadRequest } = require('../utils/response');
+const { toIsoString } = require('../services/authService');
+
+const BLOOD_BANKS_COLLECTION = 'bloodBanks';
+const BLOOD_INVENTORY_COLLECTION = 'bloodInventory';
 
 /**
- * Get all blood banks with optional city/status filtering
+ * Helper to compute available blood units for a blood bank
+ */
+const getAvailableUnitsForBank = async (bankId) => {
+  try {
+    const now = admin.firestore.Timestamp.now();
+    const inventorySnapshot = await db.collection(BLOOD_INVENTORY_COLLECTION)
+      .where('bloodBankId', '==', bankId)
+      .where('status', '==', 'AVAILABLE')
+      .get();
+
+    let totalUnits = 0;
+    inventorySnapshot.forEach(doc => {
+      const data = doc.data();
+      const expiry = data.expiryDate;
+      // Exclude expired inventory
+      const isExpired = expiry && (typeof expiry.toDate === 'function' ? expiry.toDate() : new Date(expiry)) < new Date();
+      if (!isExpired) {
+        totalUnits += (Number(data.quantity) || 0);
+      }
+    });
+    return totalUnits;
+  } catch (_) {
+    return 0;
+  }
+};
+
+/**
+ * Format blood bank document for client response with compatibility
+ */
+const formatBloodBank = (docId, data, availableUnits = 0) => {
+  const addressStr = typeof data.address === 'object' && data.address !== null
+    ? [data.address.street, data.address.city, data.address.state, data.address.pincode].filter(Boolean).join(', ')
+    : (data.address || '');
+
+  return {
+    id: docId,
+    bankId: docId,
+    name: data.name,
+    address: typeof data.address === 'string' ? data.address : addressStr,
+    rawAddress: data.address,
+    formattedAddress: addressStr,
+    city: data.city || (data.address && data.address.city) || '',
+    state: data.state || (data.address && data.address.state) || '',
+    pincode: (data.address && data.address.pincode) || '',
+    contactNumber: data.contactNumber || data.phone || '',
+    phone: data.contactNumber || data.phone || '',
+    email: data.email || null,
+    operatingStatus: data.operatingStatus || 'OPEN',
+    operating_status: data.operatingStatus || 'OPEN',
+    operatingHours: data.operatingHours || null,
+    isActive: data.isActive !== false,
+    availableUnits,
+    available_units: availableUnits,
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt)
+  };
+};
+
+/**
+ * Get all blood banks with optional filtering
  */
 const getAllBloodBanks = async (req, res, next) => {
   try {
     const { city, state, status, search } = req.query;
 
-    let sql = `
-      SELECT bb.id, bb.name, bb.address, bb.city, bb.state, bb.pincode,
-             bb.phone, bb.email, bb.operating_status, bb.created_at,
-             COALESCE(SUM(bi.units_available), 0) AS available_units
-      FROM blood_banks bb
-      LEFT JOIN blood_inventory bi ON bb.id = bi.blood_bank_id AND bi.expiry_date >= CURDATE()
-      WHERE 1=1
-    `;
-    const params = [];
+    let queryRef = db.collection(BLOOD_BANKS_COLLECTION);
+    const snapshot = await queryRef.get();
 
-    if (city) {
-      sql += ' AND bb.city LIKE ?';
-      params.push(`%${city}%`);
+    let bloodBanks = [];
+
+    for (const doc of snapshot.docs) {
+      const data = doc.data();
+
+      // Client query filters
+      if (city && !String(data.city || '').toLowerCase().includes(city.toLowerCase())) {
+        continue;
+      }
+      if (state && !String(data.state || '').toLowerCase().includes(state.toLowerCase())) {
+        continue;
+      }
+      if (status && String(data.operatingStatus || '').toUpperCase() !== status.toUpperCase()) {
+        continue;
+      }
+      if (search) {
+        const searchLower = search.toLowerCase();
+        const matchesName = String(data.name || '').toLowerCase().includes(searchLower);
+        const matchesCity = String(data.city || '').toLowerCase().includes(searchLower);
+        if (!matchesName && !matchesCity) continue;
+      }
+
+      const availableUnits = await getAvailableUnitsForBank(doc.id);
+      bloodBanks.push(formatBloodBank(doc.id, data, availableUnits));
     }
 
-    if (state) {
-      sql += ' AND bb.state LIKE ?';
-      params.push(`%${state}%`);
-    }
+    // Sort by name
+    bloodBanks.sort((a, b) => a.name.localeCompare(b.name));
 
-    if (status) {
-      sql += ' AND bb.operating_status = ?';
-      params.push(status);
-    }
-
-    if (search) {
-      sql += ' AND (bb.name LIKE ? OR bb.city LIKE ?)';
-      params.push(`%${search}%`, `%${search}%`);
-    }
-
-    sql += ' GROUP BY bb.id ORDER BY bb.name ASC';
-
-    const bloodBanks = await query(sql, params);
     return sendSuccess(res, 'Blood banks retrieved successfully', bloodBanks);
   } catch (error) {
     next(error);
@@ -53,65 +115,78 @@ const getAllBloodBanks = async (req, res, next) => {
 const getBloodBankById = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const results = await query(
-      `SELECT bb.*, COALESCE(SUM(bi.units_available), 0) AS available_units
-       FROM blood_banks bb
-       LEFT JOIN blood_inventory bi ON bb.id = bi.blood_bank_id AND bi.expiry_date >= CURDATE()
-       WHERE bb.id = ?
-       GROUP BY bb.id`,
-      [id]
-    );
+    const docRef = db.collection(BLOOD_BANKS_COLLECTION).doc(String(id));
+    const doc = await docRef.get();
 
-    if (results.length === 0) {
+    if (!doc.exists) {
       return sendNotFound(res, `Blood bank with ID ${id} not found`);
     }
 
-    return sendSuccess(res, 'Blood bank details retrieved successfully', results[0]);
+    const availableUnits = await getAvailableUnitsForBank(doc.id);
+    const result = formatBloodBank(doc.id, doc.data(), availableUnits);
+
+    return sendSuccess(res, 'Blood bank details retrieved successfully', result);
   } catch (error) {
     next(error);
   }
 };
 
 /**
- * Create a new blood bank record (Admin or Blood Bank staff)
+ * Create a new blood bank record
  */
 const createBloodBank = async (req, res, next) => {
   try {
-    const { name, address, city, state, pincode, phone, email, operating_status } = req.body;
-
-    if (!name || !city || !phone) {
-      return sendBadRequest(res, 'Name, city, and phone number are required fields for a blood bank');
-    }
-
-    const result = await query(
-      `INSERT INTO blood_banks 
-       (name, address, city, state, pincode, phone, email, operating_status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
-      [
-        name.trim(),
-        address || '',
-        city.trim(),
-        state || '',
-        pincode || '',
-        phone.trim(),
-        email ? email.trim() : null,
-        operating_status || 'Open 24/7'
-      ]
-    );
-
-    const newBloodBank = {
-      id: result.insertId,
+    const {
       name,
       address,
       city,
       state,
       pincode,
       phone,
+      contactNumber,
       email,
-      operating_status: operating_status || 'Open 24/7'
+      operatingStatus,
+      operating_status,
+      operatingHours
+    } = req.body;
+
+    const contact = contactNumber || phone;
+    const finalCity = city || (typeof address === 'object' ? address.city : '');
+
+    if (!name || !finalCity || !contact) {
+      return sendBadRequest(res, 'Name, city, and contact number/phone are required fields for a blood bank');
+    }
+
+    const now = admin.firestore.Timestamp.now();
+    const docRef = db.collection(BLOOD_BANKS_COLLECTION).doc();
+    const bankId = docRef.id;
+
+    let addressObj = typeof address === 'object' ? address : {
+      street: address || '',
+      city: finalCity,
+      state: state || '',
+      pincode: pincode || ''
     };
 
-    return sendCreated(res, 'Blood bank created successfully', newBloodBank);
+    const newBankData = {
+      bankId,
+      name: name.trim(),
+      address: addressObj,
+      city: finalCity.trim(),
+      state: (state || (addressObj && addressObj.state) || '').trim(),
+      contactNumber: String(contact).trim(),
+      email: email ? String(email).trim().toLowerCase() : '',
+      operatingStatus: operatingStatus || operating_status || 'OPEN',
+      operatingHours: operatingHours || null,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now
+    };
+
+    await docRef.set(newBankData);
+
+    const formatted = formatBloodBank(bankId, newBankData, 0);
+    return sendCreated(res, 'Blood bank created successfully', formatted);
   } catch (error) {
     next(error);
   }
@@ -123,33 +198,56 @@ const createBloodBank = async (req, res, next) => {
 const updateBloodBank = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const existing = await query('SELECT * FROM blood_banks WHERE id = ?', [id]);
+    const docRef = db.collection(BLOOD_BANKS_COLLECTION).doc(String(id));
+    const doc = await docRef.get();
 
-    if (existing.length === 0) {
+    if (!doc.exists) {
       return sendNotFound(res, `Blood bank with ID ${id} not found`);
     }
 
-    const { name, address, city, state, pincode, phone, email, operating_status } = req.body;
-    const updates = [];
-    const params = [];
+    const {
+      name,
+      address,
+      city,
+      state,
+      pincode,
+      phone,
+      contactNumber,
+      email,
+      operatingStatus,
+      operating_status,
+      operatingHours,
+      isActive
+    } = req.body;
 
-    if (name) { updates.push('name = ?'); params.push(name.trim()); }
-    if (address !== undefined) { updates.push('address = ?'); params.push(address); }
-    if (city) { updates.push('city = ?'); params.push(city.trim()); }
-    if (state !== undefined) { updates.push('state = ?'); params.push(state); }
-    if (pincode !== undefined) { updates.push('pincode = ?'); params.push(pincode); }
-    if (phone) { updates.push('phone = ?'); params.push(phone.trim()); }
-    if (email !== undefined) { updates.push('email = ?'); params.push(email); }
-    if (operating_status) { updates.push('operating_status = ?'); params.push(operating_status); }
+    const now = admin.firestore.Timestamp.now();
+    const updates = { updatedAt: now };
 
-    if (updates.length > 0) {
-      updates.push('updated_at = NOW()');
-      params.push(id);
-      await query(`UPDATE blood_banks SET ${updates.join(', ')} WHERE id = ?`, params);
+    if (name) updates.name = name.trim();
+    if (city) updates.city = city.trim();
+    if (state !== undefined) updates.state = state.trim();
+    if (contactNumber || phone) updates.contactNumber = String(contactNumber || phone).trim();
+    if (email !== undefined) updates.email = email ? String(email).trim().toLowerCase() : '';
+    if (operatingStatus || operating_status) updates.operatingStatus = operatingStatus || operating_status;
+    if (operatingHours !== undefined) updates.operatingHours = operatingHours;
+    if (isActive !== undefined) updates.isActive = Boolean(isActive);
+
+    if (address !== undefined) {
+      updates.address = typeof address === 'object' ? address : {
+        street: address,
+        city: city || doc.data().city,
+        state: state || doc.data().state,
+        pincode: pincode || ''
+      };
     }
 
-    const updated = await query('SELECT * FROM blood_banks WHERE id = ?', [id]);
-    return sendSuccess(res, 'Blood bank updated successfully', updated[0]);
+    await docRef.update(updates);
+
+    const updatedDoc = await docRef.get();
+    const availableUnits = await getAvailableUnitsForBank(doc.id);
+    const formatted = formatBloodBank(doc.id, updatedDoc.data(), availableUnits);
+
+    return sendSuccess(res, 'Blood bank updated successfully', formatted);
   } catch (error) {
     next(error);
   }

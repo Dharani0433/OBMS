@@ -26,7 +26,7 @@ async function loadDonationPageData() {
     // Populate blood bank dropdown
     if (bankDropdown && banks) {
       bankDropdown.innerHTML = '<option value="">-- Choose Blood Bank or Centre --</option>' +
-        banks.map(b => `<option value="${b.name}">${b.name} (${b.city})</option>`).join('');
+        banks.map(b => `<option value="${b.id || b.bankId || b.name}">${b.name} (${b.city})</option>`).join('');
     }
 
     renderDonations(donations);
@@ -111,8 +111,12 @@ function setupDonationForm() {
     try {
       const result = await window.OBMS_API.createDonation({
         bloodBank: bank,
+        bloodBankId: bank,
+        blood_bank_id: bank,
         date,
+        donation_date: date,
         bloodGroup: group,
+        blood_group: group,
         units: Number(units)
       });
 

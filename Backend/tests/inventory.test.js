@@ -2,7 +2,7 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert');
 const request = require('supertest');
 const app = require('../src/app');
-const { computeInventoryStatus } = require('../src/services/inventoryService');
+const { computeInventoryStatus, normalizeComponentType } = require('../src/services/inventoryService');
 const { generateToken } = require('../src/utils/jwt');
 
 describe('Blood Inventory APIs & Business Logic', () => {
@@ -19,31 +19,29 @@ describe('Blood Inventory APIs & Business Logic', () => {
     assert.strictEqual(status, 'EXPIRED');
   });
 
-  it('Status Computation - calculates OUT_OF_STOCK when units <= 0', () => {
+  it('Status Computation - calculates USED when units <= 0', () => {
     const future = new Date();
     future.setDate(future.getDate() + 30);
     const dateStr = future.toISOString().split('T')[0];
 
     const status = computeInventoryStatus(0, dateStr, 'AVAILABLE');
-    assert.strictEqual(status, 'OUT_OF_STOCK');
+    assert.strictEqual(status, 'USED');
   });
 
-  it('Status Computation - calculates LOW when units < 10', () => {
-    const future = new Date();
-    future.setDate(future.getDate() + 30);
-    const dateStr = future.toISOString().split('T')[0];
-
-    const status = computeInventoryStatus(4, dateStr, 'AVAILABLE');
-    assert.strictEqual(status, 'LOW');
-  });
-
-  it('Status Computation - calculates AVAILABLE when units >= 10 and not expired', () => {
+  it('Status Computation - calculates AVAILABLE when units > 0 and not expired', () => {
     const future = new Date();
     future.setDate(future.getDate() + 30);
     const dateStr = future.toISOString().split('T')[0];
 
     const status = computeInventoryStatus(25, dateStr, 'AVAILABLE');
     assert.strictEqual(status, 'AVAILABLE');
+  });
+
+  it('Component Normalization - formats to Firestore schema standard values', () => {
+    assert.strictEqual(normalizeComponentType('WHOLE_BLOOD'), 'Whole Blood');
+    assert.strictEqual(normalizeComponentType('PLATELETS'), 'Platelets');
+    assert.strictEqual(normalizeComponentType('PLASMA'), 'Plasma');
+    assert.strictEqual(normalizeComponentType('RBC'), 'Red Blood Cells');
   });
 
   it('POST /api/blood/inventory - rejects negative units with 400 Bad Request', async () => {
@@ -53,7 +51,7 @@ describe('Blood Inventory APIs & Business Logic', () => {
       .send({
         blood_group: 'O+',
         units_available: -5,
-        blood_bank_id: 1
+        blood_bank_id: 'bank-1'
       });
 
     assert.strictEqual(res.statusCode, 400);
@@ -67,7 +65,7 @@ describe('Blood Inventory APIs & Business Logic', () => {
       .send({
         blood_group: 'O+',
         units_available: 5,
-        blood_bank_id: 1
+        blood_bank_id: 'bank-1'
       });
 
     assert.strictEqual(res.statusCode, 403);

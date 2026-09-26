@@ -1,29 +1,57 @@
-const { query } = require('../config/database');
+const { admin, db } = require('../config/firebase');
 const { sendSuccess, sendNotFound } = require('../utils/response');
 const { checkDonorEligibility, getDonations } = require('../services/donationService');
+const { toIsoString } = require('../services/authService');
 
 /**
  * Get profile of the authenticated donor
  */
 const getDonorProfile = async (req, res, next) => {
   try {
-    const userId = req.user.id;
-    const donors = await query(
-      `SELECT u.id AS user_id, u.name, u.email, u.phone, u.role,
-              d.id AS donor_id, d.blood_group, d.date_of_birth, d.gender,
-              d.address, d.city, d.state, d.pincode, d.last_donation_date,
-              d.created_at, d.updated_at
-       FROM users u
-       LEFT JOIN donors d ON u.id = d.user_id
-       WHERE u.id = ? LIMIT 1`,
-      [userId]
-    );
+    const userId = String(req.user.id);
 
-    if (donors.length === 0) {
-      return sendNotFound(res, 'Donor profile not found');
+    const userDoc = await db.collection('users').doc(userId).get();
+    if (!userDoc.exists) {
+      return sendNotFound(res, 'User profile not found');
     }
 
-    return sendSuccess(res, 'Donor profile retrieved successfully', donors[0]);
+    const userData = userDoc.data();
+    let donorData = {};
+    const donorDoc = await db.collection('donors').doc(userId).get();
+
+    if (donorDoc.exists) {
+      donorData = donorDoc.data();
+    }
+
+    const profile = {
+      userId,
+      user_id: userId,
+      donorId: userId,
+      donor_id: userId,
+      name: userData.name,
+      email: userData.email,
+      phone: userData.phone,
+      role: userData.role,
+      bloodGroup: donorData.bloodGroup || null,
+      blood_group: donorData.bloodGroup || null,
+      weightKg: donorData.weightKg || null,
+      isEligible: donorData.isEligible !== false,
+      medicalNotes: donorData.medicalNotes || null,
+      totalDonations: donorData.totalDonations || 0,
+      lastDonationDate: toIsoString(donorData.lastDonationDate),
+      last_donation_date: toIsoString(donorData.lastDonationDate),
+      dateOfBirth: toIsoString(userData.dateOfBirth),
+      date_of_birth: toIsoString(userData.dateOfBirth),
+      gender: userData.gender || null,
+      address: userData.address || null,
+      city: userData.address && typeof userData.address === 'object' ? userData.address.city : null,
+      state: userData.address && typeof userData.address === 'object' ? userData.address.state : null,
+      pincode: userData.address && typeof userData.address === 'object' ? userData.address.pincode : null,
+      createdAt: toIsoString(donorData.createdAt || userData.createdAt),
+      updatedAt: toIsoString(donorData.updatedAt || userData.updatedAt)
+    };
+
+    return sendSuccess(res, 'Donor profile retrieved successfully', profile);
   } catch (error) {
     next(error);
   }
@@ -34,11 +62,16 @@ const getDonorProfile = async (req, res, next) => {
  */
 const updateDonorProfile = async (req, res, next) => {
   try {
-    const userId = req.user.id;
+    const userId = String(req.user.id);
     const {
       name,
       phone,
+      bloodGroup,
       blood_group,
+      weightKg,
+      medicalNotes,
+      preferredBloodBankId,
+      dateOfBirth,
       date_of_birth,
       gender,
       address,
@@ -47,60 +80,83 @@ const updateDonorProfile = async (req, res, next) => {
       pincode
     } = req.body;
 
-    // Update users table for name & phone if provided
-    if (name || phone) {
-      const userUpdates = [];
-      const userParams = [];
-      if (name) { userUpdates.push('name = ?'); userParams.push(name.trim()); }
-      if (phone) { userUpdates.push('phone = ?'); userParams.push(phone.trim()); }
-      userUpdates.push('updated_at = NOW()');
-      userParams.push(userId);
+    const chosenBloodGroup = bloodGroup || blood_group;
+    const chosenDob = dateOfBirth || date_of_birth;
+    const now = admin.firestore.Timestamp.now();
 
-      await query(`UPDATE users SET ${userUpdates.join(', ')} WHERE id = ?`, userParams);
+    // 1. Update users document if user fields provided
+    const userUpdates = { updatedAt: now };
+    if (name) userUpdates.name = name.trim();
+    if (phone) userUpdates.phone = phone.trim();
+    if (gender) userUpdates.gender = String(gender).toUpperCase();
+    if (chosenDob) userUpdates.dateOfBirth = admin.firestore.Timestamp.fromDate(new Date(chosenDob));
+
+    let addressObj = typeof address === 'object' ? address : (address ? { street: address } : null);
+    if (city || state || pincode) {
+      addressObj = addressObj || {};
+      if (city) addressObj.city = city.trim();
+      if (state) addressObj.state = state.trim();
+      if (pincode) addressObj.pincode = String(pincode).trim();
     }
+    if (addressObj) userUpdates.address = addressObj;
 
-    // Check if donor record exists
-    const existingDonor = await query('SELECT id FROM donors WHERE user_id = ?', [userId]);
+    const userRef = db.collection('users').doc(userId);
+    await userRef.set(userUpdates, { merge: true });
 
-    if (existingDonor.length === 0) {
-      // Create donor record if missing
-      await query(
-        `INSERT INTO donors (user_id, blood_group, date_of_birth, gender, address, city, state, pincode, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
-        [userId, blood_group || null, date_of_birth || null, gender || null, address || null, city || null, state || null, pincode || null]
-      );
+    // 2. Update/create donors document
+    const donorRef = db.collection('donors').doc(userId);
+    const donorDoc = await donorRef.get();
+
+    const donorUpdates = {
+      userId,
+      donorId: userId,
+      updatedAt: now
+    };
+
+    if (chosenBloodGroup) donorUpdates.bloodGroup = chosenBloodGroup.toUpperCase();
+    if (weightKg !== undefined) donorUpdates.weightKg = Number(weightKg);
+    if (medicalNotes !== undefined) donorUpdates.medicalNotes = medicalNotes;
+    if (preferredBloodBankId !== undefined) donorUpdates.preferredBloodBankId = preferredBloodBankId;
+
+    if (!donorDoc.exists) {
+      donorUpdates.createdAt = now;
+      donorUpdates.isEligible = true;
+      donorUpdates.totalDonations = 0;
+      donorUpdates.lastDonationDate = null;
+      donorUpdates.isActive = true;
+      await donorRef.set(donorUpdates);
     } else {
-      // Update donor record
-      const donorUpdates = [];
-      const donorParams = [];
-
-      if (blood_group) { donorUpdates.push('blood_group = ?'); donorParams.push(blood_group.toUpperCase()); }
-      if (date_of_birth !== undefined) { donorUpdates.push('date_of_birth = ?'); donorParams.push(date_of_birth); }
-      if (gender) { donorUpdates.push('gender = ?'); donorParams.push(gender); }
-      if (address !== undefined) { donorUpdates.push('address = ?'); donorParams.push(address); }
-      if (city !== undefined) { donorUpdates.push('city = ?'); donorParams.push(city); }
-      if (state !== undefined) { donorUpdates.push('state = ?'); donorParams.push(state); }
-      if (pincode !== undefined) { donorUpdates.push('pincode = ?'); donorParams.push(pincode); }
-
-      if (donorUpdates.length > 0) {
-        donorUpdates.push('updated_at = NOW()');
-        donorParams.push(userId);
-        await query(`UPDATE donors SET ${donorUpdates.join(', ')} WHERE user_id = ?`, donorParams);
-      }
+      await donorRef.update(donorUpdates);
     }
 
-    // Fetch and return updated profile
-    const updated = await query(
-      `SELECT u.id AS user_id, u.name, u.email, u.phone, u.role,
-              d.id AS donor_id, d.blood_group, d.date_of_birth, d.gender,
-              d.address, d.city, d.state, d.pincode, d.last_donation_date
-       FROM users u
-       LEFT JOIN donors d ON u.id = d.user_id
-       WHERE u.id = ?`,
-      [userId]
-    );
+    // Return the updated full donor profile
+    const updatedUser = (await userRef.get()).data();
+    const updatedDonor = (await donorRef.get()).data();
 
-    return sendSuccess(res, 'Donor profile updated successfully', updated[0]);
+    const result = {
+      userId,
+      user_id: userId,
+      donorId: userId,
+      donor_id: userId,
+      name: updatedUser.name,
+      email: updatedUser.email,
+      phone: updatedUser.phone,
+      role: updatedUser.role,
+      bloodGroup: updatedDonor.bloodGroup || null,
+      blood_group: updatedDonor.bloodGroup || null,
+      weightKg: updatedDonor.weightKg || null,
+      isEligible: updatedDonor.isEligible !== false,
+      medicalNotes: updatedDonor.medicalNotes || null,
+      totalDonations: updatedDonor.totalDonations || 0,
+      lastDonationDate: toIsoString(updatedDonor.lastDonationDate),
+      last_donation_date: toIsoString(updatedDonor.lastDonationDate),
+      dateOfBirth: toIsoString(updatedUser.dateOfBirth),
+      gender: updatedUser.gender,
+      address: updatedUser.address,
+      updatedAt: toIsoString(now)
+    };
+
+    return sendSuccess(res, 'Donor profile updated successfully', result);
   } catch (error) {
     next(error);
   }
@@ -111,7 +167,7 @@ const updateDonorProfile = async (req, res, next) => {
  */
 const getDonorDonations = async (req, res, next) => {
   try {
-    const userId = req.user.id;
+    const userId = String(req.user.id);
     const donations = await getDonations({ donorId: userId });
     return sendSuccess(res, 'Donor donations retrieved successfully', donations);
   } catch (error) {
@@ -124,7 +180,7 @@ const getDonorDonations = async (req, res, next) => {
  */
 const getDonorEligibility = async (req, res, next) => {
   try {
-    const userId = req.user.id;
+    const userId = String(req.user.id);
     const eligibility = await checkDonorEligibility(userId);
     return sendSuccess(res, 'Donor eligibility status retrieved', eligibility);
   } catch (error) {

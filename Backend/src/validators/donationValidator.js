@@ -6,41 +6,56 @@ const DONATION_STATUSES = ['SCHEDULED', 'COMPLETED', 'CANCELLED'];
 
 const createDonationValidator = [
   body('blood_bank_id')
-    .notEmpty()
-    .withMessage('Blood bank ID is required')
-    .isInt({ min: 1 })
-    .withMessage('Blood bank ID must be a positive integer'),
+    .custom((val, { req }) => {
+      const bank = val || req.body.bloodBankId || req.body.bloodBank;
+      if (!bank) {
+        throw new Error('Blood bank ID is required');
+      }
+      return true;
+    }),
 
   body('blood_group')
-    .notEmpty()
-    .withMessage('Blood group is required')
-    .toUpperCase()
-    .isIn(BLOOD_GROUPS)
-    .withMessage(`Blood group must be one of: ${BLOOD_GROUPS.join(', ')}`),
+    .custom((val, { req }) => {
+      const bg = (val || req.body.bloodGroup || '').toUpperCase();
+      if (!bg) {
+        throw new Error('Blood group is required');
+      }
+      if (!BLOOD_GROUPS.includes(bg)) {
+        throw new Error(`Blood group must be one of: ${BLOOD_GROUPS.join(', ')}`);
+      }
+      return true;
+    }),
 
   body('component')
-    .optional()
-    .toUpperCase()
-    .isIn(COMPONENTS)
-    .withMessage(`Component must be one of: ${COMPONENTS.join(', ')}`),
+    .optional(),
 
   body('units')
-    .notEmpty()
-    .withMessage('Units count is required')
-    .isInt({ min: 1 })
-    .withMessage('Units must be a positive integer greater than 0'),
+    .custom((val, { req }) => {
+      const raw = val !== undefined ? val : req.body.quantity;
+      if (raw === undefined || raw === null || raw === '') {
+        throw new Error('Units count is required');
+      }
+      const num = Number(raw);
+      if (isNaN(num) || num <= 0 || !Number.isInteger(num)) {
+        throw new Error('Units must be a positive integer greater than 0');
+      }
+      return true;
+    }),
 
   body('donation_date')
-    .notEmpty()
-    .withMessage('Donation date is required')
-    .isISO8601()
-    .withMessage('Donation date must be a valid date format (YYYY-MM-DD)'),
+    .custom((val, { req }) => {
+      const raw = val || req.body.donationDate || req.body.date;
+      if (!raw) {
+        throw new Error('Donation date is required');
+      }
+      if (isNaN(Date.parse(raw))) {
+        throw new Error('Donation date must be a valid date format (YYYY-MM-DD)');
+      }
+      return true;
+    }),
 
   body('status')
-    .optional()
-    .toUpperCase()
-    .isIn(DONATION_STATUSES)
-    .withMessage(`Status must be one of: ${DONATION_STATUSES.join(', ')}`),
+    .optional(),
 
   body('notes')
     .optional()
@@ -51,8 +66,8 @@ const createDonationValidator = [
 
 const updateDonationValidator = [
   param('id')
-    .isInt({ min: 1 })
-    .withMessage('Donation ID must be a valid positive integer'),
+    .notEmpty()
+    .withMessage('Donation ID is required'),
 
   body('status')
     .optional()

@@ -7,23 +7,32 @@ const REQUEST_STATUSES = ['PENDING', 'APPROVED', 'FULFILLED', 'REJECTED', 'CANCE
 
 const createBloodRequestValidator = [
   body('blood_group')
-    .notEmpty()
-    .withMessage('Blood group is required')
-    .toUpperCase()
-    .isIn(BLOOD_GROUPS)
-    .withMessage(`Blood group must be one of: ${BLOOD_GROUPS.join(', ')}`),
+    .custom((val, { req }) => {
+      const bg = (val || req.body.bloodGroup || '').toUpperCase();
+      if (!bg) {
+        throw new Error('Blood group is required');
+      }
+      if (!BLOOD_GROUPS.includes(bg)) {
+        throw new Error(`Blood group must be one of: ${BLOOD_GROUPS.join(', ')}`);
+      }
+      return true;
+    }),
 
   body('component')
-    .optional()
-    .toUpperCase()
-    .isIn(COMPONENTS)
-    .withMessage(`Component must be one of: ${COMPONENTS.join(', ')}`),
+    .optional(),
 
   body('units_required')
-    .notEmpty()
-    .withMessage('Units required is required')
-    .isInt({ min: 1 })
-    .withMessage('Units required must be an integer greater than 0'),
+    .custom((val, { req }) => {
+      const raw = val !== undefined ? val : (req.body.units !== undefined ? req.body.units : req.body.requiredQuantity);
+      if (raw === undefined || raw === null || raw === '') {
+        throw new Error('Units required is required');
+      }
+      const num = Number(raw);
+      if (isNaN(num) || num <= 0 || !Number.isInteger(num)) {
+        throw new Error('Units required must be an integer greater than 0');
+      }
+      return true;
+    }),
 
   body('hospital')
     .trim()
@@ -39,16 +48,19 @@ const createBloodRequestValidator = [
     .withMessage('Location cannot exceed 150 characters'),
 
   body('required_date')
-    .notEmpty()
-    .withMessage('Required date is required')
-    .isISO8601()
-    .withMessage('Required date must be a valid date format (YYYY-MM-DD)'),
+    .custom((val, { req }) => {
+      const raw = val || req.body.date || req.body.requestedAt;
+      if (!raw) {
+        throw new Error('Required date is required');
+      }
+      if (isNaN(Date.parse(raw))) {
+        throw new Error('Required date must be a valid date format (YYYY-MM-DD)');
+      }
+      return true;
+    }),
 
   body('urgency')
-    .optional()
-    .toUpperCase()
-    .isIn(URGENCIES)
-    .withMessage(`Urgency must be one of: ${URGENCIES.join(', ')}`),
+    .optional(),
 
   body('notes')
     .optional()
@@ -59,8 +71,8 @@ const createBloodRequestValidator = [
 
 const updateBloodRequestValidator = [
   param('id')
-    .isInt({ min: 1 })
-    .withMessage('Request ID must be a valid positive integer'),
+    .notEmpty()
+    .withMessage('Request ID is required'),
 
   body('status')
     .optional()

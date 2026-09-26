@@ -5,11 +5,16 @@ const VALID_ROLES = ['ADMIN', 'DONOR', 'RECIPIENT', 'BLOOD_BANK', 'HOSPITAL'];
 
 const registerValidator = [
   body('name')
-    .trim()
-    .notEmpty()
-    .withMessage('Full name is required')
-    .isLength({ min: 2, max: 100 })
-    .withMessage('Name must be between 2 and 100 characters'),
+    .custom((val, { req }) => {
+      const name = val || req.body.fullName;
+      if (!name || String(name).trim().length < 2) {
+        throw new Error('Full name is required (at least 2 characters)');
+      }
+      if (String(name).trim().length > 100) {
+        throw new Error('Name must be between 2 and 100 characters');
+      }
+      return true;
+    }),
 
   body('email')
     .trim()
@@ -40,9 +45,13 @@ const registerValidator = [
 
   body('blood_group')
     .optional({ checkFalsy: true })
-    .toUpperCase()
-    .isIn(BLOOD_GROUPS)
-    .withMessage(`Blood group must be one of: ${BLOOD_GROUPS.join(', ')}`)
+    .custom((val, { req }) => {
+      const bg = (val || req.body.bloodGroup || '').toUpperCase();
+      if (bg && !BLOOD_GROUPS.includes(bg)) {
+        throw new Error(`Blood group must be one of: ${BLOOD_GROUPS.join(', ')}`);
+      }
+      return true;
+    })
 ];
 
 const loginValidator = [

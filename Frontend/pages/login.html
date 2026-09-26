@@ -219,13 +219,16 @@
           });
 
           // Save Session
-          window.OBMS_AUTH.setToken(response.token || 'obms-dev-token');
-          window.OBMS_AUTH.setCurrentUser(response.user || {
+          const token = response.token || (response.data && response.data.token) || 'obms-dev-token';
+          const user = response.user || (response.data && response.data.user) || {
             name: email.split('@')[0],
             email,
             role: email.includes('admin') ? 'ADMIN' : email.includes('recipient') ? 'RECIPIENT' : 'DONOR',
             bloodGroup: 'O+'
-          });
+          };
+
+          window.OBMS_AUTH.setToken(token);
+          window.OBMS_AUTH.setCurrentUser(user);
 
           // Success Alert
           alertBox.className = 'auth-alert auth-alert-success show';

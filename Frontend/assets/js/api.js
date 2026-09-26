@@ -64,6 +64,26 @@ async function apiRequest(endpoint, options = {}) {
       throw error;
     }
 
+    // Normalize standard backend envelope { success, message, data, count }
+    if (data && typeof data === 'object') {
+      if (Array.isArray(data.data)) {
+        const arr = data.data;
+        arr.success = data.success !== false;
+        arr.message = data.message || '';
+        arr.count = data.count !== undefined ? data.count : arr.length;
+        arr.data = arr;
+        return arr;
+      }
+      if (data.data && typeof data.data === 'object' && !Array.isArray(data.data)) {
+        return {
+          ...data.data,
+          success: data.success !== false,
+          message: data.message || '',
+          data: data.data
+        };
+      }
+    }
+
     return data;
   } catch (error) {
     console.warn(`[OBMS API] Call to ${endpoint} failed: ${error.message}.`);

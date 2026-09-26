@@ -389,12 +389,18 @@
           const payload = {
             urgency,
             bloodGroup,
+            blood_group: bloodGroup,
             component,
+            componentType: component,
             units: Number(units),
+            units_required: Number(units),
+            requiredQuantity: Number(units),
             hospital,
             location,
             date,
-            notes
+            required_date: date,
+            notes,
+            requestReason: notes
           };
 
           const res = await window.OBMS_API.createBloodRequest(payload);

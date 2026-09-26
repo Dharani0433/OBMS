@@ -457,12 +457,14 @@
           // Prepared for POST /api/auth/register
           const payload = {
             fullName,
+            name: fullName,
             email,
             phone,
             password,
             dateOfBirth: dob,
             gender,
             bloodGroup,
+            blood_group: bloodGroup,
             address,
             city,
             state,

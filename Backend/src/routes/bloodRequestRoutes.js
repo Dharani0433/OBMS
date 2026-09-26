@@ -11,7 +11,7 @@ router.use(authMiddleware);
 
 router.post(
   '/',
-  requireRole(['RECIPIENT', 'ADMIN', 'HOSPITAL', 'BLOOD_BANK']),
+  requireRole(['RECIPIENT', 'ADMIN', 'STAFF', 'HOSPITAL', 'BLOOD_BANK']),
   createBloodRequestValidator,
   validate,
   bloodRequestController.createBloodRequest
@@ -22,7 +22,7 @@ router.get('/:id', bloodRequestController.getBloodRequestById);
 
 router.put(
   '/:id',
-  requireRole(['ADMIN', 'BLOOD_BANK', 'HOSPITAL', 'RECIPIENT']),
+  requireRole(['ADMIN', 'STAFF', 'BLOOD_BANK', 'HOSPITAL', 'RECIPIENT']),
   updateBloodRequestValidator,
   validate,
   bloodRequestController.updateBloodRequest

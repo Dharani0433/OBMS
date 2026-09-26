@@ -1,55 +1,103 @@
-const { query } = require('../config/database');
+const { admin, db } = require('../config/firebase');
 const { sendSuccess } = require('../utils/response');
 const { getAllInventory } = require('../services/inventoryService');
 const { getDonations } = require('../services/donationService');
 const { getBloodRequests } = require('../services/bloodRequestService');
+const { toIsoString } = require('../services/authService');
+
+const USERS_COLLECTION = 'users';
+const DONORS_COLLECTION = 'donors';
+const BLOOD_BANKS_COLLECTION = 'bloodBanks';
+const BLOOD_INVENTORY_COLLECTION = 'bloodInventory';
+const BLOOD_REQUESTS_COLLECTION = 'bloodRequests';
+const DONATIONS_COLLECTION = 'donations';
 
 /**
- * Get Admin Dashboard Statistics
+ * Get Admin Dashboard Statistics using real Firestore data and count aggregations
  */
 const getDashboardStats = async (req, res, next) => {
   try {
-    // Run aggregated queries safely
-    const [userCounts] = await query(`
-      SELECT 
-        COUNT(*) AS total_users,
-        SUM(CASE WHEN role = 'DONOR' THEN 1 ELSE 0 END) AS total_donors,
-        SUM(CASE WHEN role = 'RECIPIENT' THEN 1 ELSE 0 END) AS total_recipients
-      FROM users
-    `);
+    // 1. User aggregations
+    let totalUsers = 0;
+    let totalDonors = 0;
+    let totalRecipients = 0;
 
-    const [bankCounts] = await query(`
-      SELECT COUNT(*) AS total_blood_banks FROM blood_banks
-    `);
+    try {
+      const usersSnap = await db.collection(USERS_COLLECTION).get();
+      totalUsers = usersSnap.size;
+      usersSnap.forEach(doc => {
+        const role = (doc.data().role || '').toUpperCase();
+        if (role === 'DONOR') totalDonors++;
+        else if (role === 'RECIPIENT') totalRecipients++;
+      });
+    } catch (_) {}
 
-    const [inventoryCounts] = await query(`
-      SELECT COALESCE(SUM(units_available), 0) AS total_blood_units 
-      FROM blood_inventory 
-      WHERE expiry_date >= CURDATE()
-    `);
+    // 2. Blood banks aggregation
+    let totalBloodBanks = 0;
+    try {
+      const banksSnap = await db.collection(BLOOD_BANKS_COLLECTION).get();
+      totalBloodBanks = banksSnap.size;
+    } catch (_) {}
 
-    const [requestCounts] = await query(`
-      SELECT 
-        SUM(CASE WHEN status = 'PENDING' THEN 1 ELSE 0 END) AS pending_requests,
-        SUM(CASE WHEN urgency = 'EMERGENCY' AND status = 'PENDING' THEN 1 ELSE 0 END) AS emergency_requests
-      FROM blood_requests
-    `);
+    // 3. Available blood units calculation
+    let totalBloodUnits = 0;
+    try {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
 
-    const [donationCounts] = await query(`
-      SELECT COUNT(*) AS completed_donations 
-      FROM donations 
-      WHERE status = 'COMPLETED'
-    `);
+      const invSnap = await db.collection(BLOOD_INVENTORY_COLLECTION)
+        .where('status', '==', 'AVAILABLE')
+        .get();
+
+      invSnap.forEach(doc => {
+        const data = doc.data();
+        const expiry = data.expiryDate && typeof data.expiryDate.toDate === 'function'
+          ? data.expiryDate.toDate()
+          : (data.expiryDate ? new Date(data.expiryDate) : null);
+
+        if (!expiry || expiry >= today) {
+          totalBloodUnits += (Number(data.quantity) || 0);
+        }
+      });
+    } catch (_) {}
+
+    // 4. Request counts
+    let pendingRequests = 0;
+    let emergencyRequests = 0;
+    try {
+      const requestsSnap = await db.collection(BLOOD_REQUESTS_COLLECTION)
+        .where('requestStatus', '==', 'PENDING')
+        .get();
+
+      pendingRequests = requestsSnap.size;
+      requestsSnap.forEach(doc => {
+        const u = (doc.data().urgency || '').toUpperCase();
+        if (u === 'CRITICAL' || u === 'EMERGENCY' || u === 'HIGH') {
+          emergencyRequests++;
+        }
+      });
+    } catch (_) {}
+
+    // 5. Completed donations count
+    let completedDonations = 0;
+    try {
+      const donationsSnap = await db.collection(DONATIONS_COLLECTION)
+        .where('donationStatus', '==', 'COMPLETED')
+        .get();
+      completedDonations = donationsSnap.size;
+    } catch (_) {}
 
     const stats = {
-      totalUsers: userCounts ? parseInt(userCounts.total_users || 0, 10) : 0,
-      totalDonors: userCounts ? parseInt(userCounts.total_donors || 0, 10) : 0,
-      totalRecipients: userCounts ? parseInt(userCounts.total_recipients || 0, 10) : 0,
-      totalBloodBanks: bankCounts ? parseInt(bankCounts.total_blood_banks || 0, 10) : 0,
-      totalBloodUnits: inventoryCounts ? parseInt(inventoryCounts.total_blood_units || 0, 10) : 0,
-      pendingRequests: requestCounts ? parseInt(requestCounts.pending_requests || 0, 10) : 0,
-      emergencyRequests: requestCounts ? parseInt(requestCounts.emergency_requests || 0, 10) : 0,
-      completedDonations: donationCounts ? parseInt(donationCounts.completed_donations || 0, 10) : 0
+      totalUsers,
+      totalDonors,
+      totalRecipients,
+      totalBloodBanks,
+      bloodBanks: totalBloodBanks,
+      totalBloodUnits,
+      bloodUnits: totalBloodUnits,
+      pendingRequests,
+      emergencyRequests,
+      completedDonations
     };
 
     return sendSuccess(res, 'Admin dashboard statistics retrieved successfully', stats);
@@ -65,30 +113,67 @@ const getAdminUsers = async (req, res, next) => {
   try {
     const { role, search } = req.query;
 
-    let sql = `
-      SELECT u.id, u.name, u.email, u.phone, u.role, u.created_at,
-             COALESCE(d.blood_group, r.blood_group) AS blood_group,
-             COALESCE(d.city, r.city) AS city
-      FROM users u
-      LEFT JOIN donors d ON u.id = d.user_id
-      LEFT JOIN recipients r ON u.id = r.user_id
-      WHERE 1=1
-    `;
-    const params = [];
-
+    let queryRef = db.collection(USERS_COLLECTION);
     if (role) {
-      sql += ' AND u.role = ?';
-      params.push(role.toUpperCase());
+      queryRef = queryRef.where('role', '==', role.toUpperCase());
     }
 
-    if (search) {
-      sql += ' AND (u.name LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)';
-      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    const snapshot = await queryRef.get();
+
+    // Cache donor blood groups for DONOR role users
+    const donorIds = [];
+    snapshot.docs.forEach(doc => {
+      if ((doc.data().role || '').toUpperCase() === 'DONOR') {
+        donorIds.push(doc.id);
+      }
+    });
+
+    const donorsMap = {};
+    for (const dId of donorIds) {
+      try {
+        const dDoc = await db.collection(DONORS_COLLECTION).doc(dId).get();
+        if (dDoc.exists) donorsMap[dId] = dDoc.data();
+      } catch (_) {}
     }
 
-    sql += ' ORDER BY u.created_at DESC';
+    const users = [];
+    snapshot.forEach(doc => {
+      const data = doc.data();
 
-    const users = await query(sql, params);
+      // Search filter
+      if (search) {
+        const s = search.toLowerCase();
+        const matchesName = String(data.name || '').toLowerCase().includes(s);
+        const matchesEmail = String(data.email || '').toLowerCase().includes(s);
+        const matchesPhone = String(data.phone || '').toLowerCase().includes(s);
+        if (!matchesName && !matchesEmail && !matchesPhone) return;
+      }
+
+      const donorInfo = donorsMap[doc.id];
+      const bloodGroup = donorInfo ? donorInfo.bloodGroup : null;
+      const city = data.address && typeof data.address === 'object' ? data.address.city : null;
+
+      users.push({
+        id: doc.id,
+        userId: doc.id,
+        name: data.name,
+        email: data.email,
+        phone: data.phone,
+        role: data.role,
+        bloodGroup: bloodGroup || null,
+        blood_group: bloodGroup || null,
+        city: city || null,
+        isActive: data.isActive !== false,
+        status: data.isActive !== false ? 'ACTIVE' : 'INACTIVE',
+        joined: toIsoString(data.createdAt) ? toIsoString(data.createdAt).split('T')[0] : null,
+        createdAt: toIsoString(data.createdAt),
+        updatedAt: toIsoString(data.updatedAt)
+      });
+    });
+
+    // Sort newest first
+    users.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
     return sendSuccess(res, 'Admin users list retrieved successfully', users);
   } catch (error) {
     next(error);

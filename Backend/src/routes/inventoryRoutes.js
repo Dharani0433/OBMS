@@ -12,21 +12,21 @@ router.get('/:bloodGroup', inventoryController.getInventoryByGroup);
 router.post(
   '/',
   authMiddleware,
-  requireRole(['ADMIN', 'BLOOD_BANK']),
+  requireRole(['ADMIN', 'STAFF', 'BLOOD_BANK']),
   inventoryController.createInventory
 );
 
 router.put(
   '/:id',
   authMiddleware,
-  requireRole(['ADMIN', 'BLOOD_BANK']),
+  requireRole(['ADMIN', 'STAFF', 'BLOOD_BANK']),
   inventoryController.updateInventory
 );
 
 router.delete(
   '/:id',
   authMiddleware,
-  requireRole(['ADMIN', 'BLOOD_BANK']),
+  requireRole(['ADMIN', 'STAFF', 'BLOOD_BANK']),
   inventoryController.deleteInventory
 );
 

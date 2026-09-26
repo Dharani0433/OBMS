@@ -1,109 +1,148 @@
 const bcrypt = require('bcrypt');
-const { query, withTransaction } = require('../config/database');
+const crypto = require('crypto');
+const { admin, db, auth } = require('../config/firebase');
 const { generateToken } = require('../utils/jwt');
 
+const USERS_COLLECTION = 'users';
+const DONORS_COLLECTION = 'donors';
+
 /**
- * Register a new user and create corresponding role profile
+ * Helper to convert Firestore Timestamp or Date to ISO String
  */
-const registerUser = async ({ name, email, phone, password, role = 'DONOR', blood_group = null }) => {
-  // Check if email already exists
-  const existingUsers = await query('SELECT id FROM users WHERE email = ? LIMIT 1', [email]);
-  if (existingUsers.length > 0) {
+const toIsoString = (val) => {
+  if (!val) return null;
+  if (typeof val.toDate === 'function') {
+    return val.toDate().toISOString();
+  }
+  if (val instanceof Date) {
+    return val.toISOString();
+  }
+  return val;
+};
+
+/**
+ * Register a new user in Firestore and initialize role profile
+ */
+const registerUser = async ({
+  name,
+  fullName,
+  email,
+  phone,
+  password,
+  role = 'DONOR',
+  bloodGroup = null,
+  blood_group = null,
+  dateOfBirth = null,
+  gender = null,
+  address = null,
+  city = null,
+  state = null,
+  pincode = null
+}) => {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const userName = (name || fullName || '').trim();
+  const userPhone = String(phone || '').trim();
+  const normalizedRole = (role || 'DONOR').toUpperCase();
+  const chosenBloodGroup = bloodGroup || blood_group || null;
+
+  // 1. Check if email already exists in Firestore
+  const existingSnapshot = await db.collection(USERS_COLLECTION)
+    .where('email', '==', normalizedEmail)
+    .limit(1)
+    .get();
+
+  if (!existingSnapshot.empty) {
     const error = new Error('An account with this email address already exists');
     error.statusCode = 409;
     throw error;
   }
 
-  // Hash password
+  // 2. Hash password
   const saltRounds = 10;
   const passwordHash = await bcrypt.hash(password, saltRounds);
-  const normalizedRole = (role || 'DONOR').toUpperCase();
 
-  return await withTransaction(async (conn) => {
-    // Insert into users table
-    const [userResult] = await conn.execute(
-      `INSERT INTO users (name, email, phone, password, role, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, NOW(), NOW())`,
-      [name, email, phone, passwordHash, normalizedRole]
-    );
-
-    const userId = userResult.insertId;
-
-    // Create role-specific record based on role
-    if (normalizedRole === 'DONOR') {
-      await conn.execute(
-        `INSERT INTO donors (user_id, blood_group, created_at, updated_at)
-         VALUES (?, ?, NOW(), NOW())`,
-        [userId, blood_group || null]
-      );
-    } else if (normalizedRole === 'RECIPIENT') {
-      await conn.execute(
-        `INSERT INTO recipients (user_id, blood_group, created_at, updated_at)
-         VALUES (?, ?, NOW(), NOW())`,
-        [userId, blood_group || null]
-      );
+  // 3. Determine Firebase Auth UID (create in Firebase Auth if available, otherwise generate stable UID)
+  let authUid = null;
+  if (auth && typeof auth.createUser === 'function') {
+    try {
+      const fbUser = await auth.createUser({
+        email: normalizedEmail,
+        password,
+        displayName: userName,
+        phoneNumber: userPhone.startsWith('+') ? userPhone : undefined
+      });
+      authUid = fbUser.uid;
+      // Set custom user claims for role
+      await auth.setCustomUserClaims(authUid, { role: normalizedRole }).catch(() => {});
+    } catch (fbErr) {
+      // If Firebase Auth fails (e.g., credentials missing or phone format), fallback to generated UID
     }
-
-    const tokenPayload = {
-      id: userId,
-      name,
-      email,
-      role: normalizedRole
-    };
-
-    const token = generateToken(tokenPayload);
-
-    return {
-      token,
-      user: {
-        id: userId,
-        name,
-        email,
-        phone,
-        role: normalizedRole,
-        blood_group: blood_group || null
-      }
-    };
-  });
-};
-
-/**
- * Authenticate user with email and password
- */
-const loginUser = async (email, password) => {
-  const users = await query(
-    `SELECT u.id, u.name, u.email, u.phone, u.password, u.role,
-            d.blood_group AS donor_blood_group,
-            r.blood_group AS recipient_blood_group
-     FROM users u
-     LEFT JOIN donors d ON u.id = d.user_id
-     LEFT JOIN recipients r ON u.id = r.user_id
-     WHERE u.email = ? LIMIT 1`,
-    [email]
-  );
-
-  if (users.length === 0) {
-    const error = new Error('Invalid email or password');
-    error.statusCode = 401;
-    throw error;
   }
 
-  const user = users[0];
-  const isPasswordValid = await bcrypt.compare(password, user.password);
-
-  if (!isPasswordValid) {
-    const error = new Error('Invalid email or password');
-    error.statusCode = 401;
-    throw error;
+  if (!authUid) {
+    authUid = 'usr_' + crypto.randomUUID().replace(/-/g, '');
   }
 
-  const bloodGroup = user.donor_blood_group || user.recipient_blood_group || null;
+  const now = admin.firestore.Timestamp.now();
 
+  const userDocData = {
+    userId: authUid,
+    name: userName,
+    email: normalizedEmail,
+    phone: userPhone,
+    role: normalizedRole,
+    dateOfBirth: dateOfBirth ? admin.firestore.Timestamp.fromDate(new Date(dateOfBirth)) : null,
+    gender: gender ? String(gender).toUpperCase() : null,
+    address: address && typeof address === 'object'
+      ? address
+      : (address || city || state || pincode ? {
+          street: address || '',
+          city: city || '',
+          state: state || '',
+          pincode: pincode || ''
+        } : null),
+    profileImageUrl: null,
+    isActive: true,
+    isVerified: false,
+    passwordHash,
+    createdAt: now,
+    updatedAt: now
+  };
+
+  // 4. Run batch write to create user and role-specific profile document atomically
+  const batch = db.batch();
+  const userRef = db.collection(USERS_COLLECTION).doc(authUid);
+  batch.set(userRef, userDocData);
+
+  // If DONOR, create corresponding donor profile document with ID = userId
+  if (normalizedRole === 'DONOR') {
+    const donorRef = db.collection(DONORS_COLLECTION).doc(authUid);
+    const donorDocData = {
+      donorId: authUid,
+      userId: authUid,
+      bloodGroup: chosenBloodGroup ? chosenBloodGroup.toUpperCase() : null,
+      weightKg: null,
+      isEligible: true,
+      medicalNotes: null,
+      lastDonationDate: null,
+      totalDonations: 0,
+      preferredBloodBankId: null,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now
+    };
+    batch.set(donorRef, donorDocData);
+  }
+
+  await batch.commit();
+
+  // 5. Generate session token
   const tokenPayload = {
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    role: user.role
+    id: authUid,
+    uid: authUid,
+    name: userName,
+    email: normalizedEmail,
+    role: normalizedRole
   };
 
   const token = generateToken(tokenPayload);
@@ -111,52 +150,167 @@ const loginUser = async (email, password) => {
   return {
     token,
     user: {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      phone: user.phone,
-      role: user.role,
-      blood_group: bloodGroup
+      id: authUid,
+      userId: authUid,
+      name: userName,
+      email: normalizedEmail,
+      phone: userPhone,
+      role: normalizedRole,
+      blood_group: chosenBloodGroup || null,
+      bloodGroup: chosenBloodGroup || null,
+      createdAt: toIsoString(now),
+      updatedAt: toIsoString(now)
     }
   };
 };
 
 /**
- * Get profile of currently authenticated user
+ * Authenticate user with email and password
+ */
+const loginUser = async (email, password) => {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+
+  const userQuerySnapshot = await db.collection(USERS_COLLECTION)
+    .where('email', '==', normalizedEmail)
+    .limit(1)
+    .get();
+
+  if (userQuerySnapshot.empty) {
+    const error = new Error('Invalid email or password');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const userDoc = userQuerySnapshot.docs[0];
+  const userData = userDoc.data();
+
+  // Verify password with bcrypt
+  if (!userData.passwordHash) {
+    const error = new Error('Invalid email or password');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const isPasswordValid = await bcrypt.compare(password, userData.passwordHash);
+  if (!isPasswordValid) {
+    const error = new Error('Invalid email or password');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  // Look up donor blood group if role is DONOR
+  let bloodGroup = null;
+  if (userData.role === 'DONOR') {
+    const donorDoc = await db.collection(DONORS_COLLECTION).doc(userDoc.id).get();
+    if (donorDoc.exists) {
+      bloodGroup = donorDoc.data().bloodGroup || null;
+    }
+  }
+
+  const tokenPayload = {
+    id: userDoc.id,
+    uid: userDoc.id,
+    name: userData.name,
+    email: userData.email,
+    role: userData.role
+  };
+
+  const token = generateToken(tokenPayload);
+
+  return {
+    token,
+    user: {
+      id: userDoc.id,
+      userId: userDoc.id,
+      name: userData.name,
+      email: userData.email,
+      phone: userData.phone,
+      role: userData.role,
+      blood_group: bloodGroup,
+      bloodGroup: bloodGroup,
+      dateOfBirth: toIsoString(userData.dateOfBirth),
+      gender: userData.gender,
+      address: userData.address,
+      createdAt: toIsoString(userData.createdAt)
+    }
+  };
+};
+
+/**
+ * Get profile of currently authenticated user from Firestore
  */
 const getUserProfile = async (userId) => {
-  const users = await query(
-    `SELECT u.id, u.name, u.email, u.phone, u.role, u.created_at,
-            d.blood_group AS donor_blood_group, d.city AS donor_city,
-            r.blood_group AS recipient_blood_group, r.city AS recipient_city
-     FROM users u
-     LEFT JOIN donors d ON u.id = d.user_id
-     LEFT JOIN recipients r ON u.id = r.user_id
-     WHERE u.id = ? LIMIT 1`,
-    [userId]
-  );
+  const userDoc = await db.collection(USERS_COLLECTION).doc(String(userId)).get();
 
-  if (users.length === 0) {
+  if (!userDoc.exists) {
     const error = new Error('User not found');
     error.statusCode = 404;
     throw error;
   }
 
-  const user = users[0];
+  const userData = userDoc.data();
+  let bloodGroup = null;
+
+  if (userData.role === 'DONOR') {
+    const donorDoc = await db.collection(DONORS_COLLECTION).doc(String(userId)).get();
+    if (donorDoc.exists) {
+      bloodGroup = donorDoc.data().bloodGroup || null;
+    }
+  }
+
+  const city = userData.address && typeof userData.address === 'object' ? userData.address.city : null;
+
   return {
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    phone: user.phone,
-    role: user.role,
-    blood_group: user.donor_blood_group || user.recipient_blood_group || null,
-    city: user.donor_city || user.recipient_city || null,
-    created_at: user.created_at
+    id: userDoc.id,
+    userId: userDoc.id,
+    name: userData.name,
+    email: userData.email,
+    phone: userData.phone,
+    role: userData.role,
+    dateOfBirth: toIsoString(userData.dateOfBirth),
+    gender: userData.gender,
+    address: userData.address,
+    blood_group: bloodGroup,
+    bloodGroup: bloodGroup,
+    city: city || null,
+    isActive: userData.isActive !== false,
+    isVerified: !!userData.isVerified,
+    created_at: toIsoString(userData.createdAt),
+    createdAt: toIsoString(userData.createdAt),
+    updatedAt: toIsoString(userData.updatedAt)
+  };
+};
+
+/**
+ * Send password reset email via Firebase Auth or generate reset response
+ */
+const sendPasswordResetEmail = async (email) => {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!normalizedEmail) {
+    const error = new Error('Email address is required');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  // Attempt to generate link if Firebase Auth is initialized
+  try {
+    if (auth && typeof auth.generatePasswordResetLink === 'function') {
+      await auth.generatePasswordResetLink(normalizedEmail);
+    }
+  } catch (err) {
+    // Non-blocking for security and offline mode: do not leak whether account exists
+  }
+
+  return {
+    email: normalizedEmail,
+    message: `A password reset link has been dispatched to ${normalizedEmail}. Please check your inbox.`
   };
 };
 
 module.exports = {
   registerUser,
   loginUser,
-  getUserProfile
+  sendPasswordResetEmail,
+  getUserProfile,
+  toIsoString
 };

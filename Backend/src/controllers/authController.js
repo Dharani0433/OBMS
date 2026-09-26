@@ -6,14 +6,38 @@ const { sendCreated, sendSuccess } = require('../utils/response');
  */
 const register = async (req, res, next) => {
   try {
-    const { name, email, phone, password, role, blood_group } = req.body;
-    const result = await authService.registerUser({
+    const {
       name,
+      fullName,
       email,
       phone,
       password,
       role,
-      blood_group
+      blood_group,
+      bloodGroup,
+      dateOfBirth,
+      gender,
+      address,
+      city,
+      state,
+      pincode
+    } = req.body;
+
+    const result = await authService.registerUser({
+      name: name || fullName,
+      fullName: fullName || name,
+      email,
+      phone,
+      password,
+      role,
+      blood_group: blood_group || bloodGroup,
+      bloodGroup: bloodGroup || blood_group,
+      dateOfBirth,
+      gender,
+      address,
+      city,
+      state,
+      pincode
     });
 
     return sendCreated(res, 'User registered successfully', result);
@@ -37,6 +61,19 @@ const login = async (req, res, next) => {
 };
 
 /**
+ * Handle forgot password request
+ */
+const forgotPassword = async (req, res, next) => {
+  try {
+    const { email } = req.body;
+    const result = await authService.sendPasswordResetEmail(email);
+    return sendSuccess(res, result.message, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * Get profile of current authenticated user
  */
 const getProfile = async (req, res, next) => {
@@ -51,5 +88,6 @@ const getProfile = async (req, res, next) => {
 module.exports = {
   register,
   login,
+  forgotPassword,
   getProfile
 };

@@ -1,44 +1,62 @@
-const { query } = require('../config/database');
+const { admin, db } = require('../config/firebase');
 const { sendSuccess, sendNotFound } = require('../utils/response');
 const { getBloodRequests } = require('../services/bloodRequestService');
+const { toIsoString } = require('../services/authService');
 
 /**
  * Get profile of authenticated recipient
+ * Note: Under the OBMS Firestore schema, recipients are modeled directly as users with role='RECIPIENT'
  */
 const getRecipientProfile = async (req, res, next) => {
   try {
-    const userId = req.user.id;
-    const recipients = await query(
-      `SELECT u.id AS user_id, u.name, u.email, u.phone, u.role,
-              r.id AS recipient_id, r.blood_group, r.date_of_birth, r.gender,
-              r.address, r.city, r.state, r.pincode, r.created_at, r.updated_at
-       FROM users u
-       LEFT JOIN recipients r ON u.id = r.user_id
-       WHERE u.id = ? LIMIT 1`,
-      [userId]
-    );
+    const userId = String(req.user.id);
+    const userDoc = await db.collection('users').doc(userId).get();
 
-    if (recipients.length === 0) {
+    if (!userDoc.exists) {
       return sendNotFound(res, 'Recipient profile not found');
     }
 
-    return sendSuccess(res, 'Recipient profile retrieved successfully', recipients[0]);
+    const userData = userDoc.data();
+    const city = userData.address && typeof userData.address === 'object' ? userData.address.city : null;
+    const state = userData.address && typeof userData.address === 'object' ? userData.address.state : null;
+    const pincode = userData.address && typeof userData.address === 'object' ? userData.address.pincode : null;
+
+    const profile = {
+      userId,
+      user_id: userId,
+      recipientId: userId,
+      recipient_id: userId,
+      name: userData.name,
+      email: userData.email,
+      phone: userData.phone,
+      role: userData.role,
+      dateOfBirth: toIsoString(userData.dateOfBirth),
+      gender: userData.gender || null,
+      address: userData.address || null,
+      city: city || null,
+      state: state || null,
+      pincode: pincode || null,
+      isActive: userData.isActive !== false,
+      createdAt: toIsoString(userData.createdAt),
+      updatedAt: toIsoString(userData.updatedAt)
+    };
+
+    return sendSuccess(res, 'Recipient profile retrieved successfully', profile);
   } catch (error) {
     next(error);
   }
 };
 
 /**
- * Update authenticated recipient profile
+ * Update authenticated recipient profile in Firestore users collection
  */
 const updateRecipientProfile = async (req, res, next) => {
   try {
-    const userId = req.user.id;
+    const userId = String(req.user.id);
     const {
       name,
       phone,
-      blood_group,
-      date_of_birth,
+      dateOfBirth,
       gender,
       address,
       city,
@@ -46,57 +64,48 @@ const updateRecipientProfile = async (req, res, next) => {
       pincode
     } = req.body;
 
-    // Update users table for name & phone if provided
-    if (name || phone) {
-      const userUpdates = [];
-      const userParams = [];
-      if (name) { userUpdates.push('name = ?'); userParams.push(name.trim()); }
-      if (phone) { userUpdates.push('phone = ?'); userParams.push(phone.trim()); }
-      userUpdates.push('updated_at = NOW()');
-      userParams.push(userId);
+    const userRef = db.collection('users').doc(userId);
+    const userDoc = await userRef.get();
 
-      await query(`UPDATE users SET ${userUpdates.join(', ')} WHERE id = ?`, userParams);
+    if (!userDoc.exists) {
+      return sendNotFound(res, 'Recipient profile not found');
     }
 
-    // Check if recipient record exists
-    const existing = await query('SELECT id FROM recipients WHERE user_id = ?', [userId]);
+    const now = admin.firestore.Timestamp.now();
+    const updates = { updatedAt: now };
 
-    if (existing.length === 0) {
-      await query(
-        `INSERT INTO recipients (user_id, blood_group, date_of_birth, gender, address, city, state, pincode, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
-        [userId, blood_group || null, date_of_birth || null, gender || null, address || null, city || null, state || null, pincode || null]
-      );
-    } else {
-      const updates = [];
-      const params = [];
+    if (name) updates.name = name.trim();
+    if (phone) updates.phone = phone.trim();
+    if (gender) updates.gender = String(gender).toUpperCase();
+    if (dateOfBirth) updates.dateOfBirth = admin.firestore.Timestamp.fromDate(new Date(dateOfBirth));
 
-      if (blood_group) { updates.push('blood_group = ?'); params.push(blood_group.toUpperCase()); }
-      if (date_of_birth !== undefined) { updates.push('date_of_birth = ?'); params.push(date_of_birth); }
-      if (gender) { updates.push('gender = ?'); params.push(gender); }
-      if (address !== undefined) { updates.push('address = ?'); params.push(address); }
-      if (city !== undefined) { updates.push('city = ?'); params.push(city); }
-      if (state !== undefined) { updates.push('state = ?'); params.push(state); }
-      if (pincode !== undefined) { updates.push('pincode = ?'); params.push(pincode); }
-
-      if (updates.length > 0) {
-        updates.push('updated_at = NOW()');
-        params.push(userId);
-        await query(`UPDATE recipients SET ${updates.join(', ')} WHERE user_id = ?`, params);
-      }
+    let addressObj = typeof address === 'object' ? address : (address ? { street: address } : null);
+    if (city || state || pincode) {
+      addressObj = addressObj || {};
+      if (city) addressObj.city = city.trim();
+      if (state) addressObj.state = state.trim();
+      if (pincode) addressObj.pincode = String(pincode).trim();
     }
+    if (addressObj) updates.address = addressObj;
 
-    const updated = await query(
-      `SELECT u.id AS user_id, u.name, u.email, u.phone, u.role,
-              r.id AS recipient_id, r.blood_group, r.date_of_birth, r.gender,
-              r.address, r.city, r.state, r.pincode
-       FROM users u
-       LEFT JOIN recipients r ON u.id = r.user_id
-       WHERE u.id = ?`,
-      [userId]
-    );
+    await userRef.update(updates);
 
-    return sendSuccess(res, 'Recipient profile updated successfully', updated[0]);
+    const updated = (await userRef.get()).data();
+
+    return sendSuccess(res, 'Recipient profile updated successfully', {
+      userId,
+      user_id: userId,
+      recipientId: userId,
+      recipient_id: userId,
+      name: updated.name,
+      email: updated.email,
+      phone: updated.phone,
+      role: updated.role,
+      dateOfBirth: toIsoString(updated.dateOfBirth),
+      gender: updated.gender,
+      address: updated.address,
+      updatedAt: toIsoString(now)
+    });
   } catch (error) {
     next(error);
   }
@@ -107,8 +116,8 @@ const updateRecipientProfile = async (req, res, next) => {
  */
 const getRecipientRequests = async (req, res, next) => {
   try {
-    const userId = req.user.id;
-    const requests = await getBloodRequests({ recipientId: userId });
+    const userId = String(req.user.id);
+    const requests = await getBloodRequests({ requesterId: userId, recipientId: userId });
     return sendSuccess(res, 'Recipient blood requests retrieved successfully', requests);
   } catch (error) {
     next(error);

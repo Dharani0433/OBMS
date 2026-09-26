@@ -6,11 +6,12 @@ const { sendSuccess, sendCreated, sendBadRequest } = require('../utils/response'
  */
 const getInventory = async (req, res, next) => {
   try {
-    const { bloodGroup, component, bloodBankId, excludeExpired } = req.query;
+    const { bloodGroup, blood_group, component, componentType, bloodBankId, blood_bank_id, excludeExpired, status } = req.query;
     const inventory = await inventoryService.getAllInventory({
-      bloodGroup,
-      component,
-      bloodBankId,
+      bloodGroup: bloodGroup || blood_group,
+      component: componentType || component,
+      bloodBankId: bloodBankId || blood_bank_id,
+      status,
       excludeExpired: excludeExpired === 'true'
     });
 
@@ -38,19 +39,37 @@ const getInventoryByGroup = async (req, res, next) => {
  */
 const createInventory = async (req, res, next) => {
   try {
-    const { blood_group, component, units_available, collection_date, expiry_date, blood_bank_id, status } = req.body;
+    const {
+      blood_group,
+      bloodGroup,
+      component,
+      componentType,
+      units_available,
+      quantity,
+      collection_date,
+      collectedDate,
+      expiry_date,
+      expiryDate,
+      blood_bank_id,
+      bloodBankId,
+      status
+    } = req.body;
 
-    if (!blood_group || units_available === undefined || !blood_bank_id) {
-      return sendBadRequest(res, 'blood_group, units_available, and blood_bank_id are required');
+    const chosenGroup = bloodGroup || blood_group;
+    const chosenBankId = bloodBankId || blood_bank_id;
+    const chosenQty = quantity !== undefined ? quantity : units_available;
+
+    if (!chosenGroup || chosenQty === undefined || !chosenBankId) {
+      return sendBadRequest(res, 'bloodGroup, quantity/units, and bloodBankId are required fields');
     }
 
     const item = await inventoryService.addInventory({
-      blood_group,
-      component,
-      units_available,
-      collection_date,
-      expiry_date,
-      blood_bank_id,
+      bloodGroup: chosenGroup,
+      componentType: componentType || component,
+      quantity: chosenQty,
+      collectedDate: collectedDate || collection_date,
+      expiryDate: expiryDate || expiry_date,
+      bloodBankId: chosenBankId,
       status
     });
 

@@ -137,8 +137,12 @@ function setupDonationModal() {
       try {
         const res = await window.OBMS_API.createDonation({
           bloodBank,
+          bloodBankId: bloodBank,
+          blood_bank_id: bloodBank,
           date,
+          donation_date: date,
           bloodGroup,
+          blood_group: bloodGroup,
           units: Number(units) || 1
         });
 

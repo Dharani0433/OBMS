@@ -1,4 +1,4 @@
-const { query } = require('../config/database');
+const { admin, db } = require('../config/firebase');
 const { sendSuccess, sendBadRequest, sendNotFound } = require('../utils/response');
 const { getUserProfile } = require('../services/authService');
 
@@ -21,37 +21,38 @@ const getProfile = async (req, res, next) => {
 const updateProfile = async (req, res, next) => {
   try {
     const userId = req.user.id;
-    const { name, phone } = req.body;
+    const { name, phone, address, dateOfBirth, gender, profileImageUrl } = req.body;
 
     // Prevent unauthorized role manipulation
     if (req.body.role) {
       return sendBadRequest(res, 'Role cannot be changed via profile update');
     }
 
-    const updates = [];
-    const params = [];
+    const userRef = db.collection('users').doc(String(userId));
+    const userDoc = await userRef.get();
 
-    if (name) {
-      updates.push('name = ?');
-      params.push(name.trim());
+    if (!userDoc.exists) {
+      return sendNotFound(res, 'User profile not found');
     }
 
-    if (phone) {
-      updates.push('phone = ?');
-      params.push(phone.trim());
+    const updates = {
+      updatedAt: admin.firestore.Timestamp.now()
+    };
+
+    if (name) updates.name = name.trim();
+    if (phone) updates.phone = phone.trim();
+    if (profileImageUrl !== undefined) updates.profileImageUrl = profileImageUrl;
+    if (gender) updates.gender = String(gender).toUpperCase();
+    if (dateOfBirth) {
+      updates.dateOfBirth = admin.firestore.Timestamp.fromDate(new Date(dateOfBirth));
+    }
+    if (address !== undefined) {
+      updates.address = typeof address === 'object' ? address : { street: address };
     }
 
-    if (updates.length > 0) {
-      updates.push('updated_at = NOW()');
-      params.push(userId);
+    await userRef.update(updates);
 
-      await query(
-        `UPDATE users SET ${updates.join(', ')} WHERE id = ?`,
-        params
-      );
-    }
-
-    // Fetch updated profile
+    // Fetch and return updated profile
     const updatedUser = await getUserProfile(userId);
     return sendSuccess(res, 'Profile updated successfully', updatedUser);
   } catch (error) {
