@@ -74,6 +74,17 @@ const forgotPassword = async (req, res, next) => {
 };
 
 /**
+ * Handle user logout
+ */
+const logout = async (req, res, next) => {
+  try {
+    return sendSuccess(res, 'Logout successful', { loggedOut: true });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * Get profile of current authenticated user
  */
 const getProfile = async (req, res, next) => {
@@ -89,5 +100,6 @@ module.exports = {
   register,
   login,
   forgotPassword,
+  logout,
   getProfile
 };

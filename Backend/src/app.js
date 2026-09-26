@@ -5,7 +5,7 @@ const dotenv = require('dotenv');
 // Load environment variables
 dotenv.config();
 
-const { testFirestoreConnection } = require('./config/firebase');
+const { testFirestoreConnection, getFirestoreConnectionStatus, hasConfiguredCredentials } = require('./config/firebase');
 const { notFoundHandler, errorHandler } = require('./middleware/errorMiddleware');
 
 // Import route modules
@@ -50,12 +50,12 @@ app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // Health Check Endpoint
 app.get('/api/health', async (req, res) => {
-  const firestoreConnected = await testFirestoreConnection();
+  const firestoreStatus = await getFirestoreConnectionStatus();
   return res.status(200).json({
     success: true,
     message: 'OBMS API is running',
     services: {
-      firestore: firestoreConnected ? 'connected' : 'connecting'
+      firestore: firestoreStatus
     }
   });
 });
@@ -100,6 +100,8 @@ if (require.main === module) {
     const firestoreOk = await testFirestoreConnection();
     if (firestoreOk) {
       console.log(` [Firebase] Cloud Firestore connected successfully (Project: ${process.env.FIREBASE_PROJECT_ID || 'obms-d42fd'})`);
+    } else if (hasConfiguredCredentials()) {
+      console.log(` [Firebase] Cloud Firestore could not connect with configured credentials. Check network / permissions (Project: ${process.env.FIREBASE_PROJECT_ID || 'obms-d42fd'}).`);
     } else {
       console.log(` [Firebase] Firestore initialized. Note: Provide service account credentials in .env to connect to live Cloud Firestore.`);
     }

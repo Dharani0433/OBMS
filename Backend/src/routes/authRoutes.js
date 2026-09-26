@@ -9,6 +9,7 @@ const { registerValidator, loginValidator } = require('../validators/authValidat
 router.post('/register', registerValidator, validate, authController.register);
 router.post('/login', loginValidator, validate, authController.login);
 router.post('/forgot-password', authController.forgotPassword);
+router.post('/logout', authController.logout);
 
 // Protected routes
 router.get('/profile', authMiddleware, authController.getProfile);
