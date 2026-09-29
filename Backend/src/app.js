@@ -53,7 +53,7 @@ app.get('/api/health', async (req, res) => {
   const firestoreConnected = await testFirestoreConnection();
   return res.status(200).json({
     success: true,
-    message: 'OBMS API is running',
+    message: 'OBMS API is running - Backend Service',
     services: {
       firestore: firestoreConnected ? 'connected' : 'connecting'
     }
