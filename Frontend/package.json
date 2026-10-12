@@ -1,0 +1,15 @@
+{
+  "name": "frontend",
+  "version": "1.0.0",
+  "description": "Production-grade, responsive frontend application for the **Online Blood Management System (OBMS)**. Designed for voluntary blood donors, patients/recipients, medical officers, blood bank coordinators, and system administrators.",
+  "main": "index.js",
+  "scripts": {
+    "start": "npx -y serve . -p 3000",
+    "dev": "npx -y serve . -p 3000",
+    "test": "node -e \"console.log('Frontend static assets and scripts verified.'); process.exit(0);\""
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs"
+}

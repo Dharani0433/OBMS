@@ -4,6 +4,9 @@
  */
 
 document.addEventListener('DOMContentLoaded', () => {
+  if (window.OBMS_AUTH && !window.OBMS_AUTH.requireAuth(['ADMIN'])) {
+    return;
+  }
   loadAdminDashboard();
 });
 
@@ -209,12 +212,26 @@ function initInventoryChart(inventory) {
   });
 }
 
-function approveRequest(id) {
-  window.OBMS_UI.showToast(`Request ${id} approved and routed to regional dispatch!`, 'success');
+async function approveRequest(id) {
+  try {
+    if (window.OBMS_API && typeof window.OBMS_API.updateBloodRequest === 'function') {
+      await window.OBMS_API.updateBloodRequest(id, { status: 'APPROVED' });
+    }
+    window.OBMS_UI.showToast(`Request ${id} approved and inventory allocated!`, 'success');
+  } catch (err) {
+    window.OBMS_UI.showToast(err.message || `Failed to approve request ${id}`, 'error');
+  }
   setTimeout(loadAdminDashboard, 800);
 }
 
-function rejectRequest(id) {
-  window.OBMS_UI.showToast(`Request ${id} marked as rejected.`, 'info');
+async function rejectRequest(id) {
+  try {
+    if (window.OBMS_API && typeof window.OBMS_API.updateBloodRequest === 'function') {
+      await window.OBMS_API.updateBloodRequest(id, { status: 'REJECTED' });
+    }
+    window.OBMS_UI.showToast(`Request ${id} marked as rejected.`, 'info');
+  } catch (err) {
+    window.OBMS_UI.showToast(err.message || `Failed to reject request ${id}`, 'error');
+  }
   setTimeout(loadAdminDashboard, 800);
 }

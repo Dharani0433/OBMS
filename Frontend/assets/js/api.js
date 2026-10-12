@@ -12,8 +12,29 @@ const API_CONFIG = {
   // Configurable base URL for backend REST API
   BASE_URL: window.OBMS_API_BASE_URL || "http://localhost:5000/api",
   TIMEOUT_MS: 8000,
-  USE_MOCK_FALLBACK: true // Seamless fallback for local frontend development
+  // Real backend mode by default. Explicitly opt-in to mock mode via window.OBMS_USE_MOCK = true or ?mock=true
+  USE_MOCK_FALLBACK: (typeof window.OBMS_USE_MOCK !== 'undefined')
+    ? Boolean(window.OBMS_USE_MOCK)
+    : (typeof window !== 'undefined' && window.location && new URLSearchParams(window.location.search).get('mock') === 'true')
 };
+
+/**
+ * Show a clear, unobtrusive banner in the UI when mock/demo mode is actively engaged
+ */
+function showMockModeIndicator() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('obms-mock-indicator')) return;
+  const banner = document.createElement('div');
+  banner.id = 'obms-mock-indicator';
+  banner.setAttribute('role', 'status');
+  banner.style.cssText = 'position:fixed;bottom:12px;right:12px;z-index:99999;background:#1e293b;color:#f8fafc;padding:8px 14px;border-radius:6px;font-size:12px;font-family:sans-serif;box-shadow:0 4px 12px rgba(0,0,0,0.25);display:flex;align-items:center;gap:8px;border-left:4px solid #f59e0b;';
+  banner.innerHTML = '<span>⚡ <strong>OBMS Mock Demo Mode Active</strong> (Backend offline or ?mock=true)</span><button style="background:transparent;border:none;color:#94a3b8;font-size:14px;cursor:pointer;padding:0 4px;" onclick="this.parentElement.remove()" title="Dismiss">&times;</button>';
+  if (document.body) {
+    document.body.appendChild(banner);
+  } else {
+    document.addEventListener('DOMContentLoaded', () => document.body.appendChild(banner));
+  }
+}
 
 /**
  * Core HTTP Request Wrapper
@@ -37,30 +58,51 @@ async function apiRequest(endpoint, options = {}) {
   }
 
   const fetchConfig = {
+    ...options,
     method: options.method || 'GET',
-    headers,
-    ...options
+    headers: {
+      ...headers,
+      ...(options.headers || {})
+    }
   };
 
   if (options.body && typeof options.body === 'object') {
     fetchConfig.body = JSON.stringify(options.body);
   }
 
+  let isNetworkError = false;
+
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), API_CONFIG.TIMEOUT_MS);
     fetchConfig.signal = controller.signal;
 
-    const response = await fetch(url, fetchConfig);
-    clearTimeout(timeoutId);
+    let response;
+    try {
+      response = await fetch(url, fetchConfig);
+    } catch (netErr) {
+      isNetworkError = true;
+      if (netErr.name === 'AbortError') {
+        const timeoutError = new Error(`Request to ${endpoint} timed out after ${API_CONFIG.TIMEOUT_MS}ms.`);
+        timeoutError.isTimeout = true;
+        throw timeoutError;
+      }
+      const connError = new Error(`Unable to connect to OBMS Backend at ${API_CONFIG.BASE_URL}. Please ensure the server is running on port 5000.`);
+      connError.isNetworkError = true;
+      throw connError;
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     const data = await response.json().catch(() => null);
 
     if (!response.ok) {
+      // Backend returned real HTTP error status (400, 401, 403, 404, 409, 500, etc.)
       const errorMsg = data && data.message ? data.message : `API Error: ${response.status} ${response.statusText}`;
       const error = new Error(errorMsg);
       error.status = response.status;
       error.data = data;
+      // Real backend errors MUST NEVER be masked or converted to mock fallback!
       throw error;
     }
 
@@ -86,14 +128,16 @@ async function apiRequest(endpoint, options = {}) {
 
     return data;
   } catch (error) {
-    console.warn(`[OBMS API] Call to ${endpoint} failed: ${error.message}.`);
-    
-    // In local development, if backend server is not reachable, provide realistic mock fallback
-    if (API_CONFIG.USE_MOCK_FALLBACK) {
-      console.info(`[OBMS Mock] Falling back to mock handler for ${endpoint}`);
+    // Only fall back to mock if:
+    // 1. Mock mode is explicitly enabled (USE_MOCK_FALLBACK: true)
+    // 2. AND this was a network connectivity failure (NOT a real HTTP status response from the backend)
+    if (API_CONFIG.USE_MOCK_FALLBACK && isNetworkError) {
+      console.warn(`[OBMS Mock Mode] Backend unreachable at ${endpoint}. Using offline mock handler.`);
+      showMockModeIndicator();
       return handleMockFallback(endpoint, options);
     }
-    
+
+    console.warn(`[OBMS API] Call to ${endpoint} failed: ${error.message}`);
     throw error;
   }
 }
@@ -194,6 +238,62 @@ async function getAdminUsers() {
   return await apiRequest('/admin/users');
 }
 
+/**
+ * Blood Request Status Update
+ */
+async function updateBloodRequest(id, updateData) {
+  return await apiRequest(`/blood-requests/${id}`, {
+    method: 'PUT',
+    body: updateData
+  });
+}
+
+/**
+ * Donor Specific Operations
+ */
+async function getDonorEligibility() {
+  return await apiRequest('/donors/eligibility');
+}
+
+async function getDonorProfile() {
+  return await apiRequest('/donors/profile');
+}
+
+async function updateDonorProfile(profileData) {
+  return await apiRequest('/donors/profile', {
+    method: 'PUT',
+    body: profileData
+  });
+}
+
+/**
+ * Recipient Specific Operations
+ */
+async function getRecipientRequests() {
+  return await apiRequest('/recipients/requests');
+}
+
+/**
+ * Inventory Management Operations
+ */
+async function updateInventory(id, inventoryData) {
+  return await apiRequest(`/blood/inventory/${id}`, {
+    method: 'PUT',
+    body: inventoryData
+  });
+}
+
+/**
+ * User Logout
+ */
+async function logout() {
+  try {
+    return await apiRequest('/auth/logout', { method: 'POST' });
+  } catch (_) {
+    return { success: true };
+  }
+}
+
 /* ==========================================================================
    Realistic Mock / Offline Fallback Handler
    (Ensures smooth UI testing and demonstration when backend is not running)
@@ -250,6 +350,9 @@ function handleMockFallback(endpoint, options) {
 
   // Inventory Mock
   if (endpoint.includes('/blood/inventory')) {
+    if (method === 'PUT' || method === 'POST') {
+      return { success: true, message: 'Blood inventory record updated successfully.' };
+    }
     return [
       { id: 'inv-1', bloodGroup: 'A+', component: 'Whole Blood', availableUnits: 34, expiryDate: '2026-10-15', status: 'AVAILABLE', lastUpdated: '2026-09-24' },
       { id: 'inv-2', bloodGroup: 'A-', component: 'Packed Red Cells', availableUnits: 7, expiryDate: '2026-10-08', status: 'LOW', lastUpdated: '2026-09-25' },
@@ -278,6 +381,9 @@ function handleMockFallback(endpoint, options) {
     if (method === 'POST') {
       return { success: true, message: 'Blood request registered successfully! Matching donors & blood banks are being notified.', requestId: 'REQ-' + Math.floor(1000 + Math.random() * 9000) };
     }
+    if (method === 'PUT') {
+      return { success: true, message: 'Blood request updated successfully.' };
+    }
     return [
       { id: 'REQ-8021', bloodGroup: 'O-', component: 'Packed Red Cells', units: 3, hospital: 'Metro Heart Institute', location: 'Mumbai', date: '2026-09-26', urgency: 'EMERGENCY', status: 'PENDING' },
       { id: 'REQ-8019', bloodGroup: 'B+', component: 'Platelets', units: 2, hospital: 'Lilavati Hospital', location: 'Mumbai', date: '2026-09-27', urgency: 'URGENT', status: 'APPROVED' },
@@ -295,6 +401,34 @@ function handleMockFallback(endpoint, options) {
       { id: 'DON-4091', date: '2026-08-10', bloodBank: 'Central Red Cross Blood Bank', bloodGroup: 'O+', units: 1, status: 'COMPLETED' },
       { id: 'DON-3842', date: '2026-05-04', bloodBank: 'Apollo Lifeline Blood Centre', bloodGroup: 'O+', units: 1, status: 'COMPLETED' },
       { id: 'DON-3110', date: '2026-01-18', bloodBank: 'City Civil Hospital Blood Bank', bloodGroup: 'O+', units: 1, status: 'COMPLETED' }
+    ];
+  }
+
+  // Donor Specific Mocks
+  if (endpoint.includes('/donors/eligibility')) {
+    return {
+      isEligible: true,
+      nextEligibleDate: 'Eligible Now',
+      daysRemaining: 0,
+      reason: 'No restrictions. You are eligible to donate immediately.'
+    };
+  }
+
+  if (endpoint.includes('/donors/profile')) {
+    return {
+      id: 'usr-101',
+      name: 'Rahul Sharma',
+      bloodGroup: 'O+',
+      isEligible: true,
+      lastDonationDate: null,
+      totalDonations: 0
+    };
+  }
+
+  // Recipient Requests Mock
+  if (endpoint.includes('/recipients/requests')) {
+    return [
+      { id: 'REQ-8021', bloodGroup: 'O-', component: 'Packed Red Cells', units: 3, hospital: 'Metro Heart Institute', location: 'Mumbai', date: '2026-09-26', urgency: 'EMERGENCY', status: 'PENDING' }
     ];
   }
 
@@ -337,8 +471,15 @@ window.OBMS_API = {
   getBloodBanks,
   createBloodRequest,
   getBloodRequests,
+  updateBloodRequest,
   createDonation,
   getDonations,
+  getDonorEligibility,
+  getDonorProfile,
+  updateDonorProfile,
+  getRecipientRequests,
+  updateInventory,
   getAdminStats,
-  getAdminUsers
+  getAdminUsers,
+  logout
 };

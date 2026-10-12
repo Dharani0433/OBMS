@@ -2,7 +2,15 @@
   "firestore": {
     "database": "(default)",
     "location": "asia-south2",
-    "rules": "database/firestore.rules",
-    "indexes": "database/firestore.indexes.json"
+    "rules": "Database/firestore.rules",
+    "indexes": "Database/firestore.indexes.json"
+  },
+  "hosting": {
+    "public": "Frontend",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ]
   }
 }

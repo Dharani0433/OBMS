@@ -4,6 +4,9 @@
  */
 
 document.addEventListener('DOMContentLoaded', () => {
+  if (window.OBMS_AUTH && !window.OBMS_AUTH.requireAuth(['RECIPIENT', 'ADMIN'])) {
+    return;
+  }
   loadRecipientData();
   setupFilters();
 });

@@ -309,6 +309,9 @@
   <script src="../assets/js/main.js"></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {
+      if (window.OBMS_AUTH && !window.OBMS_AUTH.requireAuth(['RECIPIENT', 'ADMIN', 'STAFF', 'HOSPITAL'])) {
+        return;
+      }
       // Set default date to today
       const today = new Date().toISOString().split('T')[0];
       const dateInput = document.getElementById('reqDate');

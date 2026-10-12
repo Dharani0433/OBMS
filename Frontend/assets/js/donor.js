@@ -4,6 +4,9 @@
  */
 
 document.addEventListener('DOMContentLoaded', () => {
+  if (window.OBMS_AUTH && !window.OBMS_AUTH.requireAuth(['DONOR', 'ADMIN'])) {
+    return;
+  }
   loadDonorData();
   setupDonationModal();
 });
@@ -19,18 +22,28 @@ async function loadDonorData() {
     const donations = await window.OBMS_API.getDonations();
 
     // Populate donor stats
-    const bloodGroup = (user && user.bloodGroup) || 'O+';
-    const totalDonations = donations ? donations.length : 3;
-    const totalUnits = donations ? donations.reduce((sum, d) => sum + (Number(d.units) || 1), 0) : 3;
+    const bloodGroup = (user && (user.bloodGroup || user.blood_group)) || 'O+';
+    const totalDonations = (donations && Array.isArray(donations)) ? donations.length : 0;
+    const totalUnits = (donations && Array.isArray(donations)) ? donations.reduce((sum, d) => sum + (Number(d.units) || Number(d.quantity) || 1), 0) : 0;
     
     // Donation dates calculation
-    let lastDate = '2026-08-10';
-    if (donations && donations.length > 0) {
-      lastDate = donations[0].date;
+    let lastDate = 'None';
+    let nextEligibleDate = 'Eligible Now';
+
+    if (donations && Array.isArray(donations) && donations.length > 0) {
+      lastDate = donations[0].date || donations[0].donationDate || donations[0].donation_date || 'Recent';
+      nextEligibleDate = calculateNextEligible(lastDate);
     }
 
-    // Next eligibility (approx 90 days after last donation)
-    const nextEligibleDate = calculateNextEligible(lastDate);
+    // Attempt authoritative backend eligibility check if available
+    try {
+      if (window.OBMS_API && typeof window.OBMS_API.getDonorEligibility === 'function') {
+        const elig = await window.OBMS_API.getDonorEligibility();
+        if (elig && elig.nextEligibleDate) {
+          nextEligibleDate = elig.nextEligibleDate;
+        }
+      }
+    } catch (_) {}
 
     // Update UI elements
     updateText('donorBloodGroup', bloodGroup);
@@ -51,10 +64,11 @@ async function loadDonorData() {
 function calculateNextEligible(lastDateStr) {
   try {
     const d = new Date(lastDateStr);
+    if (isNaN(d.getTime())) return 'Eligible Now';
     d.setDate(d.getDate() + 90);
     return d.toISOString().split('T')[0];
   } catch {
-    return '2026-11-10';
+    return 'Eligible Now';
   }
 }
 

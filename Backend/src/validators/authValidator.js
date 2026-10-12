@@ -1,7 +1,7 @@
 const { body } = require('express-validator');
 
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
-const VALID_ROLES = ['ADMIN', 'DONOR', 'RECIPIENT', 'BLOOD_BANK', 'HOSPITAL'];
+const VALID_ROLES = ['ADMIN', 'DONOR', 'RECIPIENT', 'BLOOD_BANK', 'HOSPITAL', 'STAFF'];
 
 const registerValidator = [
   body('name')

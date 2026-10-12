@@ -4,7 +4,9 @@
  */
 
 document.addEventListener('DOMContentLoaded', () => {
-  // If not logged in, auth is verified or fallback user is set for development
+  if (window.OBMS_AUTH && !window.OBMS_AUTH.requireAuth()) {
+    return;
+  }
   loadDashboardData();
   setupEventListeners();
 });
