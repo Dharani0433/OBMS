@@ -159,8 +159,8 @@ FRONTEND_URL=http://localhost:5500
 DONOR_ELIGIBILITY_DAYS=90
 ```
 
-> **Note on Offline Development:**
-> If running without Firebase service account credentials, the backend initializes in safe development mode. Public endpoints (Health check, Auth validation, JWT verification, and Role guards) function completely without credentials. To run Firestore offline locally, you can also set `FIRESTORE_EMULATOR_HOST=localhost:8080`.
+> **Note on Offline & Local Development:**
+> If running without Firebase service account credentials, the backend automatically initializes an in-memory Firestore engine with pre-seeded test data (test donors, blood banks, and inventory). Registration, authentication, inventory, requests, and donation workflows are 100% operational out-of-the-box. To connect to live Google Cloud Firestore, simply add your service account credentials (`FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` or `serviceAccountKey.json`) in `Backend/.env`.
 
 ---
 

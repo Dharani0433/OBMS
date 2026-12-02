@@ -1,0 +1,30 @@
+# Render deployment blueprint for OBMS Backend (Spark-plan compatible external Node.js host)
+# Pair with Firebase Hosting (Frontend/) on obms-d42fd.web.app
+services:
+  - type: web
+    name: obms-backend-api
+    runtime: node
+    plan: free
+    rootDir: Backend
+    buildCommand: npm ci --omit=dev
+    startCommand: node src/app.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DB_MODE
+        value: cloud
+      - key: FIREBASE_PROJECT_ID
+        value: obms-d42fd
+      - key: TRUST_PROXY
+        value: "1"
+      - key: JWT_SECRET
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_KEY
+        sync: false
+      - key: FIREBASE_AUTH_ENABLED
+        value: "false"

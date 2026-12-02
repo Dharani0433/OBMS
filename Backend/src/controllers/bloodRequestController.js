@@ -1,15 +1,12 @@
 const bloodRequestService = require('../services/bloodRequestService');
-const { sendSuccess, sendCreated, sendForbidden, sendNotFound } = require('../utils/response');
+const { sendSuccess, sendCreated, sendForbidden } = require('../utils/response');
+const { ROLES, isAuthorizedForBloodBank } = require('../middleware/roleMiddleware');
 
-/**
- * Create a new blood request
- */
 const createBloodRequest = async (req, res, next) => {
   try {
     let requesterId = req.body.requesterId || req.body.recipient_id;
 
-    // If caller is RECIPIENT, enforce their own account as requesterId
-    if (req.user.role === 'RECIPIENT') {
+    if (req.user.role === ROLES.RECIPIENT || req.user.role === ROLES.HOSPITAL) {
       requesterId = String(req.user.id);
     } else if (!requesterId) {
       requesterId = String(req.user.id);
@@ -26,16 +23,17 @@ const createBloodRequest = async (req, res, next) => {
   }
 };
 
-/**
- * Get all blood requests (recipients only see their own)
- */
 const getBloodRequests = async (req, res, next) => {
   try {
     const filters = { ...req.query };
 
-    // Recipients can only view their own requests
-    if (req.user.role === 'RECIPIENT') {
+    if (req.user.role === ROLES.RECIPIENT || req.user.role === ROLES.HOSPITAL) {
       filters.requesterId = String(req.user.id);
+    } else if (req.user.role === ROLES.STAFF || req.user.role === ROLES.BLOOD_BANK) {
+      if (!req.user.bloodBankId) {
+        return sendForbidden(res, 'Staff account is not assigned to a blood bank.');
+      }
+      filters.bloodBankId = String(req.user.bloodBankId);
     }
 
     const requests = await bloodRequestService.getBloodRequests(filters);
@@ -45,19 +43,19 @@ const getBloodRequests = async (req, res, next) => {
   }
 };
 
-/**
- * Get a specific blood request by ID
- */
 const getBloodRequestById = async (req, res, next) => {
   try {
     const { id } = req.params;
     const request = await bloodRequestService.getBloodRequestById(id);
 
-    // If user is RECIPIENT, ensure it belongs to them
-    if (req.user.role === 'RECIPIENT') {
+    if (req.user.role === ROLES.RECIPIENT || req.user.role === ROLES.HOSPITAL) {
       const userUid = String(req.user.id);
       if (String(request.requesterId) !== userUid && String(request.recipient_id) !== userUid) {
         return sendForbidden(res, 'You are not authorized to view this blood request');
+      }
+    } else if (req.user.role === ROLES.STAFF || req.user.role === ROLES.BLOOD_BANK) {
+      if (!isAuthorizedForBloodBank(req.user, request.bloodBankId)) {
+        return sendForbidden(res, 'You are not authorized to view requests for this blood bank');
       }
     }
 
@@ -67,20 +65,9 @@ const getBloodRequestById = async (req, res, next) => {
   }
 };
 
-/**
- * Update blood request (status, units, notes)
- * Changing status to APPROVED/FULFILLED deducts inventory with atomic Firestore transaction
- */
 const updateBloodRequest = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const targetStatus = (req.body.status || req.body.requestStatus || '').toUpperCase();
-
-    // Normal recipients cannot approve or fulfill requests
-    if (req.user.role === 'RECIPIENT' && (targetStatus === 'APPROVED' || targetStatus === 'FULFILLED')) {
-      return sendForbidden(res, 'Recipients cannot approve or fulfill blood requests');
-    }
-
     const updated = await bloodRequestService.updateBloodRequest(id, req.body, req.user);
     return sendSuccess(res, 'Blood request updated successfully', updated);
   } catch (error) {
@@ -88,9 +75,6 @@ const updateBloodRequest = async (req, res, next) => {
   }
 };
 
-/**
- * Delete blood request
- */
 const deleteBloodRequest = async (req, res, next) => {
   try {
     const { id } = req.params;

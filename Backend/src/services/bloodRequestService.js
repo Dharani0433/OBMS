@@ -1,13 +1,22 @@
-const { admin, db } = require('../config/firebase');
+const { admin, db, assertDatabaseAvailable } = require('../config/firebase');
 const { normalizeComponentType, computeInventoryStatus } = require('./inventoryService');
 const { toIsoString } = require('./authService');
 const { recordAuditLog } = require('./auditService');
 const { createNotification } = require('./notificationService');
+const { isAuthorizedForBloodBank, ROLES } = require('../middleware/roleMiddleware');
 
 const BLOOD_REQUESTS_COLLECTION = 'bloodRequests';
 const BLOOD_INVENTORY_COLLECTION = 'bloodInventory';
 const USERS_COLLECTION = 'users';
 const BLOOD_BANKS_COLLECTION = 'bloodBanks';
+
+const ALLOWED_REQUEST_TRANSITIONS = {
+  PENDING: ['APPROVED', 'FULFILLED', 'REJECTED', 'CANCELLED'],
+  APPROVED: ['FULFILLED', 'CANCELLED'],
+  FULFILLED: [],
+  REJECTED: [],
+  CANCELLED: []
+};
 
 /**
  * Standardize urgency to schema values: LOW, MEDIUM, HIGH, CRITICAL
@@ -22,12 +31,33 @@ const normalizeUrgency = (urgency) => {
 };
 
 /**
- * Format blood request document with schema fields and backward compatibility
+ * Map canonical schema urgency to legacy UI label for backward compatibility
  */
+const toFrontendUrgencyAlias = (canonical) => {
+  if (canonical === 'CRITICAL') return 'EMERGENCY';
+  if (canonical === 'HIGH') return 'URGENT';
+  return 'NORMAL';
+};
+
 const formatBloodRequest = (docId, data, userInfo = null, bankInfo = null) => {
-  const reqAt = data.requestedAt && typeof data.requestedAt.toDate === 'function' ? data.requestedAt.toDate() : (data.requestedAt ? new Date(data.requestedAt) : null);
-  const appAt = data.approvedAt && typeof data.approvedAt.toDate === 'function' ? data.approvedAt.toDate() : (data.approvedAt ? new Date(data.approvedAt) : null);
-  const fulAt = data.fulfilledAt && typeof data.fulfilledAt.toDate === 'function' ? data.fulfilledAt.toDate() : (data.fulfilledAt ? new Date(data.fulfilledAt) : null);
+  const reqAt =
+    data.requestedAt && typeof data.requestedAt.toDate === 'function'
+      ? data.requestedAt.toDate()
+      : data.requestedAt
+      ? new Date(data.requestedAt)
+      : null;
+  const appAt =
+    data.approvedAt && typeof data.approvedAt.toDate === 'function'
+      ? data.approvedAt.toDate()
+      : data.approvedAt
+      ? new Date(data.approvedAt)
+      : null;
+  const fulAt =
+    data.fulfilledAt && typeof data.fulfilledAt.toDate === 'function'
+      ? data.fulfilledAt.toDate()
+      : data.fulfilledAt
+      ? new Date(data.fulfilledAt)
+      : null;
 
   const status = data.requestStatus || data.status || 'PENDING';
   const urgency = data.urgency || 'MEDIUM';
@@ -48,8 +78,9 @@ const formatBloodRequest = (docId, data, userInfo = null, bankInfo = null) => {
     requiredQuantity: qty,
     units_required: qty,
     units: qty,
-    urgency: urgency,
-    status: status,
+    urgency,
+    urgencyLabel: toFrontendUrgencyAlias(urgency),
+    status,
     requestStatus: status,
     requestReason: data.requestReason || data.notes || '',
     notes: data.requestReason || data.notes || '',
@@ -70,10 +101,9 @@ const formatBloodRequest = (docId, data, userInfo = null, bankInfo = null) => {
   };
 };
 
-/**
- * Create a new blood request
- */
 const createBloodRequest = async (requestData) => {
+  assertDatabaseAvailable();
+
   const {
     requesterId,
     recipient_id,
@@ -89,17 +119,24 @@ const createBloodRequest = async (requestData) => {
     hospital = '',
     location = '',
     required_date,
+    requiredDate,
     urgency,
     requestReason,
     notes = ''
   } = requestData;
 
-  const chosenRequesterId = String(requesterId || recipient_id || '');
-  const chosenGroup = (bloodGroup || blood_group || '').toUpperCase();
+  const chosenRequesterId = String(requesterId || recipient_id || '').trim();
+  const chosenGroup = String(bloodGroup || blood_group || '').trim().toUpperCase();
   const chosenComp = normalizeComponentType(componentType || component);
-  const chosenQty = Number(requiredQuantity || units_required || units || 1);
+  const chosenQty = Number(
+    requiredQuantity !== undefined
+      ? requiredQuantity
+      : units_required !== undefined
+      ? units_required
+      : units || 1
+  );
   const chosenUrgency = normalizeUrgency(urgency);
-  const chosenBankId = bloodBankId || blood_bank_id || null;
+  const chosenBankId = bloodBankId || blood_bank_id ? String(bloodBankId || blood_bank_id).trim() : null;
   const reason = requestReason || notes || '';
 
   if (!chosenRequesterId || !chosenGroup) {
@@ -108,15 +145,28 @@ const createBloodRequest = async (requestData) => {
     throw error;
   }
 
-  if (chosenQty <= 0) {
-    const error = new Error('Requested quantity must be greater than zero');
+  if (!Number.isInteger(chosenQty) || chosenQty <= 0) {
+    const error = new Error('Requested quantity must be a positive integer greater than zero');
     error.statusCode = 400;
     throw error;
   }
 
+  // Validate blood bank if explicitly selected
+  let bankInfo = null;
+  if (chosenBankId) {
+    const bankDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(chosenBankId).get();
+    if (!bankDoc.exists || bankDoc.data().isActive === false) {
+      const error = new Error(`Selected blood bank '${chosenBankId}' not found or inactive`);
+      error.statusCode = 404;
+      throw error;
+    }
+    bankInfo = bankDoc.data();
+  }
+
   const now = admin.firestore.Timestamp.now();
-  const reqTimestamp = required_date
-    ? admin.firestore.Timestamp.fromDate(new Date(required_date))
+  const dateInput = required_date || requiredDate;
+  const reqTimestamp = dateInput
+    ? admin.firestore.Timestamp.fromDate(new Date(dateInput))
     : now;
 
   const docRef = db.collection(BLOOD_REQUESTS_COLLECTION).doc();
@@ -128,13 +178,14 @@ const createBloodRequest = async (requestData) => {
     bloodGroup: chosenGroup,
     componentType: chosenComp,
     requiredQuantity: chosenQty,
-    bloodBankId: chosenBankId ? String(chosenBankId) : null,
+    bloodBankId: chosenBankId,
     urgency: chosenUrgency,
-    hospital,
-    location,
-    requestReason: reason,
+    hospital: String(hospital).trim(),
+    location: String(location).trim(),
+    requestReason: String(reason).trim(),
     requestStatus: 'PENDING',
     fulfilledByInventoryIds: [],
+    allocatedBatches: [],
     requestedAt: reqTimestamp,
     approvedAt: null,
     fulfilledAt: null,
@@ -144,16 +195,20 @@ const createBloodRequest = async (requestData) => {
 
   await docRef.set(newDoc);
 
-  // Record audit log
   await recordAuditLog({
     userId: chosenRequesterId,
     action: 'CREATE_BLOOD_REQUEST',
     entity: 'bloodRequests',
     entityId: requestId,
-    metadata: { bloodGroup: chosenGroup, quantity: chosenQty, urgency: chosenUrgency }
+    metadata: {
+      bloodGroup: chosenGroup,
+      componentType: chosenComp,
+      quantity: chosenQty,
+      urgency: chosenUrgency,
+      bloodBankId: chosenBankId
+    }
   });
 
-  // Create notification for requester
   await createNotification({
     userId: chosenRequesterId,
     title: 'Blood Request Submitted',
@@ -161,21 +216,24 @@ const createBloodRequest = async (requestData) => {
     type: 'REQUEST_SUBMITTED'
   });
 
-  return formatBloodRequest(requestId, newDoc);
+  return formatBloodRequest(requestId, newDoc, null, bankInfo);
 };
 
-/**
- * Get list of blood requests with filters
- */
 const getBloodRequests = async (filters = {}) => {
+  assertDatabaseAvailable();
+
   let queryRef = db.collection(BLOOD_REQUESTS_COLLECTION);
 
   if (filters.requesterId || filters.recipientId) {
-    queryRef = queryRef.where('requesterId', '==', String(filters.requesterId || filters.recipientId));
+    queryRef = queryRef.where(
+      'requesterId',
+      '==',
+      String(filters.requesterId || filters.recipientId)
+    );
   }
 
   if (filters.bloodGroup) {
-    queryRef = queryRef.where('bloodGroup', '==', filters.bloodGroup.toUpperCase());
+    queryRef = queryRef.where('bloodGroup', '==', String(filters.bloodGroup).toUpperCase());
   }
 
   if (filters.bloodBankId) {
@@ -187,7 +245,7 @@ const getBloodRequests = async (filters = {}) => {
   const userIds = new Set();
   const bankIds = new Set();
 
-  snapshot.docs.forEach(doc => {
+  snapshot.docs.forEach((doc) => {
     const data = doc.data();
     if (data.requesterId) userIds.add(data.requesterId);
     if (data.bloodBankId) bankIds.add(data.bloodBankId);
@@ -209,10 +267,15 @@ const getBloodRequests = async (filters = {}) => {
     } catch (_) {}
   }
 
-  let list = [];
-  snapshot.forEach(doc => {
+  const list = [];
+  snapshot.forEach((doc) => {
     const data = doc.data();
-    const formatted = formatBloodRequest(doc.id, data, usersMap[data.requesterId], banksMap[data.bloodBankId]);
+    const formatted = formatBloodRequest(
+      doc.id,
+      data,
+      usersMap[data.requesterId],
+      banksMap[data.bloodBankId]
+    );
 
     if (filters.status) {
       if (formatted.requestStatus.toUpperCase() !== String(filters.status).toUpperCase()) return;
@@ -226,7 +289,6 @@ const getBloodRequests = async (filters = {}) => {
     list.push(formatted);
   });
 
-  // Sort by urgency priority (CRITICAL > HIGH > MEDIUM > LOW) then requestedAt
   const urgencyWeight = { CRITICAL: 1, HIGH: 2, MEDIUM: 3, LOW: 4 };
   list.sort((a, b) => {
     const weightDiff = (urgencyWeight[a.urgency] || 5) - (urgencyWeight[b.urgency] || 5);
@@ -239,10 +301,9 @@ const getBloodRequests = async (filters = {}) => {
   return list;
 };
 
-/**
- * Get a blood request by ID
- */
 const getBloodRequestById = async (id) => {
+  assertDatabaseAvailable();
+
   const docRef = db.collection(BLOOD_REQUESTS_COLLECTION).doc(String(id));
   const doc = await docRef.get();
 
@@ -270,15 +331,12 @@ const getBloodRequestById = async (id) => {
 };
 
 /**
- * Update request status with business logic:
- * When approving/fulfilling:
- * 1. Query matching available, non-expired inventory
- * 2. Validate total available units >= required
- * 3. Use Firestore transaction to atomically deduct units using FEFO (First Expiring, First Out)
- * 4. Update request status to APPROVED / FULFILLED and record fulfilledByInventoryIds
- * 5. Record audit log and create notification
+ * Update blood request with strict ownership, blood-bank scoping, status transition enforcement,
+ * atomic FEFO allocation, and inventory restoration if an APPROVED request is CANCELLED.
  */
 const updateBloodRequest = async (id, updateData, actingUser = { id: 'SYSTEM', role: 'ADMIN' }) => {
+  assertDatabaseAvailable();
+
   const reqRef = db.collection(BLOOD_REQUESTS_COLLECTION).doc(String(id));
   const doc = await reqRef.get();
 
@@ -289,13 +347,64 @@ const updateBloodRequest = async (id, updateData, actingUser = { id: 'SYSTEM', r
   }
 
   const current = doc.data();
-  const targetStatus = (updateData.requestStatus || updateData.status || current.requestStatus || 'PENDING').toUpperCase();
-  const isApproving = (targetStatus === 'APPROVED' || targetStatus === 'FULFILLED') &&
-                      current.requestStatus !== 'APPROVED' && current.requestStatus !== 'FULFILLED';
+  const currentStatus = String(current.requestStatus || current.status || 'PENDING').toUpperCase();
+  const targetStatus =
+    updateData.requestStatus || updateData.status
+      ? String(updateData.requestStatus || updateData.status).toUpperCase()
+      : currentStatus;
 
-  if (isApproving) {
-    // Perform atomic transaction
-    return await db.runTransaction(async (transaction) => {
+  const isRequesterRole =
+    actingUser.role === ROLES.RECIPIENT || actingUser.role === ROLES.HOSPITAL;
+
+  // Ownership check for RECIPIENT / HOSPITAL
+  if (isRequesterRole) {
+    if (String(current.requesterId) !== String(actingUser.id)) {
+      const error = new Error('You are not authorized to modify another user\'s blood request');
+      error.statusCode = 403;
+      throw error;
+    }
+    if (
+      targetStatus === 'APPROVED' ||
+      targetStatus === 'FULFILLED' ||
+      targetStatus === 'REJECTED'
+    ) {
+      const error = new Error('Requesters cannot approve, fulfill, or reject blood requests');
+      error.statusCode = 403;
+      throw error;
+    }
+    if (currentStatus !== 'PENDING' && targetStatus !== 'CANCELLED') {
+      const error = new Error('Cannot modify a blood request that is no longer PENDING');
+      error.statusCode = 409;
+      throw error;
+    }
+  } else if (actingUser.role === ROLES.STAFF || actingUser.role === ROLES.BLOOD_BANK) {
+    const scopeBankId = current.bloodBankId || actingUser.bloodBankId;
+    if (!isAuthorizedForBloodBank(actingUser, scopeBankId)) {
+      const error = new Error('Access denied. Staff cannot process requests for another blood bank.');
+      error.statusCode = 403;
+      throw error;
+    }
+  }
+
+  // Enforce status state machine
+  if (targetStatus !== currentStatus) {
+    const allowed = ALLOWED_REQUEST_TRANSITIONS[currentStatus] || [];
+    if (!allowed.includes(targetStatus)) {
+      const error = new Error(
+        `Invalid blood request status transition from '${currentStatus}' to '${targetStatus}'.`
+      );
+      error.statusCode = 409;
+      throw error;
+    }
+  }
+
+  // Allocation transaction: PENDING -> APPROVED or FULFILLED
+  const isAllocating =
+    (targetStatus === 'APPROVED' || targetStatus === 'FULFILLED') &&
+    currentStatus === 'PENDING';
+
+  if (isAllocating) {
+    const result = await db.runTransaction(async (transaction) => {
       const freshReqDoc = await transaction.get(reqRef);
       if (!freshReqDoc.exists) {
         const error = new Error(`Blood request with ID ${id} not found`);
@@ -304,23 +413,37 @@ const updateBloodRequest = async (id, updateData, actingUser = { id: 'SYSTEM', r
       }
 
       const reqData = freshReqDoc.data();
+      if (reqData.requestStatus !== 'PENDING') {
+        const error = new Error(
+          `Request ${id} is already '${reqData.requestStatus}' and cannot be allocated again.`
+        );
+        error.statusCode = 409;
+        throw error;
+      }
+
       const requiredQty = Number(reqData.requiredQuantity || 1);
       const today = new Date();
       today.setHours(0, 0, 0, 0);
 
-      // Query candidate inventory matching blood group and component
-      let invQuery = db.collection(BLOOD_INVENTORY_COLLECTION)
+      // Query ONLY AVAILABLE (non-quarantined, non-expired) inventory
+      let invQuery = db
+        .collection(BLOOD_INVENTORY_COLLECTION)
         .where('bloodGroup', '==', reqData.bloodGroup)
         .where('componentType', '==', reqData.componentType)
         .where('status', '==', 'AVAILABLE');
 
-      if (reqData.bloodBankId) {
-        invQuery = invQuery.where('bloodBankId', '==', reqData.bloodBankId);
+      const scopedBankId =
+        reqData.bloodBankId ||
+        ((actingUser.role === ROLES.STAFF || actingUser.role === ROLES.BLOOD_BANK)
+          ? actingUser.bloodBankId
+          : null);
+
+      if (scopedBankId) {
+        invQuery = invQuery.where('bloodBankId', '==', scopedBankId);
       }
 
       const invSnapshot = await invQuery.get();
 
-      // Read matching inventory documents within transaction
       const validInventoryDocs = [];
       let totalAvailable = 0;
 
@@ -329,12 +452,20 @@ const updateBloodRequest = async (id, updateData, actingUser = { id: 'SYSTEM', r
         if (!freshInvDoc.exists) continue;
 
         const data = freshInvDoc.data();
-        const expiryDate = data.expiryDate && typeof data.expiryDate.toDate === 'function'
-          ? data.expiryDate.toDate()
-          : (data.expiryDate ? new Date(data.expiryDate) : null);
+        const expiryDate =
+          data.expiryDate && typeof data.expiryDate.toDate === 'function'
+            ? data.expiryDate.toDate()
+            : data.expiryDate
+            ? new Date(data.expiryDate)
+            : null;
 
-        // Check if unexpired and has positive quantity
-        if (expiryDate && expiryDate >= today && data.status === 'AVAILABLE' && Number(data.quantity) > 0) {
+        if (
+          expiryDate &&
+          expiryDate >= today &&
+          data.status === 'AVAILABLE' &&
+          data.screeningStatus !== 'PENDING_SCREENING' &&
+          Number(data.quantity) > 0
+        ) {
           validInventoryDocs.push({
             ref: invDoc.ref,
             id: invDoc.id,
@@ -346,20 +477,20 @@ const updateBloodRequest = async (id, updateData, actingUser = { id: 'SYSTEM', r
         }
       }
 
-      // Check sufficient inventory
       if (totalAvailable < requiredQty) {
         const error = new Error(
-          `Insufficient blood inventory. Requested: ${requiredQty} units of ${reqData.bloodGroup} (${reqData.componentType}), but only ${totalAvailable} units available.`
+          `Insufficient blood inventory. Requested: ${requiredQty} units of ${reqData.bloodGroup} (${reqData.componentType}), but only ${totalAvailable} verified units available.`
         );
         error.statusCode = 409;
         throw error;
       }
 
-      // Sort by First Expiring, First Out (FEFO)
+      // First Expiring, First Out (FEFO)
       validInventoryDocs.sort((a, b) => a.expiryDate - b.expiryDate);
 
       let remainingToDeduct = requiredQty;
       const fulfilledInventoryIds = [];
+      const allocatedBatches = [];
       const now = admin.firestore.Timestamp.now();
 
       for (const item of validInventoryDocs) {
@@ -376,13 +507,14 @@ const updateBloodRequest = async (id, updateData, actingUser = { id: 'SYSTEM', r
         });
 
         fulfilledInventoryIds.push(item.id);
+        allocatedBatches.push({ inventoryId: item.id, quantity: deduct });
         remainingToDeduct -= deduct;
       }
 
-      // Update blood request status
       const requestUpdates = {
         requestStatus: targetStatus,
         fulfilledByInventoryIds: fulfilledInventoryIds,
+        allocatedBatches,
         approvedAt: reqData.approvedAt || now,
         fulfilledAt: targetStatus === 'FULFILLED' ? now : reqData.fulfilledAt,
         updatedAt: now
@@ -395,57 +527,133 @@ const updateBloodRequest = async (id, updateData, actingUser = { id: 'SYSTEM', r
       transaction.update(reqRef, requestUpdates);
 
       return formatBloodRequest(id, { ...reqData, ...requestUpdates });
-    }).then(async (result) => {
-      // Post-transaction notifications and audit log
-      await recordAuditLog({
-        userId: actingUser.id,
-        action: targetStatus === 'FULFILLED' ? 'FULFILL_BLOOD_REQUEST' : 'APPROVE_BLOOD_REQUEST',
-        entity: 'bloodRequests',
-        entityId: id,
-        metadata: { status: targetStatus, requesterId: current.requesterId }
-      });
-
-      await createNotification({
-        userId: current.requesterId,
-        title: `Blood Request ${targetStatus === 'FULFILLED' ? 'Fulfilled' : 'Approved'}`,
-        message: `Your request for ${current.requiredQuantity} units of ${current.bloodGroup} (${current.componentType}) has been ${targetStatus.toLowerCase()}.`,
-        type: `REQUEST_${targetStatus}`
-      });
-
-      return result;
     });
+
+    await recordAuditLog({
+      userId: actingUser.id,
+      action: targetStatus === 'FULFILLED' ? 'FULFILL_BLOOD_REQUEST' : 'APPROVE_BLOOD_REQUEST',
+      entity: 'bloodRequests',
+      entityId: id,
+      metadata: { status: targetStatus, requesterId: current.requesterId }
+    });
+
+    await createNotification({
+      userId: current.requesterId,
+      title: `Blood Request ${targetStatus === 'FULFILLED' ? 'Fulfilled' : 'Approved'}`,
+      message: `Your request for ${current.requiredQuantity} units of ${current.bloodGroup} (${current.componentType}) has been ${targetStatus.toLowerCase()}.`,
+      type: `REQUEST_${targetStatus}`
+    });
+
+    return result;
   }
 
-  // Non-allocation updates (e.g. rejection, cancellation, note update)
+  // Handle cancellation of an already APPROVED request: atomically restore allocated inventory
+  if (targetStatus === 'CANCELLED' && currentStatus === 'APPROVED') {
+    const result = await db.runTransaction(async (transaction) => {
+      const freshReqDoc = await transaction.get(reqRef);
+      const reqData = freshReqDoc.data();
+      const batches = Array.isArray(reqData.allocatedBatches) ? reqData.allocatedBatches : [];
+      const now = admin.firestore.Timestamp.now();
+
+      for (const batch of batches) {
+        const invRef = db.collection(BLOOD_INVENTORY_COLLECTION).doc(String(batch.inventoryId));
+        const invSnap = await transaction.get(invRef);
+        if (invSnap.exists) {
+          const invData = invSnap.data();
+          const restoredQty = (Number(invData.quantity) || 0) + (Number(batch.quantity) || 0);
+          const restoredStatus = computeInventoryStatus(
+            restoredQty,
+            invData.expiryDate,
+            invData.status === 'USED' ? 'AVAILABLE' : invData.status
+          );
+          transaction.update(invRef, {
+            quantity: restoredQty,
+            status: restoredStatus,
+            updatedAt: now
+          });
+        }
+      }
+
+      const updates = {
+        requestStatus: 'CANCELLED',
+        allocatedBatches: [],
+        updatedAt: now
+      };
+      if (updateData.requestReason || updateData.notes) {
+        updates.requestReason = updateData.requestReason || updateData.notes;
+      }
+      transaction.update(reqRef, updates);
+      return formatBloodRequest(id, { ...reqData, ...updates });
+    });
+
+    await recordAuditLog({
+      userId: actingUser.id,
+      action: 'CANCELLED_APPROVED_BLOOD_REQUEST',
+      entity: 'bloodRequests',
+      entityId: id,
+      metadata: { restoredBatches: (current.allocatedBatches || []).length }
+    });
+
+    await createNotification({
+      userId: current.requesterId,
+      title: 'Blood Request Cancelled',
+      message: 'Your approved blood request has been cancelled and reserved units were returned to stock.',
+      type: 'REQUEST_CANCELLED'
+    });
+
+    return result;
+  }
+
+  // Non-allocation updates (PENDING -> FULFILLED is handled above; APPROVED -> FULFILLED, PENDING -> REJECTED/CANCELLED, or detail edits)
   const now = admin.firestore.Timestamp.now();
   const updates = {
     updatedAt: now
   };
 
   if (targetStatus) updates.requestStatus = targetStatus;
-  if (updateData.requiredQuantity || updateData.units_required) {
-    updates.requiredQuantity = Number(updateData.requiredQuantity || updateData.units_required);
+  if (targetStatus === 'FULFILLED' && !current.fulfilledAt) {
+    updates.fulfilledAt = now;
   }
+
+  if (updateData.requiredQuantity !== undefined || updateData.units_required !== undefined) {
+    if (currentStatus !== 'PENDING') {
+      const error = new Error('Cannot change requested quantity once request is no longer PENDING');
+      error.statusCode = 409;
+      throw error;
+    }
+    const qty = Number(
+      updateData.requiredQuantity !== undefined
+        ? updateData.requiredQuantity
+        : updateData.units_required
+    );
+    if (!Number.isInteger(qty) || qty <= 0) {
+      const error = new Error('Requested quantity must be a positive integer');
+      error.statusCode = 400;
+      throw error;
+    }
+    updates.requiredQuantity = qty;
+  }
+
   if (updateData.urgency) updates.urgency = normalizeUrgency(updateData.urgency);
-  if (updateData.requestReason || updateData.notes) {
-    updates.requestReason = updateData.requestReason || updateData.notes;
+  if (updateData.requestReason !== undefined || updateData.notes !== undefined) {
+    updates.requestReason = updateData.requestReason !== undefined ? updateData.requestReason : updateData.notes;
   }
 
   await reqRef.update(updates);
 
-  if (targetStatus === 'REJECTED' || targetStatus === 'CANCELLED') {
+  if (targetStatus !== currentStatus) {
     await recordAuditLog({
       userId: actingUser.id,
       action: `${targetStatus}_BLOOD_REQUEST`,
       entity: 'bloodRequests',
       entityId: id,
-      metadata: { status: targetStatus }
+      metadata: { previousStatus: currentStatus, status: targetStatus }
     });
 
     await createNotification({
       userId: current.requesterId,
       title: `Blood Request ${targetStatus}`,
-      message: `Your blood request has been ${targetStatus.toLowerCase()}. ${updateData.notes || updateData.requestReason || ''}`,
+      message: `Your blood request has been ${targetStatus.toLowerCase()}.`,
       type: `REQUEST_${targetStatus}`
     });
   }
@@ -455,9 +663,11 @@ const updateBloodRequest = async (id, updateData, actingUser = { id: 'SYSTEM', r
 };
 
 /**
- * Delete a blood request
+ * Delete a blood request (only PENDING requests may be deleted; allocated/fulfilled requests must be cancelled or retained for audit)
  */
 const deleteBloodRequest = async (id, requestingUser) => {
+  assertDatabaseAvailable();
+
   const reqRef = db.collection(BLOOD_REQUESTS_COLLECTION).doc(String(id));
   const doc = await reqRef.get();
 
@@ -468,21 +678,43 @@ const deleteBloodRequest = async (id, requestingUser) => {
   }
 
   const data = doc.data();
-  if (requestingUser.role !== 'ADMIN' && String(data.requesterId) !== String(requestingUser.id)) {
+  if (
+    requestingUser.role !== ROLES.ADMIN &&
+    String(data.requesterId) !== String(requestingUser.id)
+  ) {
     const error = new Error('You are not authorized to delete this blood request');
     error.statusCode = 403;
     throw error;
   }
 
+  if (data.requestStatus === 'APPROVED' || data.requestStatus === 'FULFILLED') {
+    const error = new Error(
+      `Cannot delete a blood request in '${data.requestStatus}' state. Cancel an approved request instead.`
+    );
+    error.statusCode = 409;
+    throw error;
+  }
+
   await reqRef.delete();
+
+  await recordAuditLog({
+    userId: requestingUser.id,
+    action: 'DELETE_BLOOD_REQUEST',
+    entity: 'bloodRequests',
+    entityId: String(id),
+    metadata: { previousStatus: data.requestStatus }
+  });
+
   return true;
 };
 
 module.exports = {
+  ALLOWED_REQUEST_TRANSITIONS,
   createBloodRequest,
   getBloodRequests,
   getBloodRequestById,
   updateBloodRequest,
   deleteBloodRequest,
-  formatBloodRequest
+  formatBloodRequest,
+  normalizeUrgency
 };

@@ -1,9 +1,11 @@
-const { admin, db } = require('../config/firebase');
-const { sendSuccess } = require('../utils/response');
+const { admin, db, assertDatabaseAvailable } = require('../config/firebase');
+const { sendSuccess, sendCreated, sendNotFound, sendBadRequest } = require('../utils/response');
 const { getAllInventory } = require('../services/inventoryService');
 const { getDonations } = require('../services/donationService');
 const { getBloodRequests } = require('../services/bloodRequestService');
-const { toIsoString } = require('../services/authService');
+const { toIsoString, createUserAccount, sanitizeUserOutput } = require('../services/authService');
+const { getAuditLogs, recordAuditLog } = require('../services/auditService');
+const { ALL_ROLES, ROLES } = require('../middleware/roleMiddleware');
 
 const USERS_COLLECTION = 'users';
 const DONORS_COLLECTION = 'donors';
@@ -12,80 +14,72 @@ const BLOOD_INVENTORY_COLLECTION = 'bloodInventory';
 const BLOOD_REQUESTS_COLLECTION = 'bloodRequests';
 const DONATIONS_COLLECTION = 'donations';
 
-/**
- * Get Admin Dashboard Statistics using real Firestore data and count aggregations
- */
 const getDashboardStats = async (req, res, next) => {
   try {
-    // 1. User aggregations
+    assertDatabaseAvailable();
+
     let totalUsers = 0;
     let totalDonors = 0;
     let totalRecipients = 0;
 
-    try {
-      const usersSnap = await db.collection(USERS_COLLECTION).get();
-      totalUsers = usersSnap.size;
-      usersSnap.forEach(doc => {
-        const role = (doc.data().role || '').toUpperCase();
-        if (role === 'DONOR') totalDonors++;
-        else if (role === 'RECIPIENT') totalRecipients++;
-      });
-    } catch (_) {}
+    const usersSnap = await db.collection(USERS_COLLECTION).get();
+    totalUsers = usersSnap.size;
+    usersSnap.forEach((doc) => {
+      const role = String(doc.data().role || '').toUpperCase();
+      if (role === ROLES.DONOR) totalDonors++;
+      else if (role === ROLES.RECIPIENT) totalRecipients++;
+    });
 
-    // 2. Blood banks aggregation
+    const banksSnap = await db.collection(BLOOD_BANKS_COLLECTION).get();
     let totalBloodBanks = 0;
-    try {
-      const banksSnap = await db.collection(BLOOD_BANKS_COLLECTION).get();
-      totalBloodBanks = banksSnap.size;
-    } catch (_) {}
+    banksSnap.forEach((doc) => {
+      if (doc.data().isActive !== false) totalBloodBanks++;
+    });
 
-    // 3. Available blood units calculation
+    // Only AVAILABLE, cleared, unexpired blood units count toward available blood units
     let totalBloodUnits = 0;
-    try {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
 
-      const invSnap = await db.collection(BLOOD_INVENTORY_COLLECTION)
-        .where('status', '==', 'AVAILABLE')
-        .get();
+    const invSnap = await db
+      .collection(BLOOD_INVENTORY_COLLECTION)
+      .where('status', '==', 'AVAILABLE')
+      .get();
 
-      invSnap.forEach(doc => {
-        const data = doc.data();
-        const expiry = data.expiryDate && typeof data.expiryDate.toDate === 'function'
+    invSnap.forEach((doc) => {
+      const data = doc.data();
+      if (data.screeningStatus === 'PENDING_SCREENING') return;
+      const expiry =
+        data.expiryDate && typeof data.expiryDate.toDate === 'function'
           ? data.expiryDate.toDate()
-          : (data.expiryDate ? new Date(data.expiryDate) : null);
+          : data.expiryDate
+          ? new Date(data.expiryDate)
+          : null;
 
-        if (!expiry || expiry >= today) {
-          totalBloodUnits += (Number(data.quantity) || 0);
-        }
-      });
-    } catch (_) {}
+      if (!expiry || expiry >= today) {
+        totalBloodUnits += Number(data.quantity) || 0;
+      }
+    });
 
-    // 4. Request counts
-    let pendingRequests = 0;
+    const requestsSnap = await db
+      .collection(BLOOD_REQUESTS_COLLECTION)
+      .where('requestStatus', '==', 'PENDING')
+      .get();
+
+    const pendingRequests = requestsSnap.size;
     let emergencyRequests = 0;
-    try {
-      const requestsSnap = await db.collection(BLOOD_REQUESTS_COLLECTION)
-        .where('requestStatus', '==', 'PENDING')
-        .get();
+    requestsSnap.forEach((doc) => {
+      const u = String(doc.data().urgency || '').toUpperCase();
+      if (u === 'CRITICAL' || u === 'EMERGENCY' || u === 'HIGH') {
+        emergencyRequests++;
+      }
+    });
 
-      pendingRequests = requestsSnap.size;
-      requestsSnap.forEach(doc => {
-        const u = (doc.data().urgency || '').toUpperCase();
-        if (u === 'CRITICAL' || u === 'EMERGENCY' || u === 'HIGH') {
-          emergencyRequests++;
-        }
-      });
-    } catch (_) {}
-
-    // 5. Completed donations count
-    let completedDonations = 0;
-    try {
-      const donationsSnap = await db.collection(DONATIONS_COLLECTION)
-        .where('donationStatus', '==', 'COMPLETED')
-        .get();
-      completedDonations = donationsSnap.size;
-    } catch (_) {}
+    const donationsSnap = await db
+      .collection(DONATIONS_COLLECTION)
+      .where('donationStatus', '==', 'COMPLETED')
+      .get();
+    const completedDonations = donationsSnap.size;
 
     const stats = {
       totalUsers,
@@ -106,24 +100,21 @@ const getDashboardStats = async (req, res, next) => {
   }
 };
 
-/**
- * Get all users list for Admin
- */
 const getAdminUsers = async (req, res, next) => {
   try {
+    assertDatabaseAvailable();
     const { role, search } = req.query;
 
     let queryRef = db.collection(USERS_COLLECTION);
     if (role) {
-      queryRef = queryRef.where('role', '==', role.toUpperCase());
+      queryRef = queryRef.where('role', '==', String(role).toUpperCase());
     }
 
     const snapshot = await queryRef.get();
 
-    // Cache donor blood groups for DONOR role users
     const donorIds = [];
-    snapshot.docs.forEach(doc => {
-      if ((doc.data().role || '').toUpperCase() === 'DONOR') {
+    snapshot.docs.forEach((doc) => {
+      if (String(doc.data().role || '').toUpperCase() === ROLES.DONOR) {
         donorIds.push(doc.id);
       }
     });
@@ -137,12 +128,11 @@ const getAdminUsers = async (req, res, next) => {
     }
 
     const users = [];
-    snapshot.forEach(doc => {
+    snapshot.forEach((doc) => {
       const data = doc.data();
 
-      // Search filter
       if (search) {
-        const s = search.toLowerCase();
+        const s = String(search).toLowerCase();
         const matchesName = String(data.name || '').toLowerCase().includes(s);
         const matchesEmail = String(data.email || '').toLowerCase().includes(s);
         const matchesPhone = String(data.phone || '').toLowerCase().includes(s);
@@ -151,27 +141,12 @@ const getAdminUsers = async (req, res, next) => {
 
       const donorInfo = donorsMap[doc.id];
       const bloodGroup = donorInfo ? donorInfo.bloodGroup : null;
-      const city = data.address && typeof data.address === 'object' ? data.address.city : null;
-
-      users.push({
-        id: doc.id,
-        userId: doc.id,
-        name: data.name,
-        email: data.email,
-        phone: data.phone,
-        role: data.role,
-        bloodGroup: bloodGroup || null,
-        blood_group: bloodGroup || null,
-        city: city || null,
-        isActive: data.isActive !== false,
-        status: data.isActive !== false ? 'ACTIVE' : 'INACTIVE',
-        joined: toIsoString(data.createdAt) ? toIsoString(data.createdAt).split('T')[0] : null,
-        createdAt: toIsoString(data.createdAt),
-        updatedAt: toIsoString(data.updatedAt)
-      });
+      const sanitized = sanitizeUserOutput(doc.id, data, bloodGroup);
+      sanitized.status = sanitized.isActive ? 'ACTIVE' : 'INACTIVE';
+      sanitized.joined = sanitized.createdAt ? sanitized.createdAt.split('T')[0] : null;
+      users.push(sanitized);
     });
 
-    // Sort newest first
     users.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
     return sendSuccess(res, 'Admin users list retrieved successfully', users);
@@ -181,8 +156,113 @@ const getAdminUsers = async (req, res, next) => {
 };
 
 /**
- * Get all donations oversight for Admin
+ * Admin-only privileged user provisioning (ADMIN, STAFF, BLOOD_BANK, HOSPITAL, DONOR, RECIPIENT)
  */
+const provisionUser = async (req, res, next) => {
+  try {
+    const {
+      name,
+      fullName,
+      email,
+      phone,
+      password,
+      role,
+      bloodBankId,
+      isVerified = true,
+      bloodGroup,
+      dateOfBirth,
+      gender,
+      address,
+      city,
+      state,
+      pincode
+    } = req.body;
+
+    const result = await createUserAccount({
+      name: name || fullName,
+      email,
+      phone,
+      password,
+      role,
+      bloodBankId,
+      isVerified,
+      bloodGroup,
+      dateOfBirth,
+      gender,
+      address,
+      city,
+      state,
+      pincode,
+      actorId: req.user.id
+    });
+
+    return sendCreated(res, 'Privileged user provisioned successfully', result.user);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Admin-only user moderation (role, isActive, isVerified, bloodBankId)
+ */
+const updateUserByAdmin = async (req, res, next) => {
+  try {
+    assertDatabaseAvailable();
+    const { id } = req.params;
+    const { role, isActive, isVerified, bloodBankId } = req.body;
+
+    const userRef = db.collection(USERS_COLLECTION).doc(String(id));
+    const doc = await userRef.get();
+    if (!doc.exists) {
+      return sendNotFound(res, `User with ID ${id} not found`);
+    }
+
+    const updates = { updatedAt: admin.firestore.Timestamp.now() };
+    if (role !== undefined) {
+      const normRole = String(role).toUpperCase();
+      if (!ALL_ROLES.includes(normRole)) {
+        return sendBadRequest(res, `Invalid role: ${role}`);
+      }
+      updates.role = normRole;
+    }
+    if (isActive !== undefined) {
+      updates.isActive = Boolean(isActive);
+      if (isActive === false) {
+        updates.tokenVersion = (Number(doc.data().tokenVersion) || 0) + 1;
+      }
+    }
+    if (isVerified !== undefined) {
+      updates.isVerified = Boolean(isVerified);
+    }
+    if (bloodBankId !== undefined) {
+      if (bloodBankId) {
+        const bankDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(String(bloodBankId)).get();
+        if (!bankDoc.exists) {
+          return sendNotFound(res, `Blood bank ${bloodBankId} not found`);
+        }
+        updates.bloodBankId = String(bloodBankId);
+      } else {
+        updates.bloodBankId = null;
+      }
+    }
+
+    await userRef.update(updates);
+
+    await recordAuditLog({
+      userId: req.user.id,
+      action: 'ADMIN_UPDATE_USER',
+      entity: 'users',
+      entityId: String(id),
+      metadata: { updatedFields: Object.keys(updates) }
+    });
+
+    const updated = (await userRef.get()).data();
+    return sendSuccess(res, 'User updated successfully', sanitizeUserOutput(id, updated));
+  } catch (error) {
+    next(error);
+  }
+};
+
 const getAdminDonations = async (req, res, next) => {
   try {
     const donations = await getDonations(req.query);
@@ -192,9 +272,6 @@ const getAdminDonations = async (req, res, next) => {
   }
 };
 
-/**
- * Get all blood requests oversight for Admin
- */
 const getAdminBloodRequests = async (req, res, next) => {
   try {
     const requests = await getBloodRequests(req.query);
@@ -204,9 +281,6 @@ const getAdminBloodRequests = async (req, res, next) => {
   }
 };
 
-/**
- * Get all inventory oversight for Admin
- */
 const getAdminInventory = async (req, res, next) => {
   try {
     const inventory = await getAllInventory(req.query);
@@ -216,10 +290,23 @@ const getAdminInventory = async (req, res, next) => {
   }
 };
 
+const getAdminAuditLogs = async (req, res, next) => {
+  try {
+    assertDatabaseAvailable();
+    const logs = await getAuditLogs(req.query);
+    return sendSuccess(res, 'Audit logs retrieved successfully', logs);
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getDashboardStats,
   getAdminUsers,
+  provisionUser,
+  updateUserByAdmin,
   getAdminDonations,
   getAdminBloodRequests,
-  getAdminInventory
+  getAdminInventory,
+  getAdminAuditLogs
 };

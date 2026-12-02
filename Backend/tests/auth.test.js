@@ -121,4 +121,37 @@ describe('Authentication & System APIs', () => {
     assert.ok(res.body.message.includes('not authorized'));
   });
 
+  it('POST /api/auth/register - successfully registers a new donor user', async () => {
+    const res = await request(app)
+      .post('/api/auth/register')
+      .send({
+        name: 'Suresh Raina',
+        email: 'suresh.raina@example.com',
+        phone: '+91 98765 22222',
+        password: 'Password123',
+        role: 'DONOR',
+        bloodGroup: 'B+'
+      });
+
+    assert.strictEqual(res.statusCode, 201);
+    assert.strictEqual(res.body.success, true);
+    assert.ok(res.body.data.token);
+    assert.strictEqual(res.body.data.user.email, 'suresh.raina@example.com');
+    assert.strictEqual(res.body.data.user.role, 'DONOR');
+  });
+
+  it('POST /api/auth/login - successfully logs in an existing user with valid credentials', async () => {
+    const res = await request(app)
+      .post('/api/auth/login')
+      .send({
+        email: 'donor@obms.org',
+        password: 'TestPass@123'
+      });
+
+    assert.strictEqual(res.statusCode, 200);
+    assert.strictEqual(res.body.success, true);
+    assert.ok(res.body.data.token);
+    assert.strictEqual(res.body.data.user.role, 'DONOR');
+  });
+
 });

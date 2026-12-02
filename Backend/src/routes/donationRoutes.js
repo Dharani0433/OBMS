@@ -2,27 +2,42 @@ const express = require('express');
 const router = express.Router();
 const donationController = require('../controllers/donationController');
 const authMiddleware = require('../middleware/authMiddleware');
-const requireRole = require('../middleware/roleMiddleware');
+const {
+  requireRole,
+  requireVerifiedPrivilege,
+  ROLES,
+  BLOOD_BANK_OPERATORS
+} = require('../middleware/roleMiddleware');
 const validate = require('../middleware/validationMiddleware');
 const { createDonationValidator, updateDonationValidator } = require('../validators/donationValidator');
 
-// All donation routes require authentication
 router.use(authMiddleware);
 
 router.post(
   '/',
-  requireRole(['DONOR', 'ADMIN', 'STAFF', 'BLOOD_BANK']),
+  requireRole([ROLES.DONOR, ...BLOOD_BANK_OPERATORS]),
+  requireVerifiedPrivilege,
   createDonationValidator,
   validate,
   donationController.createDonation
 );
 
-router.get('/', donationController.getDonations);
-router.get('/:id', donationController.getDonationById);
+router.get(
+  '/',
+  requireRole([ROLES.DONOR, ...BLOOD_BANK_OPERATORS]),
+  donationController.getDonations
+);
+
+router.get(
+  '/:id',
+  requireRole([ROLES.DONOR, ...BLOOD_BANK_OPERATORS]),
+  donationController.getDonationById
+);
 
 router.put(
   '/:id',
-  requireRole(['ADMIN', 'STAFF', 'BLOOD_BANK']),
+  requireRole(BLOOD_BANK_OPERATORS),
+  requireVerifiedPrivilege,
   updateDonationValidator,
   validate,
   donationController.updateDonation

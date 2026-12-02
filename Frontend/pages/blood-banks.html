@@ -4,36 +4,26 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Blood Banks Directory - OBMS</title>
-  <meta name="description" content="Find accredited blood banks, contact information, hours of operation, and real-time available stock.">
+  <meta name="description" content="Find blood banks, verification status, contact information, and hours of operation.">
 
-  <!-- Google Fonts Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-
-  <!-- Font Awesome Icons -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
-  <!-- Bootstrap 5 CSS -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-
-  <!-- Custom Stylesheets -->
   <link rel="stylesheet" href="../assets/css/style.css">
   <link rel="stylesheet" href="../assets/css/dashboard.css">
   <link rel="stylesheet" href="../assets/css/responsive.css">
 </head>
 <body>
 
-  <!-- Backdrop for Mobile Sidebar Drawer -->
   <div class="sidebar-backdrop"></div>
 
   <div class="dashboard-layout">
-    <!-- SIDEBAR -->
     <aside class="dashboard-sidebar">
       <div class="sidebar-brand">
         <a href="index.html" class="brand-logo">
-          <div class="brand-icon">
-            <i class="fa-solid fa-droplet"></i>
-          </div>
+          <div class="brand-icon"><i class="fa-solid fa-droplet"></i></div>
           <div>
             <span>OBMS<span class="text-crimson">.</span></span>
             <span class="brand-tagline">Centre Directory</span>
@@ -44,41 +34,15 @@
       <div class="sidebar-content">
         <div class="sidebar-section-title">Navigation</div>
         <ul class="sidebar-menu">
-          <li>
-            <a href="dashboard.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-gauge-high"></i><span>Dashboard</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="donor.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-hand-holding-heart"></i><span>Donor Portal</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="recipient.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-hospital-user"></i><span>Recipient Portal</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="blood-request.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-truck-medical"></i><span>Blood Requests</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="donation.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-calendar-check"></i><span>Donations</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="inventory.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-boxes-stacked"></i><span>Blood Availability</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="blood-banks.html" class="sidebar-link active">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-hospital"></i><span>Blood Banks</span></span>
-            </a>
-          </li>
+          <li><a href="dashboard.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-gauge-high"></i><span>Dashboard</span></span></a></li>
+          <li><a href="donor.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-hand-holding-heart"></i><span>Donor Portal</span></span></a></li>
+          <li><a href="recipient.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-hospital-user"></i><span>Recipient Portal</span></span></a></li>
+          <li><a href="staff.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-user-nurse"></i><span>Staff Portal</span></span></a></li>
+          <li><a href="admin.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-shield-halved"></i><span>Admin Console</span></span></a></li>
+          <li><a href="blood-request.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-truck-medical"></i><span>Blood Requests</span></span></a></li>
+          <li><a href="donation.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-calendar-check"></i><span>Book Appointment</span></span></a></li>
+          <li><a href="inventory.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-boxes-stacked"></i><span>Blood Availability</span></span></a></li>
+          <li><a href="blood-banks.html" class="sidebar-link active"><span class="sidebar-link-inner"><i class="fa-solid fa-hospital"></i><span>Blood Banks</span></span></a></li>
         </ul>
       </div>
 
@@ -86,81 +50,74 @@
         <div class="sidebar-user-card">
           <div class="sidebar-user-avatar user-display-avatar">U</div>
           <div class="sidebar-user-info">
-            <h5 class="sidebar-user-name user-display-name">Hospital Staff</h5>
-            <p class="sidebar-user-role user-display-role">Verified Caregiver</p>
+            <h5 class="sidebar-user-name user-display-name">Guest Visitor</h5>
+            <p class="sidebar-user-role user-display-role">Public Access</p>
           </div>
         </div>
       </div>
     </aside>
 
-    <!-- MAIN BLOOD BANK CONTENT -->
     <div class="dashboard-main">
       <header class="dashboard-topbar">
         <div class="topbar-left">
           <button class="btn btn-sm btn-outline-secondary d-lg-none" id="sidebarToggle" aria-label="Toggle navigation drawer">
             <i class="fa-solid fa-bars"></i>
           </button>
-          <h4 class="mb-0 fw-bold">Certified Blood Banks & Storage Centres</h4>
+          <h4 class="mb-0 fw-bold">Blood Banks Directory</h4>
         </div>
         <div class="topbar-right">
-          <a href="donation.html" class="btn-blood-primary btn-sm">
-            <i class="fa-solid fa-calendar-plus"></i> Book Donation
-          </a>
+          <a href="donation.html" class="btn-blood-primary btn-sm"><i class="fa-solid fa-calendar-plus"></i> Book Appointment</a>
         </div>
       </header>
 
       <main class="dashboard-content">
-        <!-- Header -->
         <div class="page-header">
           <div class="page-header-title">
-            <h1>Accredited Blood Banks</h1>
-            <p>Direct contact and verified stock access to licensed government and charitable blood transfusion centers.</p>
+            <h1>Blood Banks &amp; Storage Centres</h1>
+            <p>Active institutions registered in OBMS. Unverified institutions are explicitly labeled and excluded from verified availability.</p>
           </div>
         </div>
 
-        <!-- Filter & Search Toolbar -->
         <div class="filter-toolbar">
           <div class="filter-group">
-            <div class="input-with-icon" style="min-width:300px;">
+            <div class="input-with-icon" style="min-width:260px;">
               <i class="fa-solid fa-magnifying-glass input-icon-prefix"></i>
-              <input type="text" id="bankSearchInput" class="obms-input" placeholder="Search by name, address, or branch...">
+              <input type="text" id="bankSearchInput" class="obms-input" placeholder="Search by name, city, or address...">
             </div>
             <select id="bankCityFilter" class="filter-select">
               <option value="">All Cities</option>
             </select>
+            <select id="bankVerifiedFilter" class="filter-select">
+              <option value="">All Verification Statuses</option>
+              <option value="VERIFIED">Verified Only</option>
+              <option value="UNVERIFIED">Unverified Only</option>
+            </select>
           </div>
           <div>
-            <button class="btn-blood-ghost btn-sm" onclick="loadBloodBanks()">
+            <button type="button" class="btn-blood-ghost btn-sm" onclick="loadBloodBanks()">
               <i class="fa-solid fa-rotate-right"></i> Refresh
             </button>
           </div>
         </div>
 
-        <!-- Cards Grid -->
-        <div class="blood-banks-grid" id="bloodBanksGrid">
-          <!-- Dynamically populated via blood-bank.js -->
-        </div>
+        <div class="blood-banks-grid" id="bloodBanksGrid"></div>
       </main>
     </div>
   </div>
 
-  <!-- Blood Bank Detail Modal -->
   <div class="obms-modal-backdrop" id="bankDetailModal">
     <div class="obms-modal-dialog">
       <div class="obms-modal-header">
         <h3><i class="fa-solid fa-hospital text-primary me-2"></i> Blood Bank Details</h3>
-        <button class="modal-close-btn" onclick="window.OBMS_UI.closeModal('bankDetailModal')">&times;</button>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('bankDetailModal')">&times;</button>
       </div>
-      <div class="obms-modal-body" id="bankModalBody">
-        <!-- Populated dynamically -->
-      </div>
+      <div class="obms-modal-body" id="bankModalBody"></div>
       <div class="obms-modal-footer">
-        <button class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.closeModal('bankDetailModal')">Close</button>
+        <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.closeModal('bankDetailModal')">Close</button>
       </div>
     </div>
   </div>
 
-  <!-- Scripts -->
   <script src="../assets/js/api.js"></script>
   <script src="../assets/js/auth.js"></script>
   <script src="../assets/js/main.js"></script>

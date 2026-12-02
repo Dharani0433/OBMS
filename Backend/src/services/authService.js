@@ -1,7 +1,15 @@
 const bcrypt = require('bcrypt');
 const crypto = require('crypto');
-const { admin, db, auth } = require('../config/firebase');
+const {
+  admin,
+  db,
+  auth,
+  hasConfiguredCredentials,
+  assertDatabaseAvailable
+} = require('../config/firebase');
 const { generateToken } = require('../utils/jwt');
+const { ROLES, ALL_ROLES, PUBLIC_REGISTER_ROLES } = require('../middleware/roleMiddleware');
+const { recordAuditLog } = require('./auditService');
 
 const USERS_COLLECTION = 'users';
 const DONORS_COLLECTION = 'donors';
@@ -21,7 +29,36 @@ const toIsoString = (val) => {
 };
 
 /**
- * Register a new user in Firestore and initialize role profile
+ * Strip sensitive internal fields before returning user object
+ */
+const sanitizeUserOutput = (docId, userData, bloodGroup = null) => {
+  const city =
+    userData.address && typeof userData.address === 'object' ? userData.address.city : null;
+
+  return {
+    id: docId,
+    userId: docId,
+    name: userData.name,
+    email: userData.email,
+    phone: userData.phone,
+    role: userData.role,
+    bloodBankId: userData.bloodBankId || userData.assignedBloodBankId || null,
+    dateOfBirth: toIsoString(userData.dateOfBirth),
+    gender: userData.gender || null,
+    address: userData.address || null,
+    blood_group: bloodGroup,
+    bloodGroup: bloodGroup,
+    city: city || null,
+    isActive: userData.isActive !== false,
+    isVerified: Boolean(userData.isVerified),
+    created_at: toIsoString(userData.createdAt),
+    createdAt: toIsoString(userData.createdAt),
+    updatedAt: toIsoString(userData.updatedAt)
+  };
+};
+
+/**
+ * Public registration — restricted strictly to DONOR and RECIPIENT roles.
  */
 const registerUser = async ({
   name,
@@ -29,7 +66,7 @@ const registerUser = async ({
   email,
   phone,
   password,
-  role = 'DONOR',
+  role = ROLES.DONOR,
   bloodGroup = null,
   blood_group = null,
   dateOfBirth = null,
@@ -39,14 +76,88 @@ const registerUser = async ({
   state = null,
   pincode = null
 }) => {
+  assertDatabaseAvailable();
+
   const normalizedEmail = String(email || '').trim().toLowerCase();
   const userName = (name || fullName || '').trim();
   const userPhone = String(phone || '').trim();
-  const normalizedRole = (role || 'DONOR').toUpperCase();
+  const normalizedRole = String(role || ROLES.DONOR).trim().toUpperCase();
   const chosenBloodGroup = bloodGroup || blood_group || null;
 
-  // 1. Check if email already exists in Firestore
-  const existingSnapshot = await db.collection(USERS_COLLECTION)
+  // Enforce public registration role restriction (prevent privilege escalation)
+  if (!PUBLIC_REGISTER_ROLES.includes(normalizedRole)) {
+    const error = new Error(
+      `Public registration is permitted only for ${PUBLIC_REGISTER_ROLES.join(' or ')} accounts. Privileged roles require administrator provisioning.`
+    );
+    error.statusCode = 403;
+    throw error;
+  }
+
+  return await createUserAccount({
+    name: userName,
+    email: normalizedEmail,
+    phone: userPhone,
+    password,
+    role: normalizedRole,
+    bloodGroup: chosenBloodGroup,
+    dateOfBirth,
+    gender,
+    address,
+    city,
+    state,
+    pincode,
+    isVerified: false,
+    bloodBankId: null,
+    actorId: 'SELF_REGISTER'
+  });
+};
+
+/**
+ * Shared internal account creation used by both public registration and admin provisioning.
+ */
+const createUserAccount = async ({
+  name,
+  email,
+  phone,
+  password,
+  role = ROLES.DONOR,
+  bloodGroup = null,
+  dateOfBirth = null,
+  gender = null,
+  address = null,
+  city = null,
+  state = null,
+  pincode = null,
+  isVerified = false,
+  bloodBankId = null,
+  actorId = 'SYSTEM'
+}) => {
+  assertDatabaseAvailable();
+
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const userName = String(name || '').trim();
+  const userPhone = String(phone || '').trim();
+  const normalizedRole = String(role || ROLES.DONOR).trim().toUpperCase();
+
+  if (!ALL_ROLES.includes(normalizedRole)) {
+    const error = new Error(`Invalid role: ${normalizedRole}`);
+    error.statusCode = 400;
+    throw error;
+  }
+
+  // Validate bloodBankId if provided for STAFF / BLOOD_BANK
+  if (bloodBankId) {
+    const bankDoc = await db.collection('bloodBanks').doc(String(bloodBankId)).get();
+    if (!bankDoc.exists) {
+      const error = new Error(`Assigned blood bank with ID ${bloodBankId} not found`);
+      error.statusCode = 404;
+      throw error;
+    }
+  }
+
+  // 1. Check email uniqueness
+  const existingSnapshot = await db
+    .collection(USERS_COLLECTION)
     .where('email', '==', normalizedEmail)
     .limit(1)
     .get();
@@ -58,12 +169,11 @@ const registerUser = async ({
   }
 
   // 2. Hash password
-  const saltRounds = 10;
-  const passwordHash = await bcrypt.hash(password, saltRounds);
+  const passwordHash = await bcrypt.hash(password, 10);
 
-  // 3. Determine Firebase Auth UID (create in Firebase Auth if available, otherwise generate stable UID)
+  // 3. Determine UID (create in Firebase Auth only when live Firebase Auth is configured)
   let authUid = null;
-  if (auth && typeof auth.createUser === 'function') {
+  if (auth && typeof auth.createUser === 'function' && hasConfiguredCredentials()) {
     try {
       const fbUser = await auth.createUser({
         email: normalizedEmail,
@@ -72,10 +182,22 @@ const registerUser = async ({
         phoneNumber: userPhone.startsWith('+') ? userPhone : undefined
       });
       authUid = fbUser.uid;
-      // Set custom user claims for role
-      await auth.setCustomUserClaims(authUid, { role: normalizedRole }).catch(() => {});
+      await auth
+        .setCustomUserClaims(authUid, {
+          role: normalizedRole,
+          bloodBankId: bloodBankId || null
+        })
+        .catch(() => {});
     } catch (fbErr) {
-      // If Firebase Auth fails (e.g., credentials missing or phone format), fallback to generated UID
+      if (fbErr && fbErr.code === 'auth/email-already-exists') {
+        const error = new Error('An account with this email address already exists');
+        error.statusCode = 409;
+        throw error;
+      }
+      // If Firebase Auth is uninitialized on project (CONFIGURATION_NOT_FOUND), fall back to generated UID
+      if (!String(fbErr.message || '').includes('CONFIGURATION_NOT_FOUND')) {
+        console.warn(`[Firebase Auth Warning] createUser skipped: ${fbErr.message}`);
+      }
     }
   }
 
@@ -91,36 +213,40 @@ const registerUser = async ({
     email: normalizedEmail,
     phone: userPhone,
     role: normalizedRole,
+    bloodBankId: bloodBankId ? String(bloodBankId) : null,
     dateOfBirth: dateOfBirth ? admin.firestore.Timestamp.fromDate(new Date(dateOfBirth)) : null,
     gender: gender ? String(gender).toUpperCase() : null,
-    address: address && typeof address === 'object'
-      ? address
-      : (address || city || state || pincode ? {
-          street: address || '',
-          city: city || '',
-          state: state || '',
-          pincode: pincode || ''
-        } : null),
+    address:
+      address && typeof address === 'object'
+        ? address
+        : address || city || state || pincode
+        ? {
+            street: address || '',
+            city: city || '',
+            state: state || '',
+            pincode: pincode || ''
+          }
+        : null,
     profileImageUrl: null,
     isActive: true,
-    isVerified: false,
+    isVerified: Boolean(isVerified),
+    tokenVersion: 0,
     passwordHash,
     createdAt: now,
     updatedAt: now
   };
 
-  // 4. Run batch write to create user and role-specific profile document atomically
+  // 4. Batch write user (+ donor profile if DONOR)
   const batch = db.batch();
   const userRef = db.collection(USERS_COLLECTION).doc(authUid);
   batch.set(userRef, userDocData);
 
-  // If DONOR, create corresponding donor profile document with ID = userId
-  if (normalizedRole === 'DONOR') {
+  if (normalizedRole === ROLES.DONOR) {
     const donorRef = db.collection(DONORS_COLLECTION).doc(authUid);
-    const donorDocData = {
+    batch.set(donorRef, {
       donorId: authUid,
       userId: authUid,
-      bloodGroup: chosenBloodGroup ? chosenBloodGroup.toUpperCase() : null,
+      bloodGroup: bloodGroup ? String(bloodGroup).toUpperCase() : null,
       weightKg: null,
       isEligible: true,
       medicalNotes: null,
@@ -130,47 +256,52 @@ const registerUser = async ({
       isActive: true,
       createdAt: now,
       updatedAt: now
-    };
-    batch.set(donorRef, donorDocData);
+    });
   }
 
   await batch.commit();
 
-  // 5. Generate session token
+  await recordAuditLog({
+    userId: actorId === 'SELF_REGISTER' ? authUid : actorId,
+    action: actorId === 'SELF_REGISTER' ? 'USER_REGISTERED' : 'ADMIN_PROVISIONED_USER',
+    entity: 'users',
+    entityId: authUid,
+    metadata: { role: normalizedRole, bloodBankId: bloodBankId || null }
+  });
+
+  // 5. Issue signed session JWT
   const tokenPayload = {
     id: authUid,
     uid: authUid,
     name: userName,
     email: normalizedEmail,
-    role: normalizedRole
+    role: normalizedRole,
+    tokenVersion: 0
   };
 
   const token = generateToken(tokenPayload);
 
   return {
     token,
-    user: {
-      id: authUid,
-      userId: authUid,
-      name: userName,
-      email: normalizedEmail,
-      phone: userPhone,
-      role: normalizedRole,
-      blood_group: chosenBloodGroup || null,
-      bloodGroup: chosenBloodGroup || null,
-      createdAt: toIsoString(now),
-      updatedAt: toIsoString(now)
-    }
+    user: sanitizeUserOutput(
+      authUid,
+      userDocData,
+      normalizedRole === ROLES.DONOR && bloodGroup ? String(bloodGroup).toUpperCase() : null
+    )
   };
 };
 
 /**
- * Authenticate user with email and password
+ * Authenticate user with email and password.
+ * Rejects inactive/suspended accounts and removes insecure alternate password hashes.
  */
 const loginUser = async (email, password) => {
+  assertDatabaseAvailable();
+
   const normalizedEmail = String(email || '').trim().toLowerCase();
 
-  const userQuerySnapshot = await db.collection(USERS_COLLECTION)
+  const userQuerySnapshot = await db
+    .collection(USERS_COLLECTION)
     .where('email', '==', normalizedEmail)
     .limit(1)
     .get();
@@ -184,7 +315,6 @@ const loginUser = async (email, password) => {
   const userDoc = userQuerySnapshot.docs[0];
   const userData = userDoc.data();
 
-  // Verify password with bcrypt
   if (!userData.passwordHash) {
     const error = new Error('Invalid email or password');
     error.statusCode = 401;
@@ -198,48 +328,74 @@ const loginUser = async (email, password) => {
     throw error;
   }
 
-  // Look up donor blood group if role is DONOR
+  // Reject inactive or suspended accounts after verifying credentials (prevents enumeration of disabled status by random callers)
+  if (userData.isActive === false) {
+    const error = new Error('Your account is inactive or suspended. Please contact an administrator.');
+    error.statusCode = 403;
+    throw error;
+  }
+
   let bloodGroup = null;
-  if (userData.role === 'DONOR') {
+  if (userData.role === ROLES.DONOR) {
     const donorDoc = await db.collection(DONORS_COLLECTION).doc(userDoc.id).get();
     if (donorDoc.exists) {
       bloodGroup = donorDoc.data().bloodGroup || null;
     }
   }
 
+  const tokenVersion = typeof userData.tokenVersion === 'number' ? userData.tokenVersion : 0;
   const tokenPayload = {
     id: userDoc.id,
     uid: userDoc.id,
     name: userData.name,
     email: userData.email,
-    role: userData.role
+    role: userData.role,
+    tokenVersion
   };
 
   const token = generateToken(tokenPayload);
 
   return {
     token,
-    user: {
-      id: userDoc.id,
-      userId: userDoc.id,
-      name: userData.name,
-      email: userData.email,
-      phone: userData.phone,
-      role: userData.role,
-      blood_group: bloodGroup,
-      bloodGroup: bloodGroup,
-      dateOfBirth: toIsoString(userData.dateOfBirth),
-      gender: userData.gender,
-      address: userData.address,
-      createdAt: toIsoString(userData.createdAt)
-    }
+    user: sanitizeUserOutput(userDoc.id, userData, bloodGroup)
   };
+};
+
+/**
+ * Revoke existing application JWTs for a user on logout by incrementing tokenVersion
+ */
+const logoutUser = async (userId) => {
+  if (!db || !userId) return { loggedOut: true, tokenRevoked: false };
+  try {
+    const userRef = db.collection(USERS_COLLECTION).doc(String(userId));
+    const userDoc = await userRef.get();
+    if (!userDoc.exists) {
+      return { loggedOut: true, tokenRevoked: false };
+    }
+    const nextVersion = (Number(userDoc.data().tokenVersion) || 0) + 1;
+    await userRef.update({
+      tokenVersion: nextVersion,
+      updatedAt: admin.firestore.Timestamp.now()
+    });
+    await recordAuditLog({
+      userId: String(userId),
+      action: 'USER_LOGOUT',
+      entity: 'users',
+      entityId: String(userId),
+      metadata: {}
+    });
+    return { loggedOut: true, tokenRevoked: true };
+  } catch (_) {
+    return { loggedOut: true, tokenRevoked: false };
+  }
 };
 
 /**
  * Get profile of currently authenticated user from Firestore
  */
 const getUserProfile = async (userId) => {
+  assertDatabaseAvailable();
+
   const userDoc = await db.collection(USERS_COLLECTION).doc(String(userId)).get();
 
   if (!userDoc.exists) {
@@ -251,38 +407,20 @@ const getUserProfile = async (userId) => {
   const userData = userDoc.data();
   let bloodGroup = null;
 
-  if (userData.role === 'DONOR') {
+  if (userData.role === ROLES.DONOR) {
     const donorDoc = await db.collection(DONORS_COLLECTION).doc(String(userId)).get();
     if (donorDoc.exists) {
       bloodGroup = donorDoc.data().bloodGroup || null;
     }
   }
 
-  const city = userData.address && typeof userData.address === 'object' ? userData.address.city : null;
-
-  return {
-    id: userDoc.id,
-    userId: userDoc.id,
-    name: userData.name,
-    email: userData.email,
-    phone: userData.phone,
-    role: userData.role,
-    dateOfBirth: toIsoString(userData.dateOfBirth),
-    gender: userData.gender,
-    address: userData.address,
-    blood_group: bloodGroup,
-    bloodGroup: bloodGroup,
-    city: city || null,
-    isActive: userData.isActive !== false,
-    isVerified: !!userData.isVerified,
-    created_at: toIsoString(userData.createdAt),
-    createdAt: toIsoString(userData.createdAt),
-    updatedAt: toIsoString(userData.updatedAt)
-  };
+  return sanitizeUserOutput(userDoc.id, userData, bloodGroup);
 };
 
 /**
- * Send password reset email via Firebase Auth or generate reset response
+ * Password recovery request:
+ * Never simulates email delivery or leaks account existence.
+ * Returns an honest 501 status when no email dispatch service is configured.
  */
 const sendPasswordResetEmail = async (email) => {
   const normalizedEmail = String(email || '').trim().toLowerCase();
@@ -292,25 +430,154 @@ const sendPasswordResetEmail = async (email) => {
     throw error;
   }
 
-  // Attempt to generate link if Firebase Auth is initialized
-  try {
-    if (auth && typeof auth.generatePasswordResetLink === 'function') {
-      await auth.generatePasswordResetLink(normalizedEmail);
-    }
-  } catch (err) {
-    // Non-blocking for security and offline mode: do not leak whether account exists
+  const isEmailServiceConfigured = Boolean(
+    process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
+  );
+
+  if (!isEmailServiceConfigured) {
+    const error = new Error(
+      'Password recovery email service is not configured. Please contact an administrator for account recovery.'
+    );
+    error.statusCode = 501;
+    throw error;
   }
 
+  // When an email provider is configured in future milestones, dispatch the reset link safely here
+  // without leaking whether the email exists.
   return {
-    email: normalizedEmail,
-    message: `A password reset link has been dispatched to ${normalizedEmail}. Please check your inbox.`
+    accepted: true,
+    message: 'If an account matches that email address, recovery instructions will be sent.'
   };
+};
+
+/**
+ * Synchronize a Firebase Authentication user (verified via ID token) with Firestore `users` & `donors`.
+ * Used when Firebase Authentication is enabled on obms-d42fd.
+ * Strictly enforces PUBLIC_REGISTER_ROLES for new self-registered profiles.
+ */
+const syncFirebaseAuthUser = async ({
+  uid,
+  email,
+  emailVerified = false,
+  name,
+  phone,
+  role = ROLES.DONOR,
+  bloodGroup = null,
+  dateOfBirth = null,
+  gender = null,
+  address = null,
+  city = null,
+  state = null,
+  pincode = null
+}) => {
+  assertDatabaseAvailable();
+  const userRef = db.collection(USERS_COLLECTION).doc(String(uid));
+  const existingDoc = await userRef.get();
+
+  if (existingDoc.exists) {
+    const existingData = existingDoc.data();
+    if (existingData.isActive === false) {
+      const error = new Error('Your account is inactive or suspended. Please contact an administrator.');
+      error.statusCode = 403;
+      throw error;
+    }
+    if (emailVerified && !existingData.isVerified) {
+      await userRef.update({
+        isVerified: true,
+        updatedAt: admin.firestore.Timestamp.now()
+      });
+    }
+    return await getUserProfile(uid);
+  }
+
+  const normalizedRole = String(role || ROLES.DONOR).trim().toUpperCase();
+  if (!PUBLIC_REGISTER_ROLES.includes(normalizedRole)) {
+    const error = new Error(
+      `Public registration is permitted only for ${PUBLIC_REGISTER_ROLES.join(' or ')} accounts.`
+    );
+    error.statusCode = 403;
+    throw error;
+  }
+
+  const now = admin.firestore.Timestamp.now();
+  const userDocData = {
+    userId: String(uid),
+    name: String(name || email || 'User').trim(),
+    email: String(email || '').trim().toLowerCase(),
+    phone: String(phone || '').trim(),
+    role: normalizedRole,
+    bloodBankId: null,
+    dateOfBirth: dateOfBirth ? admin.firestore.Timestamp.fromDate(new Date(dateOfBirth)) : null,
+    gender: gender ? String(gender).toUpperCase() : null,
+    address:
+      address && typeof address === 'object'
+        ? address
+        : address || city || state || pincode
+        ? {
+            street: address || '',
+            city: city || '',
+            state: state || '',
+            pincode: pincode || ''
+          }
+        : null,
+    profileImageUrl: null,
+    isActive: true,
+    isVerified: Boolean(emailVerified),
+    tokenVersion: 0,
+    createdAt: now,
+    updatedAt: now
+  };
+
+  const batch = db.batch();
+  batch.set(userRef, userDocData);
+
+  if (normalizedRole === ROLES.DONOR) {
+    const donorRef = db.collection(DONORS_COLLECTION).doc(String(uid));
+    batch.set(donorRef, {
+      donorId: String(uid),
+      userId: String(uid),
+      bloodGroup: bloodGroup ? String(bloodGroup).toUpperCase() : null,
+      weightKg: null,
+      isEligible: true,
+      medicalNotes: null,
+      lastDonationDate: null,
+      totalDonations: 0,
+      preferredBloodBankId: null,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now
+    });
+  }
+
+  await batch.commit();
+
+  if (auth && typeof auth.setCustomUserClaims === 'function' && hasConfiguredCredentials()) {
+    await auth.setCustomUserClaims(String(uid), { role: normalizedRole, bloodBankId: null }).catch(() => {});
+  }
+
+  await recordAuditLog({
+    userId: String(uid),
+    action: 'FIREBASE_USER_SYNCED',
+    entity: 'users',
+    entityId: String(uid),
+    metadata: { role: normalizedRole }
+  });
+
+  return sanitizeUserOutput(
+    String(uid),
+    userDocData,
+    normalizedRole === ROLES.DONOR && bloodGroup ? String(bloodGroup).toUpperCase() : null
+  );
 };
 
 module.exports = {
   registerUser,
+  createUserAccount,
   loginUser,
+  logoutUser,
   sendPasswordResetEmail,
   getUserProfile,
+  syncFirebaseAuthUser,
+  sanitizeUserOutput,
   toIsoString
 };

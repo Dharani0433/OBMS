@@ -1,7 +1,8 @@
 const { body } = require('express-validator');
+const { ALL_ROLES, PUBLIC_REGISTER_ROLES } = require('../middleware/roleMiddleware');
 
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
-const VALID_ROLES = ['ADMIN', 'DONOR', 'RECIPIENT', 'BLOOD_BANK', 'HOSPITAL', 'STAFF'];
+const VALID_ROLES = ALL_ROLES;
 
 const registerValidator = [
   body('name')
@@ -51,7 +52,18 @@ const registerValidator = [
         throw new Error(`Blood group must be one of: ${BLOOD_GROUPS.join(', ')}`);
       }
       return true;
-    })
+    }),
+
+  body('dateOfBirth')
+    .optional({ checkFalsy: true })
+    .isISO8601()
+    .withMessage('Date of birth must be a valid ISO date (YYYY-MM-DD)'),
+
+  body('gender')
+    .optional({ checkFalsy: true })
+    .toUpperCase()
+    .isIn(['MALE', 'FEMALE', 'OTHER'])
+    .withMessage('Gender must be MALE, FEMALE, or OTHER')
 ];
 
 const loginValidator = [
@@ -68,9 +80,21 @@ const loginValidator = [
     .withMessage('Password is required')
 ];
 
+const forgotPasswordValidator = [
+  body('email')
+    .trim()
+    .notEmpty()
+    .withMessage('Email address is required')
+    .isEmail()
+    .withMessage('Please provide a valid email address')
+    .normalizeEmail()
+];
+
 module.exports = {
   BLOOD_GROUPS,
   VALID_ROLES,
+  PUBLIC_REGISTER_ROLES,
   registerValidator,
-  loginValidator
+  loginValidator,
+  forgotPasswordValidator
 };

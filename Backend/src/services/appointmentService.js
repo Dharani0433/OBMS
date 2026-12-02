@@ -1,17 +1,31 @@
-const { admin, db } = require('../config/firebase');
+const { admin, db, assertDatabaseAvailable } = require('../config/firebase');
 const { toIsoString } = require('./authService');
+const { recordAuditLog } = require('./auditService');
+const { isAuthorizedForBloodBank, ROLES } = require('../middleware/roleMiddleware');
 
 const APPOINTMENTS_COLLECTION = 'appointments';
 const USERS_COLLECTION = 'users';
+const DONORS_COLLECTION = 'donors';
 const BLOOD_BANKS_COLLECTION = 'bloodBanks';
 
-/**
- * Format appointment document with rich info
- */
+const ALLOWED_APPOINTMENT_TRANSITIONS = {
+  BOOKED: ['CONFIRMED', 'COMPLETED', 'CANCELLED', 'NO_SHOW'],
+  SCHEDULED: ['CONFIRMED', 'COMPLETED', 'CANCELLED', 'NO_SHOW'],
+  CONFIRMED: ['COMPLETED', 'CANCELLED', 'NO_SHOW'],
+  COMPLETED: [],
+  CANCELLED: [],
+  NO_SHOW: []
+};
+
+const STAFF_ONLY_STATUSES = ['CONFIRMED', 'COMPLETED', 'NO_SHOW'];
+
 const formatAppointment = (docId, data, donorInfo = null, bankInfo = null) => {
-  const appointmentDate = data.appointmentDate && typeof data.appointmentDate.toDate === 'function'
-    ? data.appointmentDate.toDate()
-    : (data.appointmentDate ? new Date(data.appointmentDate) : null);
+  const appointmentDate =
+    data.appointmentDate && typeof data.appointmentDate.toDate === 'function'
+      ? data.appointmentDate.toDate()
+      : data.appointmentDate
+      ? new Date(data.appointmentDate)
+      : null;
 
   return {
     id: docId,
@@ -32,19 +46,84 @@ const formatAppointment = (docId, data, donorInfo = null, bankInfo = null) => {
   };
 };
 
-/**
- * Create a new appointment
- */
-const createAppointment = async ({
-  donorId,
-  bloodBankId,
-  appointmentDate,
-  appointmentTime,
-  notes = ''
-}) => {
+const createAppointment = async (
+  { donorId, bloodBankId, appointmentDate, appointmentTime, notes = '' },
+  actingUser = { id: 'SYSTEM', role: 'ADMIN' }
+) => {
+  assertDatabaseAvailable();
+
   if (!donorId || !bloodBankId || !appointmentDate || !appointmentTime) {
-    const error = new Error('donorId, bloodBankId, appointmentDate, and appointmentTime are required');
+    const error = new Error(
+      'donorId, bloodBankId, appointmentDate, and appointmentTime are required'
+    );
     error.statusCode = 400;
+    throw error;
+  }
+
+  const chosenDonorId = String(donorId).trim();
+  const chosenBankId = String(bloodBankId).trim();
+  const chosenTime = String(appointmentTime).trim();
+
+  if (actingUser.role === ROLES.STAFF || actingUser.role === ROLES.BLOOD_BANK) {
+    if (!isAuthorizedForBloodBank(actingUser, chosenBankId)) {
+      const error = new Error('Access denied. Staff cannot book appointments for another blood bank.');
+      error.statusCode = 403;
+      throw error;
+    }
+  }
+
+  // Validate donor existence
+  const userDoc = await db.collection(USERS_COLLECTION).doc(chosenDonorId).get();
+  const donorDoc = await db.collection(DONORS_COLLECTION).doc(chosenDonorId).get();
+  if (!userDoc.exists && !donorDoc.exists) {
+    const error = new Error(`Donor with ID ${chosenDonorId} not found`);
+    error.statusCode = 404;
+    throw error;
+  }
+
+  // Validate blood bank existence & open/active status
+  const bankDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(chosenBankId).get();
+  if (!bankDoc.exists || bankDoc.data().isActive === false) {
+    const error = new Error(`Blood bank with ID ${chosenBankId} not found or inactive`);
+    error.statusCode = 404;
+    throw error;
+  }
+  if (String(bankDoc.data().operatingStatus || '').toUpperCase() === 'CLOSED') {
+    const error = new Error(`Blood bank '${bankDoc.data().name}' is currently CLOSED for bookings`);
+    error.statusCode = 400;
+    throw error;
+  }
+
+  // Prevent duplicate active booking for same donor + bank + date + time
+  const apptDateObj = new Date(appointmentDate);
+  const dateKey = apptDateObj.toISOString().split('T')[0];
+
+  const existingSnap = await db
+    .collection(APPOINTMENTS_COLLECTION)
+    .where('donorId', '==', chosenDonorId)
+    .where('bloodBankId', '==', chosenBankId)
+    .get();
+
+  let hasDuplicate = false;
+  existingSnap.forEach((dDoc) => {
+    const d = dDoc.data();
+    const st = String(d.appointmentStatus || '').toUpperCase();
+    const dDate =
+      d.appointmentDate && typeof d.appointmentDate.toDate === 'function'
+        ? d.appointmentDate.toDate().toISOString().split('T')[0]
+        : d.appointmentDate
+        ? new Date(d.appointmentDate).toISOString().split('T')[0]
+        : null;
+    if ((st === 'BOOKED' || st === 'CONFIRMED') && dDate === dateKey && d.appointmentTime === chosenTime) {
+      hasDuplicate = true;
+    }
+  });
+
+  if (hasDuplicate) {
+    const error = new Error(
+      `An active appointment already exists on ${dateKey} at ${chosenTime} for this blood bank.`
+    );
+    error.statusCode = 409;
     throw error;
   }
 
@@ -52,29 +131,39 @@ const createAppointment = async ({
   const docRef = db.collection(APPOINTMENTS_COLLECTION).doc();
   const appointmentId = docRef.id;
 
-  const apptDateObj = new Date(appointmentDate);
-
   const docData = {
     appointmentId,
-    donorId: String(donorId),
-    bloodBankId: String(bloodBankId),
+    donorId: chosenDonorId,
+    bloodBankId: chosenBankId,
     appointmentDate: admin.firestore.Timestamp.fromDate(apptDateObj),
-    appointmentTime: String(appointmentTime).trim(),
+    appointmentTime: chosenTime,
     appointmentStatus: 'BOOKED',
-    notes: notes || '',
+    notes: String(notes || '').trim(),
     createdAt: now,
     updatedAt: now
   };
 
   await docRef.set(docData);
 
-  return formatAppointment(appointmentId, docData);
+  await recordAuditLog({
+    userId: actingUser.id,
+    action: 'CREATE_APPOINTMENT',
+    entity: 'appointments',
+    entityId: appointmentId,
+    metadata: { donorId: chosenDonorId, bloodBankId: chosenBankId, date: dateKey, time: chosenTime }
+  });
+
+  return formatAppointment(
+    appointmentId,
+    docData,
+    userDoc.exists ? userDoc.data() : null,
+    bankDoc.data()
+  );
 };
 
-/**
- * Get appointments with filters
- */
 const getAppointments = async (filters = {}) => {
+  assertDatabaseAvailable();
+
   let queryRef = db.collection(APPOINTMENTS_COLLECTION);
 
   if (filters.donorId) {
@@ -90,7 +179,7 @@ const getAppointments = async (filters = {}) => {
   const donorIds = new Set();
   const bankIds = new Set();
 
-  snapshot.docs.forEach(doc => {
+  snapshot.docs.forEach((doc) => {
     const data = doc.data();
     if (data.donorId) donorIds.add(data.donorId);
     if (data.bloodBankId) bankIds.add(data.bloodBankId);
@@ -112,10 +201,15 @@ const getAppointments = async (filters = {}) => {
     } catch (_) {}
   }
 
-  let list = [];
-  snapshot.forEach(doc => {
+  const list = [];
+  snapshot.forEach((doc) => {
     const data = doc.data();
-    const formatted = formatAppointment(doc.id, data, donorsMap[data.donorId], banksMap[data.bloodBankId]);
+    const formatted = formatAppointment(
+      doc.id,
+      data,
+      donorsMap[data.donorId],
+      banksMap[data.bloodBankId]
+    );
 
     if (filters.status) {
       if (formatted.appointmentStatus.toUpperCase() !== String(filters.status).toUpperCase()) return;
@@ -124,7 +218,6 @@ const getAppointments = async (filters = {}) => {
     list.push(formatted);
   });
 
-  // Sort by appointment date descending
   list.sort((a, b) => {
     if (!a.appointmentDate) return 1;
     if (!b.appointmentDate) return -1;
@@ -134,10 +227,9 @@ const getAppointments = async (filters = {}) => {
   return list;
 };
 
-/**
- * Get appointment by ID
- */
 const getAppointmentById = async (id) => {
+  assertDatabaseAvailable();
+
   const docRef = db.collection(APPOINTMENTS_COLLECTION).doc(String(id));
   const doc = await docRef.get();
 
@@ -164,10 +256,9 @@ const getAppointmentById = async (id) => {
   return formatAppointment(doc.id, data, donorInfo, bankInfo);
 };
 
-/**
- * Update appointment
- */
-const updateAppointment = async (id, updateData) => {
+const updateAppointment = async (id, updateData, actingUser = { id: 'SYSTEM', role: 'ADMIN' }) => {
+  assertDatabaseAvailable();
+
   const docRef = db.collection(APPOINTMENTS_COLLECTION).doc(String(id));
   const doc = await docRef.get();
 
@@ -177,37 +268,87 @@ const updateAppointment = async (id, updateData) => {
     throw error;
   }
 
+  const current = doc.data();
+  const currentStatus = String(current.appointmentStatus || 'BOOKED').toUpperCase();
+
+  // Ownership & blood bank scoping
+  if (actingUser.role === ROLES.DONOR) {
+    if (String(current.donorId) !== String(actingUser.id)) {
+      const error = new Error('You are not authorized to modify this appointment');
+      error.statusCode = 403;
+      throw error;
+    }
+  } else if (actingUser.role === ROLES.STAFF || actingUser.role === ROLES.BLOOD_BANK) {
+    if (!isAuthorizedForBloodBank(actingUser, current.bloodBankId)) {
+      const error = new Error('Access denied. Staff cannot modify appointments for another blood bank.');
+      error.statusCode = 403;
+      throw error;
+    }
+  }
+
+  const targetStatus =
+    updateData.appointmentStatus || updateData.status
+      ? String(updateData.appointmentStatus || updateData.status).toUpperCase()
+      : currentStatus;
+
+  // Donors cannot confirm, complete, or mark no-show
+  if (actingUser.role === ROLES.DONOR && STAFF_ONLY_STATUSES.includes(targetStatus)) {
+    const error = new Error(
+      `Only authorized blood bank personnel may transition an appointment to '${targetStatus}'.`
+    );
+    error.statusCode = 403;
+    throw error;
+  }
+
+  // Enforce valid state transition
+  if (targetStatus !== currentStatus) {
+    const allowed = ALLOWED_APPOINTMENT_TRANSITIONS[currentStatus] || [];
+    if (!allowed.includes(targetStatus)) {
+      const error = new Error(
+        `Invalid appointment status transition from '${currentStatus}' to '${targetStatus}'.`
+      );
+      error.statusCode = 409;
+      throw error;
+    }
+  }
+
   const updates = {
     updatedAt: admin.firestore.Timestamp.now()
   };
 
-  if (updateData.appointmentStatus || updateData.status) {
-    updates.appointmentStatus = (updateData.appointmentStatus || updateData.status).toUpperCase();
-  }
+  if (targetStatus) updates.appointmentStatus = targetStatus;
   if (updateData.appointmentDate) {
-    updates.appointmentDate = admin.firestore.Timestamp.fromDate(new Date(updateData.appointmentDate));
+    updates.appointmentDate = admin.firestore.Timestamp.fromDate(
+      new Date(updateData.appointmentDate)
+    );
   }
   if (updateData.appointmentTime) {
     updates.appointmentTime = String(updateData.appointmentTime).trim();
   }
   if (updateData.notes !== undefined) {
-    updates.notes = updateData.notes;
+    updates.notes = String(updateData.notes).trim();
   }
 
   await docRef.update(updates);
+
+  await recordAuditLog({
+    userId: actingUser.id,
+    action: 'UPDATE_APPOINTMENT',
+    entity: 'appointments',
+    entityId: String(id),
+    metadata: { previousStatus: currentStatus, newStatus: targetStatus }
+  });
 
   const updatedDoc = await docRef.get();
   return formatAppointment(id, updatedDoc.data());
 };
 
-/**
- * Cancel appointment
- */
-const cancelAppointment = async (id) => {
-  return await updateAppointment(id, { appointmentStatus: 'CANCELLED' });
+const cancelAppointment = async (id, actingUser = { id: 'SYSTEM', role: 'ADMIN' }) => {
+  return await updateAppointment(id, { appointmentStatus: 'CANCELLED' }, actingUser);
 };
 
 module.exports = {
+  ALLOWED_APPOINTMENT_TRANSITIONS,
   createAppointment,
   getAppointments,
   getAppointmentById,

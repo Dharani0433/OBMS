@@ -1,6 +1,6 @@
 /**
- * OBMS - Online Blood Management System
- * Blood Inventory & Availability Controller
+ * OBMS - Blood Inventory & Availability Controller
+ * Excludes expired, quarantined, and unverified stock from public availability; never fakes 0 stock on API errors.
  */
 
 let inventoryItems = [];
@@ -12,80 +12,124 @@ document.addEventListener('DOMContentLoaded', () => {
 
 async function loadInventory() {
   const tableContainer = document.getElementById('inventoryTableContainer');
+  const cardsContainer = document.getElementById('inventoryCardsGrid');
+
   if (tableContainer) {
-    window.OBMS_UI.UIState.renderLoading(tableContainer, 'Loading real-time blood inventory...');
+    window.OBMS_UI.UIState.renderLoading(tableContainer, 'Loading blood inventory...');
+  }
+  if (cardsContainer) {
+    cardsContainer.innerHTML = '<div class="text-muted small">Loading group summary...</div>';
   }
 
   try {
-    const data = await window.OBMS_API.getBloodInventory();
-    inventoryItems = data || [];
+    const [data, banks] = await Promise.all([
+      window.OBMS_API.getBloodInventory({ excludeExpired: 'true' }),
+      window.OBMS_API.getBloodBanks({ verifiedOnly: 'true' }).catch(() => [])
+    ]);
+
+    inventoryItems = (data || []).filter(
+      (i) => String(i.status || '').toUpperCase() === 'AVAILABLE' && Number(i.availableUnits) > 0
+    );
+
+    populateBankFilter(banks || [], inventoryItems);
     renderInventoryCards(inventoryItems);
-    renderInventoryTable(inventoryItems);
+    applyInventoryFilters();
   } catch (error) {
-    console.error('Error fetching inventory', error);
+    if (cardsContainer) {
+      cardsContainer.innerHTML =
+        '<div class="alert alert-warning w-100 mb-0">Stock summary unavailable because the inventory API could not be reached.</div>';
+    }
     if (tableContainer) {
-      window.OBMS_UI.UIState.renderError(tableContainer, 'Failed to fetch inventory', error.message, 'loadInventory()');
+      window.OBMS_UI.UIState.renderError(
+        tableContainer,
+        'Inventory Data Unavailable',
+        error.message,
+        loadInventory
+      );
     }
   }
+}
+
+function populateBankFilter(banks, items) {
+  const bankFilter = document.getElementById('filterBloodBank');
+  if (!bankFilter) return;
+  const esc = window.OBMS_UI.escapeHtml;
+
+  const seen = new Map();
+  banks.forEach((b) => seen.set(b.id, `${b.name}${b.city ? ` (${b.city})` : ''}`));
+  items.forEach((i) => {
+    if (i.bloodBankId && !seen.has(i.bloodBankId)) {
+      seen.set(i.bloodBankId, i.blood_bank_name || i.bloodBankId);
+    }
+  });
+
+  const currentVal = bankFilter.value;
+  bankFilter.innerHTML =
+    '<option value="">All Verified Blood Banks</option>' +
+    Array.from(seen.entries())
+      .map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`)
+      .join('');
+  if (currentVal && seen.has(currentVal)) bankFilter.value = currentVal;
 }
 
 function renderInventoryCards(items) {
   const cardsContainer = document.getElementById('inventoryCardsGrid');
   if (!cardsContainer) return;
 
-  // Group by blood type to summarize total available units
   const bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
-  
-  const cardsHtml = bloodGroups.map(bg => {
-    const matching = items.filter(i => i.bloodGroup === bg);
-    const totalUnits = matching.reduce((sum, i) => sum + (Number(i.availableUnits) || 0), 0);
-    
-    let status = 'AVAILABLE';
-    if (totalUnits === 0) status = 'OUT OF STOCK';
-    else if (totalUnits < 10) status = 'LOW';
 
-    return `
-      <div style="background:#ffffff;border:1px solid var(--border-color);border-radius:var(--radius-md);padding:1.25rem;text-align:center;box-shadow:var(--shadow-sm);transition:transform 0.15s ease;">
-        <div style="margin-bottom:0.5rem;">${window.OBMS_UI.renderBloodBadge(bg)}</div>
-        <div style="font-size:2rem;font-weight:800;color:var(--text-primary);line-height:1.1;">${totalUnits}</div>
-        <div style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;font-weight:600;margin-bottom:0.75rem;">Units in Stock</div>
-        <div>${window.OBMS_UI.renderStatusBadge(status)}</div>
-      </div>
-    `;
-  }).join('');
+  cardsContainer.innerHTML = bloodGroups
+    .map((bg) => {
+      const matching = items.filter((i) => i.bloodGroup === bg);
+      const totalUnits = matching.reduce((sum, i) => sum + (Number(i.availableUnits) || 0), 0);
+      const badgeStatus = totalUnits === 0 ? 'OUT OF STOCK' : totalUnits < 5 ? 'LOW' : 'AVAILABLE';
 
-  cardsContainer.innerHTML = cardsHtml;
+      return `
+        <div style="background:#ffffff;border:1px solid var(--border-color);border-radius:var(--radius-md);padding:1.1rem;text-align:center;box-shadow:var(--shadow-sm);">
+          <div style="margin-bottom:0.5rem;">${window.OBMS_UI.renderBloodBadge(bg)}</div>
+          <div style="font-size:1.85rem;font-weight:800;color:var(--text-primary);line-height:1.1;">${totalUnits}</div>
+          <div style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;font-weight:600;margin-bottom:0.65rem;">Cleared Units</div>
+          <div>${window.OBMS_UI.renderStatusBadge(badgeStatus)}</div>
+        </div>
+      `;
+    })
+    .join('');
 }
 
 function renderInventoryTable(items) {
   const container = document.getElementById('inventoryTableContainer');
   if (!container) return;
+  const esc = window.OBMS_UI.escapeHtml;
 
   if (!items || items.length === 0) {
-    window.OBMS_UI.UIState.renderEmpty(container, 'No Blood Units Matching Criteria', 'Try clearing your search query or filters to see all available inventory.');
+    window.OBMS_UI.UIState.renderEmpty(
+      container,
+      'No Cleared Stock Matching Criteria',
+      'No available batches matched your filters. Contact a verified blood bank directly to confirm stock.'
+    );
     return;
   }
 
-  const rows = items.map(item => `
-    <tr>
-      <td>${window.OBMS_UI.renderBloodBadge(item.bloodGroup)}</td>
-      <td style="font-weight:600;color:var(--text-primary);">${item.component}</td>
-      <td>
-        <span style="font-size:1.05rem;font-weight:700;color:${item.availableUnits > 0 ? 'var(--text-primary)' : 'var(--status-out)'};">
-          ${item.availableUnits}
-        </span>
-        <small style="color:var(--text-muted);margin-left:2px;">Units</small>
-      </td>
-      <td><i class="fa-regular fa-calendar-xmark text-muted" style="margin-right:6px;"></i>${item.expiryDate}</td>
-      <td>${window.OBMS_UI.renderStatusBadge(item.status)}</td>
-      <td style="color:var(--text-muted);font-size:0.85rem;"><i class="fa-solid fa-clock-rotate-left" style="margin-right:4px;"></i>${item.lastUpdated}</td>
-      <td style="text-align:right;">
-        <a href="blood-request.html?group=${encodeURIComponent(item.bloodGroup)}&component=${encodeURIComponent(item.component)}" class="btn-blood-outline btn-sm">
-          Request
-        </a>
-      </td>
-    </tr>
-  `).join('');
+  const rows = items
+    .map(
+      (item) => `
+      <tr>
+        <td>${window.OBMS_UI.renderBloodBadge(item.bloodGroup)}</td>
+        <td style="font-weight:600;color:var(--text-primary);">${esc(item.componentType || item.component)}</td>
+        <td>${esc(item.blood_bank_name || item.bloodBankId)} ${item.blood_bank_city ? `<small class="text-muted">(${esc(item.blood_bank_city)})</small>` : ''}</td>
+        <td><strong style="font-size:1.05rem;">${esc(item.availableUnits)}</strong> <small class="text-muted">Units</small></td>
+        <td>${esc(item.expiryDate || '—')}</td>
+        <td>${window.OBMS_UI.renderStatusBadge(item.status)}</td>
+        <td style="color:var(--text-muted);font-size:0.85rem;">${esc(item.updatedAt ? item.updatedAt.split('T')[0] : item.lastUpdated || '—')}</td>
+        <td style="text-align:right;">
+          <a href="blood-request.html?group=${encodeURIComponent(item.bloodGroup)}&component=${encodeURIComponent(item.componentType || item.component)}&bankId=${encodeURIComponent(item.bloodBankId || '')}" class="btn-blood-outline btn-sm">
+            Request
+          </a>
+        </td>
+      </tr>
+    `
+    )
+    .join('');
 
   container.innerHTML = `
     <div class="table-responsive">
@@ -94,46 +138,47 @@ function renderInventoryTable(items) {
           <tr>
             <th>Blood Group</th>
             <th>Component</th>
-            <th>Available Units</th>
+            <th>Blood Bank</th>
+            <th>Cleared Units</th>
             <th>Expiry Date</th>
             <th>Status</th>
-            <th>Last Updated</th>
+            <th>Updated</th>
             <th style="text-align:right;">Action</th>
           </tr>
         </thead>
-        <tbody>
-          ${rows}
-        </tbody>
+        <tbody>${rows}</tbody>
       </table>
     </div>
   `;
 }
 
+function applyInventoryFilters() {
+  const q = (document.getElementById('inventorySearch')?.value || '').toLowerCase().trim();
+  const group = document.getElementById('filterBloodGroup')?.value || '';
+  const comp = document.getElementById('filterComponent')?.value || '';
+  const bankId = document.getElementById('filterBloodBank')?.value || '';
+
+  const filtered = inventoryItems.filter((item) => {
+    const compName = String(item.componentType || item.component || '');
+    const bankName = String(item.blood_bank_name || '');
+    const matchSearch =
+      !q ||
+      String(item.bloodGroup || '').toLowerCase().includes(q) ||
+      compName.toLowerCase().includes(q) ||
+      bankName.toLowerCase().includes(q);
+    const matchGroup = !group || item.bloodGroup === group;
+    const matchComp = !comp || compName === comp;
+    const matchBank = !bankId || String(item.bloodBankId) === String(bankId);
+    return matchSearch && matchGroup && matchComp && matchBank;
+  });
+
+  renderInventoryTable(filtered);
+}
+
 function setupInventoryFilters() {
-  const searchInput = document.getElementById('inventorySearch');
-  const groupFilter = document.getElementById('filterBloodGroup');
-  const componentFilter = document.getElementById('filterComponent');
-  const statusFilter = document.getElementById('filterStatus');
-
-  function applyFilters() {
-    const q = (searchInput ? searchInput.value : '').toLowerCase().trim();
-    const group = groupFilter ? groupFilter.value : '';
-    const comp = componentFilter ? componentFilter.value : '';
-    const status = statusFilter ? statusFilter.value : '';
-
-    const filtered = inventoryItems.filter(item => {
-      const matchSearch = !q || item.bloodGroup.toLowerCase().includes(q) || item.component.toLowerCase().includes(q);
-      const matchGroup = !group || item.bloodGroup === group;
-      const matchComp = !comp || item.component === comp;
-      const matchStatus = !status || item.status === status;
-      return matchSearch && matchGroup && matchComp && matchStatus;
-    });
-
-    renderInventoryTable(filtered);
-  }
-
-  if (searchInput) searchInput.addEventListener('input', applyFilters);
-  if (groupFilter) groupFilter.addEventListener('change', applyFilters);
-  if (componentFilter) componentFilter.addEventListener('change', applyFilters);
-  if (statusFilter) statusFilter.addEventListener('change', applyFilters);
+  ['inventorySearch', 'filterBloodGroup', 'filterComponent', 'filterBloodBank'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener(id === 'inventorySearch' ? 'input' : 'change', applyInventoryFilters);
+  });
 }

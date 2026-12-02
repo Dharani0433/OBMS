@@ -3,29 +3,22 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Admin Dashboard - OBMS | National Blood Management System</title>
-  <meta name="description" content="Central administration console for monitoring donors, blood inventory, hospital requisitions, and centres.">
+  <title>Admin Console - OBMS | Online Blood Management System</title>
+  <meta name="description" content="Central administration console for user provisioning, blood bank verification, inventory oversight, blood requests, and audit logs.">
 
-  <!-- Google Fonts Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-
-  <!-- Font Awesome Icons -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
-  <!-- Bootstrap 5 CSS -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-  <!-- Chart.js for lightweight, beautiful visual reports -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 
-  <!-- Custom Stylesheets -->
   <link rel="stylesheet" href="../assets/css/style.css">
   <link rel="stylesheet" href="../assets/css/dashboard.css">
   <link rel="stylesheet" href="../assets/css/responsive.css">
 </head>
 <body>
 
-  <!-- Mobile Drawer Backdrop -->
   <div class="sidebar-backdrop"></div>
 
   <div class="dashboard-layout">
@@ -44,62 +37,21 @@
       </div>
 
       <div class="sidebar-content">
-        <div class="sidebar-section-title">Core Management</div>
+        <div class="sidebar-section-title">Administration</div>
         <ul class="sidebar-menu">
-          <li>
-            <a href="admin.html" class="sidebar-link active">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-chart-line"></i><span>Dashboard</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="#usersSection" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-users"></i><span>Users</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="donor.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-hand-holding-heart"></i><span>Donors</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="recipient.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-hospital-user"></i><span>Recipients</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="blood-banks.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-hospital"></i><span>Blood Banks</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="inventory.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-boxes-stacked"></i><span>Blood Inventory</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="blood-request.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-truck-medical"></i><span>Blood Requests</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="donation.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-calendar-check"></i><span>Donations</span></span>
-            </a>
-          </li>
+          <li><a href="admin.html" class="sidebar-link active"><span class="sidebar-link-inner"><i class="fa-solid fa-chart-line"></i><span>Overview</span></span></a></li>
+          <li><a href="#usersSection" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-users-gear"></i><span>Users &amp; Staff</span></span></a></li>
+          <li><a href="#banksSection" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-hospital"></i><span>Blood Banks</span></span></a></li>
+          <li><a href="#requestsSection" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-truck-medical"></i><span>Blood Requests</span></span></a></li>
+          <li><a href="#donationsSection" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-droplet"></i><span>Donations</span></span></a></li>
+          <li><a href="#auditLogsSection" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-clipboard-list"></i><span>Audit Logs</span></span></a></li>
         </ul>
 
-        <div class="sidebar-section-title">System & Governance</div>
+        <div class="sidebar-section-title">Portals &amp; Public</div>
         <ul class="sidebar-menu">
-          <li>
-            <a href="#" class="sidebar-link" onclick="window.OBMS_UI.showToast('Generating consolidated national clinical compliance report (PDF)...', 'info'); return false;">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-file-pdf"></i><span>Reports</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="#" class="sidebar-link" onclick="window.OBMS_UI.showToast('System configuration: API endpoints connected, SSL 256-bit active.', 'info'); return false;">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-sliders"></i><span>Settings</span></span>
-            </a>
-          </li>
+          <li><a href="staff.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-kit-medical"></i><span>Staff Operations</span></span></a></li>
+          <li><a href="inventory.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-boxes-stacked"></i><span>Public Inventory</span></span></a></li>
+          <li><a href="blood-banks.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-building"></i><span>Directory</span></span></a></li>
           <li>
             <a href="#" class="sidebar-link text-danger" onclick="window.OBMS_AUTH.logout(); return false;">
               <span class="sidebar-link-inner"><i class="fa-solid fa-arrow-right-from-bracket text-danger"></i><span class="text-danger">Logout</span></span>
@@ -110,195 +62,392 @@
 
       <div class="sidebar-footer">
         <div class="sidebar-user-card">
-          <div class="sidebar-user-avatar" style="background:#0f172a;color:#ffffff;">A</div>
+          <div class="sidebar-user-avatar user-display-avatar" style="background:#0f172a;color:#fff;">A</div>
           <div class="sidebar-user-info">
-            <h5 class="sidebar-user-name">System Administrator</h5>
-            <p class="sidebar-user-role">Super Admin &bull; Root</p>
+            <h5 class="sidebar-user-name user-display-name">Administrator</h5>
+            <p class="sidebar-user-role user-display-role">ADMIN</p>
           </div>
         </div>
       </div>
     </aside>
 
-    <!-- ADMIN MAIN BODY -->
+    <!-- MAIN CONTENT -->
     <div class="dashboard-main">
       <header class="dashboard-topbar">
         <div class="topbar-left">
           <button class="btn btn-sm btn-outline-secondary d-lg-none" id="sidebarToggle" aria-label="Toggle navigation drawer">
             <i class="fa-solid fa-bars"></i>
           </button>
-          <h4 class="mb-0 fw-bold">Executive Administrative Command</h4>
+          <h4 class="mb-0 fw-bold d-none d-sm-block">System Administration &amp; Governance</h4>
         </div>
-        <div class="topbar-right">
-          <span class="badge-blood badge-status-available"><i class="fa-solid fa-shield"></i> System Healthy</span>
-          <button class="btn-blood-ghost btn-sm" onclick="loadAdminDashboard()">
-            <i class="fa-solid fa-rotate-right"></i> Refresh
+        <div class="topbar-right d-flex gap-2 align-items-center flex-wrap">
+          <span class="badge bg-light text-secondary border px-3 py-2" id="adminSystemHealthBadge">
+            <i class="fa-solid fa-circle me-1"></i> Checking backend...
+          </span>
+          <button type="button" class="btn-blood-outline btn-sm" onclick="window.OBMS_UI.openModal('createBloodBankModal')">
+            <i class="fa-solid fa-hospital"></i> Add Blood Bank
+          </button>
+          <button type="button" class="btn-blood-primary btn-sm" onclick="window.OBMS_UI.openModal('provisionUserModal')">
+            <i class="fa-solid fa-user-plus"></i> Provision User
+          </button>
+          <button type="button" class="btn-blood-ghost btn-sm" id="adminRefreshBtn" title="Refresh Dashboard Data">
+            <i class="fa-solid fa-rotate"></i>
           </button>
         </div>
       </header>
 
       <main class="dashboard-content">
-        <!-- Page Header -->
-        <div class="page-header">
-          <div class="page-header-title">
-            <h1>National Operations Summary</h1>
-            <p>Overall operational telemetry, hospital blood requests, inventory status, and user registry.</p>
+        <!-- 8 METRIC CARDS GRID -->
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <div class="metric-header">
+              <span class="metric-title">Total Users</span>
+              <div class="metric-icon-box blue"><i class="fa-solid fa-users"></i></div>
+            </div>
+            <div class="metric-value" id="adminTotalUsers">—</div>
+            <div class="metric-trend text-muted">Active registry</div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-header">
+              <span class="metric-title">Total Donors</span>
+              <div class="metric-icon-box teal"><i class="fa-solid fa-hand-holding-heart"></i></div>
+            </div>
+            <div class="metric-value" id="adminTotalDonors">—</div>
+            <div class="metric-trend text-muted">Registered donor accounts</div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-header">
+              <span class="metric-title">Total Recipients</span>
+              <div class="metric-icon-box blue"><i class="fa-solid fa-hospital-user"></i></div>
+            </div>
+            <div class="metric-value" id="adminTotalRecipients">—</div>
+            <div class="metric-trend text-muted">Patient &amp; hospital accounts</div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-header">
+              <span class="metric-title">Active Blood Banks</span>
+              <div class="metric-icon-box teal"><i class="fa-solid fa-hospital"></i></div>
+            </div>
+            <div class="metric-value" id="adminBloodBanks">—</div>
+            <div class="metric-trend text-muted">Registered facilities</div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-header">
+              <span class="metric-title">Available Units</span>
+              <div class="metric-icon-box red"><i class="fa-solid fa-droplet"></i></div>
+            </div>
+            <div class="metric-value" id="adminBloodUnits">—</div>
+            <div class="metric-trend text-muted">Cleared &amp; unexpired stock</div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-header">
+              <span class="metric-title">Pending Requests</span>
+              <div class="metric-icon-box amber"><i class="fa-regular fa-clock"></i></div>
+            </div>
+            <div class="metric-value" id="adminPendingRequests">—</div>
+            <div class="metric-trend text-muted">Awaiting processing</div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-header">
+              <span class="metric-title">High/Critical Pending</span>
+              <div class="metric-icon-box red"><i class="fa-solid fa-triangle-exclamation"></i></div>
+            </div>
+            <div class="metric-value text-danger" id="adminEmergencyRequests">—</div>
+            <div class="metric-trend text-danger">High &amp; critical urgency</div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-header">
+              <span class="metric-title">Completed Donations</span>
+              <div class="metric-icon-box teal"><i class="fa-solid fa-check-double"></i></div>
+            </div>
+            <div class="metric-value" id="adminCompletedDonations">—</div>
+            <div class="metric-trend text-muted">Recorded completed units</div>
           </div>
         </div>
 
-        <!-- 8 Statistics Cards -->
-        <div class="row g-3 mb-4">
-          <!-- Total Users -->
-          <div class="col-sm-6 col-lg-3">
-            <div class="metric-card h-100">
-              <div class="metric-header">
-                <span class="metric-label">Total Users</span>
-                <div class="metric-icon-box blue"><i class="fa-solid fa-users"></i></div>
-              </div>
-              <div class="metric-value" id="adminTotalUsers">...</div>
-              <div class="metric-footer"><i class="fa-solid fa-check text-success"></i> Registered accounts</div>
-            </div>
-          </div>
-
-          <!-- Total Donors -->
-          <div class="col-sm-6 col-lg-3">
-            <div class="metric-card h-100">
-              <div class="metric-header">
-                <span class="metric-label">Total Donors</span>
-                <div class="metric-icon-box teal"><i class="fa-solid fa-hand-holding-heart"></i></div>
-              </div>
-              <div class="metric-value" id="adminTotalDonors">...</div>
-              <div class="metric-footer"><i class="fa-solid fa-heart text-danger"></i> Voluntary lifesavers</div>
-            </div>
-          </div>
-
-          <!-- Total Recipients -->
-          <div class="col-sm-6 col-lg-3">
-            <div class="metric-card h-100">
-              <div class="metric-header">
-                <span class="metric-label">Total Recipients</span>
-                <div class="metric-icon-box amber"><i class="fa-solid fa-hospital-user"></i></div>
-              </div>
-              <div class="metric-value" id="adminTotalRecipients">...</div>
-              <div class="metric-footer"><i class="fa-solid fa-hospital text-info"></i> Patients & clinics</div>
-            </div>
-          </div>
-
-          <!-- Blood Banks -->
-          <div class="col-sm-6 col-lg-3">
-            <div class="metric-card h-100">
-              <div class="metric-header">
-                <span class="metric-label">Blood Banks</span>
-                <div class="metric-icon-box red"><i class="fa-solid fa-hospital"></i></div>
-              </div>
-              <div class="metric-value" id="adminBloodBanks">...</div>
-              <div class="metric-footer"><i class="fa-solid fa-building text-secondary"></i> Licensed centers</div>
-            </div>
-          </div>
-
-          <!-- Blood Units -->
-          <div class="col-sm-6 col-lg-3">
-            <div class="metric-card h-100">
-              <div class="metric-header">
-                <span class="metric-label">Blood Units</span>
-                <div class="metric-icon-box red"><i class="fa-solid fa-droplet"></i></div>
-              </div>
-              <div class="metric-value" id="adminBloodUnits">...</div>
-              <div class="metric-footer"><i class="fa-solid fa-vial text-danger"></i> Available in cold chain</div>
-            </div>
-          </div>
-
-          <!-- Pending Requests -->
-          <div class="col-sm-6 col-lg-3">
-            <div class="metric-card h-100">
-              <div class="metric-header">
-                <span class="metric-label">Pending Requests</span>
-                <div class="metric-icon-box amber"><i class="fa-solid fa-hourglass-half"></i></div>
-              </div>
-              <div class="metric-value" id="adminPendingRequests">...</div>
-              <div class="metric-footer"><i class="fa-solid fa-bolt text-warning"></i> Awaiting clearance</div>
-            </div>
-          </div>
-
-          <!-- Emergency Requests -->
-          <div class="col-sm-6 col-lg-3">
-            <div class="metric-card h-100" style="border-left: 4px solid var(--status-out);">
-              <div class="metric-header">
-                <span class="metric-label">Emergency Requests</span>
-                <div class="metric-icon-box red" style="background:#fee2e2;color:#dc2626;"><i class="fa-solid fa-truck-medical"></i></div>
-              </div>
-              <div class="metric-value text-danger" id="adminEmergencyRequests">...</div>
-              <div class="metric-footer text-danger fw-bold"><i class="fa-solid fa-circle-exclamation"></i> Immediate priority</div>
-            </div>
-          </div>
-
-          <!-- Completed Donations -->
-          <div class="col-sm-6 col-lg-3">
-            <div class="metric-card h-100">
-              <div class="metric-header">
-                <span class="metric-label">Completed Donations</span>
-                <div class="metric-icon-box teal"><i class="fa-solid fa-circle-check"></i></div>
-              </div>
-              <div class="metric-value" id="adminCompletedDonations">...</div>
-              <div class="metric-footer"><i class="fa-solid fa-medal text-success"></i> Fulfilled sessions</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Inventory Stock Bar Chart -->
-        <div class="dashboard-panel mb-4">
-          <div class="panel-header">
-            <h3><i class="fa-solid fa-chart-column text-primary"></i> Blood Group Stock Levels (Real-Time Units)</h3>
-            <a href="inventory.html" class="btn-blood-ghost btn-sm">Full Inventory View &rarr;</a>
-          </div>
-          <div class="panel-body">
-            <div style="height: 280px; position: relative;">
-              <canvas id="inventoryChart"></canvas>
-            </div>
-          </div>
-        </div>
-
-        <!-- 3 Recent Tables Grid -->
+        <!-- CHART + REQUESTS -->
         <div class="row g-4 mb-4">
-          <!-- Recent Blood Requests -->
-          <div class="col-lg-6">
-            <div class="dashboard-panel h-100 mb-0">
+          <div class="col-lg-5">
+            <div class="dashboard-panel mb-0 h-100">
               <div class="panel-header">
-                <h3><i class="fa-solid fa-truck-medical text-danger"></i> Recent Blood Requests</h3>
+                <h3><i class="fa-solid fa-chart-column text-danger"></i> Available Stock by Group</h3>
               </div>
-              <div class="panel-body no-padding" id="adminRequestsTable">
-                <!-- Loaded dynamically via admin.js -->
+              <div class="panel-body d-flex flex-column align-items-center justify-content-center" style="min-height: 290px;">
+                <canvas id="inventoryChart"></canvas>
+                <p class="text-muted small mt-2 mb-0">Reflects non-expired, screening-cleared <code>AVAILABLE</code> inventory only.</p>
               </div>
             </div>
           </div>
 
-          <!-- Recent Donations -->
-          <div class="col-lg-6">
-            <div class="dashboard-panel h-100 mb-0">
+          <div class="col-lg-7" id="requestsSection">
+            <div class="dashboard-panel mb-0 h-100">
               <div class="panel-header">
-                <h3><i class="fa-solid fa-hand-holding-heart text-success"></i> Recent Donations</h3>
+                <h3><i class="fa-solid fa-truck-medical text-danger"></i> Blood Requests Oversight</h3>
+                <select id="adminRequestStatusFilter" class="form-select form-select-sm" style="width:auto;" aria-label="Filter requests">
+                  <option value="">All Statuses</option>
+                  <option value="PENDING">Pending</option>
+                  <option value="APPROVED">Approved</option>
+                  <option value="FULFILLED">Fulfilled</option>
+                  <option value="REJECTED">Rejected</option>
+                </select>
               </div>
-              <div class="panel-body no-padding" id="adminDonationsTable">
-                <!-- Loaded dynamically via admin.js -->
-              </div>
+              <div class="panel-body no-padding" id="adminRequestsTable"></div>
             </div>
           </div>
         </div>
 
-        <!-- Recent Registered Users Table -->
+        <!-- USERS GOVERNANCE PANEL -->
         <div class="dashboard-panel" id="usersSection">
           <div class="panel-header">
-            <h3><i class="fa-solid fa-users text-primary"></i> Registered Platform Users</h3>
-            <span class="badge bg-light text-muted border">Donors & Recipients</span>
+            <h3><i class="fa-solid fa-users-gear text-primary"></i> User Accounts &amp; Staff Assignment</h3>
+            <div class="d-flex gap-2 flex-wrap align-items-center">
+              <input type="search" id="adminUserSearch" class="form-control form-control-sm" style="max-width:190px;" placeholder="Search name/email...">
+              <select id="adminUserRoleFilter" class="form-select form-select-sm" style="width:auto;" aria-label="Filter users by role">
+                <option value="">All Roles</option>
+                <option value="DONOR">Donor</option>
+                <option value="RECIPIENT">Recipient</option>
+                <option value="STAFF">Staff</option>
+                <option value="BLOOD_BANK">Blood Bank</option>
+                <option value="HOSPITAL">Hospital</option>
+                <option value="ADMIN">Admin</option>
+              </select>
+              <button type="button" class="btn-blood-primary btn-sm" onclick="window.OBMS_UI.openModal('provisionUserModal')">
+                <i class="fa-solid fa-user-plus"></i> Provision User
+              </button>
+            </div>
           </div>
-          <div class="panel-body no-padding" id="adminUsersTable">
-            <!-- Loaded dynamically via admin.js -->
+          <div class="panel-body no-padding" id="adminUsersTable"></div>
+        </div>
+
+        <!-- BLOOD BANKS GOVERNANCE PANEL -->
+        <div class="dashboard-panel" id="banksSection">
+          <div class="panel-header">
+            <h3><i class="fa-solid fa-hospital text-primary"></i> Blood Banks Verification &amp; Status</h3>
+            <button type="button" class="btn-blood-outline btn-sm" onclick="window.OBMS_UI.openModal('createBloodBankModal')">
+              <i class="fa-solid fa-plus"></i> Add Blood Bank
+            </button>
           </div>
+          <div class="panel-body no-padding" id="adminBanksTable"></div>
+        </div>
+
+        <!-- DONATIONS OVERSIGHT -->
+        <div class="dashboard-panel" id="donationsSection">
+          <div class="panel-header">
+            <h3><i class="fa-solid fa-clock-rotate-left text-primary"></i> System-Wide Donations Ledger</h3>
+          </div>
+          <div class="panel-body no-padding" id="adminDonationsTable"></div>
+        </div>
+
+        <!-- AUDIT LOGS -->
+        <div class="dashboard-panel" id="auditLogsSection">
+          <div class="panel-header">
+            <h3><i class="fa-solid fa-clipboard-list text-primary"></i> Security &amp; Operations Audit Logs</h3>
+            <select id="adminAuditEntityFilter" class="form-select form-select-sm" style="width:auto;" aria-label="Filter audit entity">
+              <option value="">All Entities</option>
+              <option value="users">Users</option>
+              <option value="bloodBanks">Blood Banks</option>
+              <option value="bloodInventory">Inventory</option>
+              <option value="bloodRequests">Blood Requests</option>
+              <option value="donations">Donations</option>
+              <option value="appointments">Appointments</option>
+            </select>
+          </div>
+          <div class="panel-body no-padding" id="adminAuditLogsTable"></div>
+        </div>
+
+        <!-- NOTIFICATIONS -->
+        <div class="dashboard-panel">
+          <div class="panel-header">
+            <h3><i class="fa-regular fa-bell text-primary"></i> Admin Notifications <span class="badge bg-danger ms-1 obms-notif-count" style="display:none;">0</span></h3>
+          </div>
+          <div class="panel-body no-padding" data-obms-notifications></div>
         </div>
       </main>
     </div>
   </div>
 
-  <!-- Scripts -->
+  <!-- Provision Privileged User Modal -->
+  <div class="obms-modal-backdrop" id="provisionUserModal">
+    <div class="obms-modal-dialog">
+      <div class="obms-modal-header">
+        <h3><i class="fa-solid fa-user-plus text-primary me-2"></i> Provision User Account</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('provisionUserModal')">&times;</button>
+      </div>
+      <form id="provisionUserForm">
+        <div class="obms-modal-body">
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label for="provName" class="form-label fw-semibold">Full Name <span class="text-danger">*</span></label>
+              <input type="text" id="provName" class="form-control" required minlength="2" maxlength="100">
+            </div>
+            <div class="col-md-6">
+              <label for="provPhone" class="form-label fw-semibold">Phone <span class="text-danger">*</span></label>
+              <input type="tel" id="provPhone" class="form-control" required minlength="10" placeholder="10-digit mobile">
+            </div>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label for="provEmail" class="form-label fw-semibold">Email <span class="text-danger">*</span></label>
+              <input type="email" id="provEmail" class="form-control" required>
+            </div>
+            <div class="col-md-6">
+              <label for="provPassword" class="form-label fw-semibold">Temporary Password <span class="text-danger">*</span></label>
+              <input type="password" id="provPassword" class="form-control" required minlength="8" placeholder="8+ chars, mixed case & symbol">
+            </div>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label for="provRole" class="form-label fw-semibold">Role <span class="text-danger">*</span></label>
+              <select id="provRole" class="form-select" required>
+                <option value="STAFF">STAFF (Blood Bank Staff)</option>
+                <option value="BLOOD_BANK">BLOOD_BANK (Facility Operator)</option>
+                <option value="HOSPITAL">HOSPITAL</option>
+                <option value="ADMIN">ADMIN</option>
+                <option value="DONOR">DONOR</option>
+                <option value="RECIPIENT">RECIPIENT</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label for="provBloodBankId" class="form-label fw-semibold">Assign Blood Bank (Staff/Bank)</label>
+              <select id="provBloodBankId" class="form-select">
+                <option value="">None / Global</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="provIsVerified" checked>
+            <label class="form-check-label small" for="provIsVerified">Mark privileged account as verified immediately</label>
+          </div>
+        </div>
+        <div class="obms-modal-footer">
+          <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.closeModal('provisionUserModal')">Cancel</button>
+          <button type="submit" class="btn-blood-primary btn-sm" id="provSubmitBtn">Create Account</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Moderate User Modal -->
+  <div class="obms-modal-backdrop" id="moderateUserModal">
+    <div class="obms-modal-dialog">
+      <div class="obms-modal-header">
+        <h3><i class="fa-solid fa-user-shield text-primary me-2"></i> Moderate User Account</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('moderateUserModal')">&times;</button>
+      </div>
+      <form id="moderateUserForm">
+        <div class="obms-modal-body">
+          <input type="hidden" id="modUserId">
+          <p class="small text-muted mb-3" id="modUserSummary">User details</p>
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label for="modUserRole" class="form-label fw-semibold">Role</label>
+              <select id="modUserRole" class="form-select">
+                <option value="DONOR">DONOR</option>
+                <option value="RECIPIENT">RECIPIENT</option>
+                <option value="STAFF">STAFF</option>
+                <option value="BLOOD_BANK">BLOOD_BANK</option>
+                <option value="HOSPITAL">HOSPITAL</option>
+                <option value="ADMIN">ADMIN</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label for="modUserBankId" class="form-label fw-semibold">Assigned Blood Bank</label>
+              <select id="modUserBankId" class="form-select">
+                <option value="">None</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" id="modUserActive">
+            <label class="form-check-label small" for="modUserActive">Account Active (uncheck to suspend &amp; revoke tokens)</label>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="modUserVerified">
+            <label class="form-check-label small" for="modUserVerified">Account Verified (required for Staff/Blood Bank/Hospital writes)</label>
+          </div>
+        </div>
+        <div class="obms-modal-footer">
+          <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.closeModal('moderateUserModal')">Cancel</button>
+          <button type="submit" class="btn-blood-primary btn-sm" id="modUserSubmitBtn">Apply Moderation</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Create Blood Bank Modal -->
+  <div class="obms-modal-backdrop" id="createBloodBankModal">
+    <div class="obms-modal-dialog">
+      <div class="obms-modal-header">
+        <h3><i class="fa-solid fa-hospital text-primary me-2"></i> Register Blood Bank Facility</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('createBloodBankModal')">&times;</button>
+      </div>
+      <form id="createBloodBankForm">
+        <div class="obms-modal-body">
+          <div class="mb-3">
+            <label for="bankName" class="form-label fw-semibold">Facility Name <span class="text-danger">*</span></label>
+            <input type="text" id="bankName" class="form-control" required minlength="2" maxlength="200">
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label for="bankCity" class="form-label fw-semibold">City <span class="text-danger">*</span></label>
+              <input type="text" id="bankCity" class="form-control" required>
+            </div>
+            <div class="col-md-6">
+              <label for="bankState" class="form-label fw-semibold">State</label>
+              <input type="text" id="bankState" class="form-control">
+            </div>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label for="bankStreet" class="form-label fw-semibold">Street Address</label>
+              <input type="text" id="bankStreet" class="form-control">
+            </div>
+            <div class="col-md-6">
+              <label for="bankPincode" class="form-label fw-semibold">Postal Code / Pincode</label>
+              <input type="text" id="bankPincode" class="form-control">
+            </div>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label for="bankContact" class="form-label fw-semibold">Contact Number <span class="text-danger">*</span></label>
+              <input type="tel" id="bankContact" class="form-control" required>
+            </div>
+            <div class="col-md-6">
+              <label for="bankEmail" class="form-label fw-semibold">Official Email</label>
+              <input type="email" id="bankEmail" class="form-control">
+            </div>
+          </div>
+          <div class="row g-2 align-items-center">
+            <div class="col-md-6">
+              <label for="bankOpStatus" class="form-label fw-semibold">Operating Status</label>
+              <select id="bankOpStatus" class="form-select">
+                <option value="OPEN">OPEN</option>
+                <option value="CLOSED">CLOSED</option>
+              </select>
+            </div>
+            <div class="col-md-6 pt-3">
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="bankIsVerified" checked>
+                <label class="form-check-label small" for="bankIsVerified">Mark facility as verified</label>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="obms-modal-footer">
+          <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.closeModal('createBloodBankModal')">Cancel</button>
+          <button type="submit" class="btn-blood-primary btn-sm" id="createBankSubmitBtn">Register Blood Bank</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script src="../assets/js/api.js"></script>
   <script src="../assets/js/auth.js"></script>
   <script src="../assets/js/main.js"></script>
