@@ -16,7 +16,12 @@ const {
   assertDatabaseAvailable
 } = require('./config/firebase');
 const { notFoundHandler, errorHandler } = require('./middleware/errorMiddleware');
-const { securityHeaders, apiRateLimiter, bootstrapRateLimiter } = require('./middleware/rateLimitMiddleware');
+const {
+  securityHeaders,
+  configureTrustProxy,
+  apiRateLimiter,
+  bootstrapRateLimiter
+} = require('./middleware/rateLimitMiddleware');
 
 // Import route modules
 const authRoutes = require('./routes/authRoutes');
@@ -33,6 +38,7 @@ const adminRoutes = require('./routes/adminRoutes');
 
 const app = express();
 app.disable('x-powered-by');
+configureTrustProxy(app, process.env);
 app.use(securityHeaders);
 
 // Middleware: CORS Configuration (supports comma-separated FRONTEND_URL origins in production)

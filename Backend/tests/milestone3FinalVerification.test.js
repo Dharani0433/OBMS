@@ -1095,3 +1095,100 @@ describe('Milestone 3 Final Verification Suite', () => {
     assert.match(confirmPastRes.body.message, /past appointment/i);
   });
 });
+
+describe('Deployment Security: TRUST_PROXY, Client IP Extraction & Render Configuration', () => {
+  const express = require('express');
+  const fs = require('fs');
+  const path = require('path');
+  const {
+    resolveTrustProxySetting,
+    configureTrustProxy,
+    normalizeClientIp,
+    createRateLimiter
+  } = require('../src/middleware/rateLimitMiddleware');
+
+  test('validates TRUST_PROXY strictly and rejects unrestricted or malformed proxy settings', () => {
+    assert.strictEqual(resolveTrustProxySetting(undefined), false);
+    assert.strictEqual(resolveTrustProxySetting(''), false);
+    assert.strictEqual(resolveTrustProxySetting('false'), false);
+    assert.strictEqual(resolveTrustProxySetting('0'), false);
+    assert.strictEqual(resolveTrustProxySetting('off'), false);
+    assert.strictEqual(resolveTrustProxySetting(false), false);
+
+    assert.strictEqual(resolveTrustProxySetting('1'), 1);
+    assert.strictEqual(resolveTrustProxySetting('2'), 2);
+    assert.strictEqual(resolveTrustProxySetting('5'), 5);
+
+    for (const unsafe of [true, 'true', '*', 'all', 'on', 'yes', '-1', '6', '99', 'loopback, 0.0.0.0/0', 'invalid']) {
+      assert.throws(() => resolveTrustProxySetting(unsafe), /TRUST_PROXY/i, `Expected error for ${String(unsafe)}`);
+    }
+
+    assert.strictEqual(app.get('trust proxy'), false, 'Default dev/test app instance must keep trust proxy disabled');
+  });
+
+  test('ignores spoofed X-Forwarded-For headers when TRUST_PROXY is disabled', async () => {
+    const testApp = express();
+    configureTrustProxy(testApp, { TRUST_PROXY: 'false' });
+    testApp.use('/probe', createRateLimiter({ name: 'testNoProxy', windowMs: 60000, max: 2, enforceInTests: true }));
+    testApp.get('/probe', (req, res) => res.json({ ip: normalizeClientIp(req) }));
+
+    const r1 = await request(testApp).get('/probe').set('X-Forwarded-For', '203.0.113.1');
+    const r2 = await request(testApp).get('/probe').set('X-Forwarded-For', '203.0.113.2');
+    const r3 = await request(testApp).get('/probe').set('X-Forwarded-For', '203.0.113.3');
+
+    assert.strictEqual(r1.status, 200);
+    assert.strictEqual(r1.body.ip, '127.0.0.1');
+    assert.strictEqual(r2.status, 200);
+    assert.strictEqual(r2.body.ip, '127.0.0.1');
+    assert.strictEqual(r3.status, 429);
+  });
+
+  test('isolates distinct 1-hop Render clients while blocking spoofed multi-IP X-Forwarded-For bypasses', async () => {
+    const testApp = express();
+    const setting = configureTrustProxy(testApp, { TRUST_PROXY: '1' });
+    assert.strictEqual(setting, 1);
+    testApp.use('/probe', createRateLimiter({ name: 'testRenderProxy', windowMs: 60000, max: 2, enforceInTests: true }));
+    testApp.get('/probe', (req, res) => res.json({ ip: normalizeClientIp(req) }));
+
+    // Distinct real clients behind 1 proxy hop receive independent buckets
+    const c1a = await request(testApp).get('/probe').set('X-Forwarded-For', '198.51.100.10');
+    const c2a = await request(testApp).get('/probe').set('X-Forwarded-For', '198.51.100.20');
+    assert.strictEqual(c1a.status, 200);
+    assert.strictEqual(c1a.body.ip, '198.51.100.10');
+    assert.strictEqual(c2a.status, 200);
+    assert.strictEqual(c2a.body.ip, '198.51.100.20');
+
+    // Spoofed left-most IPs cannot evade rate limiting because Express trust proxy=1 selects rightmost hop (198.51.100.30)
+    const s1 = await request(testApp).get('/probe').set('X-Forwarded-For', '1.1.1.1, 198.51.100.30');
+    const s2 = await request(testApp).get('/probe').set('X-Forwarded-For', '8.8.8.8, 198.51.100.30');
+    const s3 = await request(testApp).get('/probe').set('X-Forwarded-For', '9.9.9.9, 198.51.100.30');
+    assert.strictEqual(s1.status, 200);
+    assert.strictEqual(s1.body.ip, '198.51.100.30');
+    assert.strictEqual(s2.status, 200);
+    assert.strictEqual(s2.body.ip, '198.51.100.30');
+    assert.strictEqual(s3.status, 429);
+  });
+
+  test('Backend/render.yaml declares verified production settings with no embedded secrets', () => {
+    const yaml = fs.readFileSync(path.resolve(__dirname, '..', 'render.yaml'), 'utf8');
+    assert.match(yaml, /rootDir:\s*Backend/);
+    assert.match(yaml, /buildCommand:\s*npm ci --omit=dev/);
+    assert.match(yaml, /startCommand:\s*node src\/app\.js/);
+    assert.match(yaml, /healthCheckPath:\s*\/api\/health/);
+    assert.match(yaml, /key:\s*NODE_ENV\s*\r?\n\s*value:\s*production/);
+    assert.match(yaml, /key:\s*DB_MODE\s*\r?\n\s*value:\s*cloud/);
+    assert.match(yaml, /key:\s*FIREBASE_PROJECT_ID\s*\r?\n\s*value:\s*obms-d42fd/);
+    assert.match(yaml, /key:\s*FIREBASE_AUTH_ENABLED\s*\r?\n\s*value:\s*"true"/);
+    assert.match(yaml, /key:\s*FIREBASE_REQUIRE_EMAIL_VERIFICATION\s*\r?\n\s*value:\s*"true"/);
+    assert.match(yaml, /key:\s*FIREBASE_USE_ADC\s*\r?\n\s*value:\s*"false"/);
+    assert.match(yaml, /key:\s*TRUST_PROXY\s*\r?\n\s*value:\s*"1"/);
+    assert.match(yaml, /https:\/\/obms-d42fd\.web\.app,https:\/\/obms-d42fd\.firebaseapp\.com/);
+    assert.match(yaml, /key:\s*FIREBASE_WEB_AUTH_DOMAIN/);
+    assert.match(yaml, /key:\s*FIREBASE_WEB_APP_ID/);
+    assert.match(yaml, /key:\s*FIREBASE_WEB_MESSAGING_SENDER_ID/);
+    assert.match(yaml, /key:\s*FIREBASE_WEB_API_KEY\s*\r?\n\s*sync:\s*false/);
+    assert.match(yaml, /key:\s*JWT_SECRET\s*\r?\n\s*sync:\s*false/);
+    assert.match(yaml, /key:\s*FIREBASE_SERVICE_ACCOUNT_KEY\s*\r?\n\s*sync:\s*false/);
+    assert.strictEqual(/BEGIN PRIVATE KEY|AIza[0-9A-Za-z_-]{20,}/.test(yaml), false);
+  });
+});

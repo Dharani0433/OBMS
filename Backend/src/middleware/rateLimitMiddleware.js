@@ -11,6 +11,61 @@ const securityHeaders = (req, res, next) => {
   next();
 };
 
+const MAX_TRUSTED_PROXY_HOPS = 5;
+
+/**
+ * Validate and resolve TRUST_PROXY safely.
+ * Prohibits unrestricted proxy trust (`true`, `*`, `all`, or excessive hop counts).
+ * Defaults to `false` when unset for local development and tests.
+ */
+const resolveTrustProxySetting = (rawValue) => {
+  if (rawValue === undefined || rawValue === null) {
+    return false;
+  }
+  if (typeof rawValue === 'boolean') {
+    if (rawValue === true) {
+      throw new Error(
+        'SECURITY VIOLATION: Unrestricted TRUST_PROXY=true is prohibited. Specify an explicit hop count (e.g. TRUST_PROXY=1) or false.'
+      );
+    }
+    return false;
+  }
+
+  const trimmed = String(rawValue).trim();
+  if (!trimmed) return false;
+
+  const lower = trimmed.toLowerCase();
+  if (lower === 'false' || lower === '0' || lower === 'off' || lower === 'no') {
+    return false;
+  }
+
+  if (lower === 'true' || lower === 'on' || lower === 'yes' || lower === 'all' || lower === '*') {
+    throw new Error(
+      `SECURITY VIOLATION: Unrestricted TRUST_PROXY='${trimmed}' is prohibited. Specify an explicit hop count (e.g. TRUST_PROXY=1) or false.`
+    );
+  }
+
+  if (/^\d+$/.test(trimmed)) {
+    const hops = Number.parseInt(trimmed, 10);
+    if (hops >= 1 && hops <= MAX_TRUSTED_PROXY_HOPS) {
+      return hops;
+    }
+    throw new Error(
+      `Invalid TRUST_PROXY hop count '${trimmed}'. Expected an integer between 0 and ${MAX_TRUSTED_PROXY_HOPS}.`
+    );
+  }
+
+  throw new Error(
+    `Invalid TRUST_PROXY value '${trimmed}'. Expected 'false', '0', or an integer hop count between 1 and ${MAX_TRUSTED_PROXY_HOPS}.`
+  );
+};
+
+const configureTrustProxy = (app, env = process.env) => {
+  const setting = resolveTrustProxySetting(env ? env.TRUST_PROXY : undefined);
+  app.set('trust proxy', setting);
+  return setting;
+};
+
 const normalizeClientIp = (req) => {
   const raw = req.ip || (req.connection && req.connection.remoteAddress) || 'unknown';
   return String(raw).replace(/^::ffff:/, '');
@@ -140,6 +195,9 @@ const apiRateLimiter = createRateLimiter({
 
 module.exports = {
   securityHeaders,
+  resolveTrustProxySetting,
+  configureTrustProxy,
+  normalizeClientIp,
   createRateLimiter,
   authRateLimiter,
   bootstrapRateLimiter,

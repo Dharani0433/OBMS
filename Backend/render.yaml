@@ -1,5 +1,7 @@
-# Render deployment blueprint for OBMS Backend (Spark-plan compatible external Node.js host)
-# Pair with Firebase Hosting (Frontend/) on obms-d42fd.web.app
+# Render service configuration for OBMS Backend (Spark-plan compatible external Node.js host)
+# Pair with Firebase Hosting (Frontend/) on https://obms-d42fd.web.app
+# Note: Render Blueprint auto-discovery reads `/render.yaml` at repository root; for manual Web Service setup
+# in Render Dashboard, set Root Directory to `Backend` and apply these exact build, start, and env settings.
 services:
   - type: web
     name: obms-backend-api
@@ -12,19 +14,35 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: PORT
+        value: "5000"
       - key: DB_MODE
         value: cloud
       - key: FIREBASE_PROJECT_ID
         value: obms-d42fd
+      - key: FIREBASE_AUTH_ENABLED
+        value: "true"
+      - key: FIREBASE_REQUIRE_EMAIL_VERIFICATION
+        value: "true"
+      - key: FIREBASE_USE_ADC
+        value: "false"
       - key: TRUST_PROXY
         value: "1"
-      - key: JWT_SECRET
-        sync: false
       - key: FRONTEND_URL
+        value: https://obms-d42fd.web.app,https://obms-d42fd.firebaseapp.com
+      - key: JWT_EXPIRES_IN
+        value: 1d
+      - key: DONOR_ELIGIBILITY_DAYS
+        value: "90"
+      - key: FIREBASE_WEB_AUTH_DOMAIN
+        value: obms-d42fd.firebaseapp.com
+      - key: FIREBASE_WEB_APP_ID
+        value: 1:303115891146:web:cf6f8edaed4cb6f6911f33
+      - key: FIREBASE_WEB_MESSAGING_SENDER_ID
+        value: "303115891146"
+      - key: FIREBASE_WEB_API_KEY
         sync: false
-      - key: GOOGLE_APPLICATION_CREDENTIALS
+      - key: JWT_SECRET
         sync: false
       - key: FIREBASE_SERVICE_ACCOUNT_KEY
         sync: false
-      - key: FIREBASE_AUTH_ENABLED
-        value: "false"
