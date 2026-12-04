@@ -114,9 +114,37 @@
 }
 
 .sidebar-footer {
-  padding: 1rem 1.25rem;
+  padding: 0.85rem 1rem;
   border-top: 1px solid var(--border-color);
   background: var(--bg-body);
+}
+
+.sidebar-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sidebar-footer-logout {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--primary-border);
+  background-color: #ffffff;
+  color: var(--primary-color);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.sidebar-footer-logout:hover {
+  background-color: var(--primary-color);
+  border-color: var(--primary-color);
+  color: #ffffff;
 }
 
 .sidebar-user-card {
@@ -286,9 +314,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 2rem;
+  margin-bottom: 1.5rem;
   flex-wrap: wrap;
   gap: 1rem;
+}
+
+.page-header-title {
+  flex: 1 1 300px;
+  min-width: 0;
 }
 
 .page-header-title h1 {
@@ -709,4 +742,660 @@
   justify-content: flex-end;
   gap: 0.75rem;
   background-color: var(--bg-body);
+}
+
+/* Unified Topbar & Shared Dashboard Utilities */
+.topbar-title {
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+
+.topbar-subtitle {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.topbar-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.775rem;
+  font-weight: 600;
+  border-radius: var(--radius-full);
+  background-color: var(--bg-subtle);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+}
+
+.topbar-status-pill.status-online {
+  background-color: var(--status-available-bg);
+  color: #065f46;
+  border-color: #a7f3d0;
+}
+
+.topbar-status-pill.status-warning {
+  background-color: var(--status-low-bg);
+  color: #92400e;
+  border-color: #fde68a;
+}
+
+.topbar-status-pill.status-error {
+  background-color: var(--status-out-bg);
+  color: #991b1b;
+  border-color: #fecaca;
+}
+
+.topbar-select {
+  max-width: 240px;
+}
+
+.welcome-banner-card {
+  background: linear-gradient(135deg, #ffffff 0%, var(--primary-light) 100%);
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius-md);
+  padding: 1.5rem;
+  margin-bottom: 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.inventory-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+@media (max-width: 767px) {
+  .inventory-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.section-overline {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 1rem;
+}
+
+/* Bounded Chart & Independent Multi-View Admin + Portal + Directory Shells */
+body.admin-shell,
+body.directory-shell,
+body.portal-shell {
+  --sidebar-width: 232px;
+}
+
+body.admin-shell .sidebar-brand,
+body.directory-shell .sidebar-brand,
+body.portal-shell .sidebar-brand {
+  height: 64px;
+  padding: 0 1.15rem;
+}
+
+body.admin-shell .sidebar-content,
+body.directory-shell .sidebar-content,
+body.portal-shell .sidebar-content {
+  padding: 0.65rem 0.65rem 0.85rem;
+}
+
+body.admin-shell .sidebar-section-title,
+body.directory-shell .sidebar-section-title,
+body.portal-shell .sidebar-section-title {
+  padding: 0.4rem 0.65rem 0.2rem;
+  margin-top: 0.35rem;
+  font-size: 0.68rem;
+}
+
+body.admin-shell .sidebar-menu,
+body.directory-shell .sidebar-menu,
+body.portal-shell .sidebar-menu {
+  gap: 0.125rem;
+}
+
+body.admin-shell .sidebar-link,
+body.directory-shell .sidebar-link,
+body.portal-shell .sidebar-link {
+  padding: 0.45rem 0.7rem;
+  font-size: 0.855rem;
+}
+
+body.admin-shell .sidebar-link-inner,
+body.directory-shell .sidebar-link-inner,
+body.portal-shell .sidebar-link-inner {
+  gap: 0.6rem;
+}
+
+body.admin-shell .sidebar-footer,
+body.directory-shell .sidebar-footer,
+body.portal-shell .sidebar-footer {
+  padding: 0.7rem 1rem;
+}
+
+body.admin-shell .dashboard-topbar,
+body.directory-shell .dashboard-topbar,
+body.portal-shell .dashboard-topbar {
+  height: auto;
+  min-height: 64px;
+  padding: 0.6rem 1.5rem;
+  gap: 0.75rem 1rem;
+}
+
+body.admin-shell .topbar-left,
+body.portal-shell .topbar-left {
+  min-width: 0;
+  flex: 1 1 0;
+  gap: 0.85rem;
+}
+
+.topbar-title-group {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+body.admin-shell .topbar-title,
+body.portal-shell .topbar-title {
+  font-size: 1.05rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.admin-shell .topbar-subtitle,
+body.portal-shell .topbar-subtitle {
+  font-size: 0.775rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.admin-shell .topbar-right,
+body.portal-shell .topbar-right {
+  flex: 0 0 auto;
+  gap: 0.5rem;
+  flex-wrap: nowrap;
+}
+
+.btn-topbar-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+  padding: 0.42rem 0.75rem;
+  font-size: 0.8125rem;
+  line-height: 1.2;
+}
+
+body.admin-shell .topbar-status-pill,
+body.portal-shell .topbar-status-pill {
+  white-space: nowrap;
+  padding: 0.32rem 0.65rem;
+  font-size: 0.75rem;
+}
+
+body.admin-shell .dashboard-content,
+body.portal-shell .dashboard-content {
+  padding: 1.35rem 1.5rem;
+  overflow-anchor: auto;
+}
+
+body.admin-shell .metrics-grid,
+body.portal-shell .metrics-grid {
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+body.admin-shell .metric-card,
+body.portal-shell .metric-card {
+  padding: 1rem 1.15rem;
+  justify-content: space-between;
+}
+
+body.admin-shell .metric-header,
+body.portal-shell .metric-header {
+  margin-bottom: 0.5rem;
+  gap: 0.5rem;
+}
+
+body.admin-shell .metric-label,
+body.portal-shell .metric-label {
+  font-size: 0.825rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+body.admin-shell .metric-icon-box,
+body.portal-shell .metric-icon-box {
+  width: 36px;
+  height: 36px;
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+body.admin-shell .metric-value,
+body.portal-shell .metric-value {
+  font-size: 1.65rem;
+  line-height: 1.1;
+  margin-bottom: 0.15rem;
+}
+
+body.admin-shell .metric-footer,
+body.portal-shell .metric-footer {
+  margin-top: 0.7rem;
+  padding-top: 0.55rem;
+  font-size: 0.775rem;
+  line-height: 1.35;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.6rem;
+}
+
+.metric-chip-neutral {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.12rem 0.45rem;
+  border-radius: var(--radius-full);
+  background-color: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-weight: 600;
+  font-size: 0.72rem;
+}
+
+.metric-chip-alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.12rem 0.45rem;
+  border-radius: var(--radius-full);
+  background-color: var(--primary-light);
+  color: var(--primary-color);
+  border: 1px solid var(--primary-border);
+  font-weight: 700;
+  font-size: 0.72rem;
+}
+
+body.admin-shell .panel-header,
+body.portal-shell .panel-header {
+  padding: 0.95rem 1.2rem;
+  gap: 0.75rem;
+}
+
+body.admin-shell .panel-header h3,
+body.portal-shell .panel-header h3 {
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.panel-header .btn-blood-ghost,
+.panel-header .btn-blood-outline,
+.panel-header .btn-blood-primary,
+.panel-header .btn-blood-danger,
+body.admin-shell .panel-header .btn-blood-ghost,
+body.admin-shell .panel-header .btn-blood-outline,
+body.admin-shell .panel-header .btn-blood-primary {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+body.admin-shell .panel-body,
+body.portal-shell .panel-body {
+  padding: 1.15rem 1.2rem;
+}
+
+body.admin-shell .panel-body.no-padding,
+body.portal-shell .panel-body.no-padding {
+  padding: 0;
+}
+
+.urgency-pill-card {
+  width: 100%;
+  padding: 0.65rem 0.5rem;
+  border: 1.5px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-body);
+  text-align: center;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  display: block;
+}
+
+.urgency-pill-card:hover {
+  border-color: var(--text-light);
+}
+
+.urgency-pill-card:has(input:checked) {
+  border-color: var(--primary-color);
+  background-color: var(--primary-light);
+  box-shadow: 0 0 0 2px rgba(200, 16, 46, 0.1);
+}
+
+.portal-view.d-none {
+  display: none !important;
+}
+
+.obms-table.obms-table-compact th {
+  padding: 0.55rem 0.5rem;
+  font-size: 0.72rem;
+}
+
+.obms-table.obms-table-compact td {
+  padding: 0.58rem 0.5rem;
+  font-size: 0.81rem;
+}
+
+.btn-table-action {
+  min-width: 78px;
+  height: 28px;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+  border-radius: var(--radius-sm);
+}
+
+.btn-table-action:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.audit-details summary {
+  cursor: pointer;
+  color: var(--primary-color);
+  font-weight: 600;
+  font-size: 0.78rem;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.audit-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.audit-kv-grid {
+  margin-top: 0.45rem;
+  padding: 0.5rem 0.65rem;
+  background-color: var(--bg-body);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.76rem;
+  max-width: 320px;
+}
+
+.audit-kv-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  word-break: break-word;
+}
+
+.chart-canvas-wrapper {
+  position: relative;
+  width: 100%;
+  height: 245px;
+  max-height: 265px;
+  min-height: 210px;
+  overflow: hidden;
+}
+
+.chart-canvas-wrapper canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.zero-stock-summary {
+  padding: 1rem 1.1rem;
+  background-color: var(--bg-body);
+  border: 1px dashed var(--border-color);
+  border-radius: var(--radius-sm);
+}
+
+.zero-stock-header {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.35rem;
+}
+
+.zero-stock-header i {
+  color: var(--text-muted);
+  font-size: 1rem;
+}
+
+.zero-stock-header h4 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.zero-stock-desc {
+  margin: 0 0 0.75rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.zero-stock-groups-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.zero-stock-group-pill {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 0.55rem 0.45rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 0.15rem;
+  font-size: 0.78rem;
+  min-width: 0;
+}
+
+.zero-stock-group-label {
+  font-weight: 700;
+  color: var(--primary-color);
+  font-size: 0.85rem;
+}
+
+.zero-stock-group-val {
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 0.74rem;
+  white-space: nowrap;
+}
+
+.admin-overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 1.25rem;
+  align-items: start;
+  margin-bottom: 1.25rem;
+}
+
+.admin-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  align-items: stretch;
+  margin-bottom: 1.25rem;
+}
+
+.admin-summary-grid .dashboard-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-summary-grid .dashboard-panel .panel-body {
+  flex: 1;
+}
+
+.summary-kv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.summary-kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.58rem 0.85rem;
+  background-color: var(--bg-body);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+}
+
+.summary-kv-label {
+  color: var(--text-secondary);
+  font-weight: 500;
+  min-width: 0;
+}
+
+.summary-kv-value {
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.quick-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.quick-action-btn {
+  width: 100%;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.55rem;
+  padding: 0.5rem 0.85rem;
+  font-size: 0.825rem;
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quick-action-btn i {
+  width: 16px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.mini-ops-strip {
+  margin-top: 0.9rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border-color);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.mini-ops-stat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.48rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-body);
+  border: 1px solid var(--border-color);
+  font-size: 0.8rem;
+}
+
+.state-box-compact {
+  padding: 1.5rem 1.25rem;
+  margin: 0;
+  border-style: dashed;
+  background-color: var(--bg-body);
+}
+
+.admin-view.d-none {
+  display: none !important;
+}
+
+@media (max-width: 991px) {
+  body.admin-shell .dashboard-topbar,
+  body.portal-shell .dashboard-topbar {
+    flex-wrap: wrap;
+    padding: 0.7rem 1.15rem;
+  }
+
+  body.admin-shell .topbar-right,
+  body.portal-shell .topbar-right {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .admin-overview-grid,
+  .admin-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 767px) {
+  body.admin-shell .dashboard-content,
+  body.portal-shell .dashboard-content {
+    padding: 1rem;
+  }
+
+  .metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  .profile-stats-chips {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .chart-canvas-wrapper {
+    height: 220px;
+    max-height: 240px;
+    min-height: 200px;
+  }
+
+  .quick-actions-grid,
+  .mini-ops-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .zero-stock-groups-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

@@ -3,7 +3,7 @@ const router = express.Router();
 const authController = require('../controllers/authController');
 const authMiddleware = require('../middleware/authMiddleware');
 const validate = require('../middleware/validationMiddleware');
-const { authRateLimiter } = require('../middleware/rateLimitMiddleware');
+const { authRateLimiter, bootstrapRateLimiter } = require('../middleware/rateLimitMiddleware');
 const {
   registerValidator,
   loginValidator,
@@ -11,7 +11,7 @@ const {
 } = require('../validators/authValidator');
 
 // Public routes (rate-limited)
-router.get('/config', authController.getAuthConfig);
+router.get('/config', bootstrapRateLimiter, authController.getAuthConfig);
 router.post('/register', authRateLimiter, registerValidator, validate, authController.register);
 router.post('/login', authRateLimiter, loginValidator, validate, authController.login);
 router.post('/forgot-password', authRateLimiter, forgotPasswordValidator, validate, authController.forgotPassword);

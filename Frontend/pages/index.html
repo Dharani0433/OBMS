@@ -5,25 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OBMS - Online Blood Management System</title>
   <meta name="description" content="OBMS connects voluntary blood donors, recipients, and blood banks to coordinate blood donations, inventory tracking, and requisitions.">
+  <link rel="canonical" href="../index.html">
+  <meta http-equiv="refresh" content="0;url=../index.html">
+  <script>window.location.replace('../index.html');</script>
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-  <link rel="stylesheet" href="../assets/css/style.css">
-  <link rel="stylesheet" href="../assets/css/responsive.css">
+  <link rel="stylesheet" href="../assets/css/style.css?v=20261207">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261207">
 </head>
 <body>
 
-  <aside style="background-color: var(--primary-dark); color: #ffffff; padding: 0.45rem 1rem; font-size: 0.8rem; text-align: center; font-weight: 500;">
+  <aside class="obms-notice-bar">
     <i class="fa-solid fa-circle-info me-1"></i> Notice: Always confirm blood availability and medical eligibility directly with a licensed blood bank before clinical use.
   </aside>
 
   <header class="obms-navbar">
     <div class="obms-container">
       <div class="nav-wrapper">
-        <a href="index.html" class="brand-logo" id="brandLogo">
+        <a href="../index.html" class="brand-logo" id="brandLogo">
           <div class="brand-icon"><i class="fa-solid fa-droplet"></i></div>
           <div>
             <span>OBMS<span class="text-crimson">.</span></span>
@@ -32,11 +35,13 @@
         </a>
 
         <ul class="nav-links-public" id="navLinksPublic">
-          <li><a href="index.html" class="active">Home</a></li>
+          <li><a href="../index.html" class="active">Home</a></li>
           <li><a href="#about">About</a></li>
           <li><a href="inventory.html">Blood Availability</a></li>
           <li><a href="blood-banks.html">Blood Banks</a></li>
           <li><a href="donation.html">Donate Blood</a></li>
+          <li class="d-lg-none"><a href="login.html"><i class="fa-solid fa-right-to-bracket me-1"></i> Login</a></li>
+          <li class="d-lg-none"><a href="register.html"><i class="fa-solid fa-user-plus me-1"></i> Create Account</a></li>
         </ul>
 
         <div class="nav-actions nav-actions-auth">
@@ -208,7 +213,7 @@
     <div class="obms-container">
       <div class="footer-grid">
         <div class="footer-brand">
-          <a href="index.html" class="brand-logo">
+          <a href="../index.html" class="brand-logo">
             <div class="brand-icon"><i class="fa-solid fa-droplet"></i></div>
             <span>OBMS<span class="text-crimson">.</span></span>
           </a>
@@ -217,7 +222,7 @@
         <div>
           <h4 class="footer-title">Quick Links</h4>
           <ul class="footer-links">
-            <li><a href="index.html">Home</a></li>
+            <li><a href="../index.html">Home</a></li>
             <li><a href="inventory.html">Blood Availability</a></li>
             <li><a href="blood-banks.html">Blood Banks</a></li>
             <li><a href="donation.html">Book Donation</a></li>
@@ -237,7 +242,7 @@
         <div>
           <h4 class="footer-title">Clinical Notice</h4>
           <ul class="footer-links">
-            <li class="text-muted small">In life-threatening emergencies, contact local emergency medical services or your nearest licensed hospital blood bank directly.</li>
+            <li class="footer-note">In life-threatening emergencies, contact local emergency medical services or your nearest licensed hospital blood bank directly.</li>
           </ul>
         </div>
       </div>
@@ -247,9 +252,10 @@
     </div>
   </footer>
 
-  <script src="../assets/js/api.js"></script>
-  <script src="../assets/js/auth.js"></script>
-  <script src="../assets/js/main.js"></script>
-  <script src="../assets/js/landing.js"></script>
+  <script src="../assets/js/config.js"></script>
+  <script src="../assets/js/api.js?v=20261207"></script>
+  <script src="../assets/js/auth.js?v=20261207"></script>
+  <script src="../assets/js/main.js?v=20261207"></script>
+  <script src="../assets/js/landing.js?v=20261207"></script>
 </body>
 </html>

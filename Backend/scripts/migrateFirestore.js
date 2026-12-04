@@ -121,23 +121,32 @@ async function runMigration(argv = process.argv.slice(2)) {
     }
   }
 
-  // 3. bloodInventory: backfill screeningStatus
+  // 3. bloodInventory: missing clinical screening evidence ALWAYS results in quarantine
+  // (a negative TTI field alone is never sufficient without explicit clinical clearance)
   const invSnap = await db.collection('bloodInventory').get();
   for (const doc of invSnap.docs) {
     summary.bloodInventory.scanned += 1;
     const data = doc.data();
-    if (!data.screeningStatus) {
-      const inferredScreening =
-        data.status === 'QUARANTINE' || data.status === 'PENDING_SCREENING'
-          ? 'PENDING_SCREENING'
-          : 'CLEARED';
-      summary.bloodInventory.updatesPlanned += 1;
-      if (apply) {
-        await doc.ref.update({
-          screeningStatus: inferredScreening,
-          updatedAt: now
-        });
-        summary.bloodInventory.updated += 1;
+    const hasExplicitClearance =
+      data.screeningStatus === 'CLEARED' &&
+      (data.screeningPassed === true || Boolean(data.releasedBy));
+    if (!hasExplicitClearance) {
+      const needsUpdate =
+        data.screeningStatus !== 'PENDING_SCREENING' || data.status === 'AVAILABLE';
+      if (needsUpdate) {
+        summary.bloodInventory.updatesPlanned += 1;
+        if (apply) {
+          const updatePayload = {
+            screeningStatus: 'PENDING_SCREENING',
+            updatedAt: now
+          };
+          if (data.status === 'AVAILABLE') {
+            updatePayload.legacyStatus = data.status;
+            updatePayload.status = 'QUARANTINE';
+          }
+          await doc.ref.update(updatePayload);
+          summary.bloodInventory.updated += 1;
+        }
       }
     }
   }

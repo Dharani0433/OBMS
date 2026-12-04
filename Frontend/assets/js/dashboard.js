@@ -13,6 +13,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 async function loadDashboardData() {
+  const prevScrollY = window.scrollY;
   const tableContainer = document.getElementById('recentActivityBody');
   const user = window.OBMS_AUTH.getCurrentUser();
   const role = user && user.role ? String(user.role).toUpperCase() : 'DONOR';
@@ -72,14 +73,16 @@ async function loadDashboardData() {
 
     const availableUnits = (inventory || []).reduce((acc, curr) => acc + (Number(curr.availableUnits) || 0), 0);
     const pendingRequests = (requests || []).filter((r) => (r.requestStatus || r.status) === 'PENDING').length;
-    const pendingAppointments = (appointments || []).filter((a) => a.appointmentStatus === 'BOOKED').length;
+    const pendingAppointments = (appointments || []).filter((a) =>
+      ['BOOKED', 'SCHEDULED', 'CONFIRMED'].includes(String(a.appointmentStatus || a.status || '').toUpperCase())
+    ).length;
 
     updateCount('statBloodRequests', role === 'DONOR' ? (appointments || []).length : (requests || []).length);
     if (role === 'DONOR') {
       const m1 = document.getElementById('metric1Label');
       const m4 = document.getElementById('metric4Label');
       if (m1) m1.textContent = 'Appointments';
-      if (m4) m4.textContent = 'Booked Appointments';
+      if (m4) m4.textContent = 'Open Appointments';
     }
     updateCount('statDonations', (donations || []).length);
     updateCount('statAvailableBlood', availableUnits);
@@ -110,6 +113,9 @@ async function loadDashboardData() {
 
     activities.sort((a, b) => new Date(b.date) - new Date(a.date));
     renderRecentActivity(activities);
+    if (prevScrollY > 0) {
+      requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
+    }
   } catch (error) {
     if (tableContainer) {
       window.OBMS_UI.UIState.renderError(tableContainer, 'Failed to load activity', error.message, loadDashboardData);

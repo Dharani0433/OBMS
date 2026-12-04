@@ -4,6 +4,7 @@ const { toIsoString } = require('./authService');
 const { recordAuditLog } = require('./auditService');
 const { createNotification } = require('./notificationService');
 const { isAuthorizedForBloodBank, ROLES } = require('../middleware/roleMiddleware');
+const { isEligibleOperationalBank } = require('../utils/facilityUtils');
 
 const BLOOD_REQUESTS_COLLECTION = 'bloodRequests';
 const BLOOD_INVENTORY_COLLECTION = 'bloodInventory';
@@ -151,13 +152,20 @@ const createBloodRequest = async (requestData) => {
     throw error;
   }
 
-  // Validate blood bank if explicitly selected
+  // Validate blood bank if explicitly selected (must be active, verified, and non-test)
   let bankInfo = null;
   if (chosenBankId) {
     const bankDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(chosenBankId).get();
     if (!bankDoc.exists || bankDoc.data().isActive === false) {
       const error = new Error(`Selected blood bank '${chosenBankId}' not found or inactive`);
       error.statusCode = 404;
+      throw error;
+    }
+    if (!isEligibleOperationalBank(chosenBankId, bankDoc.data())) {
+      const error = new Error(
+        `Selected blood bank '${bankDoc.data().name || chosenBankId}' is unverified or ineligible for blood requests.`
+      );
+      error.statusCode = 400;
       throw error;
     }
     bankInfo = bankDoc.data();
@@ -168,6 +176,45 @@ const createBloodRequest = async (requestData) => {
   const reqTimestamp = dateInput
     ? admin.firestore.Timestamp.fromDate(new Date(dateInput))
     : now;
+
+  // Prevent duplicate active PENDING request submission for identical requester/specs
+  const dupSnap = await db
+    .collection(BLOOD_REQUESTS_COLLECTION)
+    .where('requesterId', '==', chosenRequesterId)
+    .get();
+  const normalizedHospital = String(hospital).trim().toLowerCase();
+  const targetDateKey = new Date(dateInput || Date.now()).toISOString().split('T')[0];
+
+  let duplicateFound = false;
+  dupSnap.forEach((doc) => {
+    const d = doc.data();
+    if (String(d.requestStatus || '').toUpperCase() !== 'PENDING') return;
+    const dBank = d.bloodBankId || null;
+    const dDate =
+      d.requestedAt && typeof d.requestedAt.toDate === 'function'
+        ? d.requestedAt.toDate().toISOString().split('T')[0]
+        : d.requestedAt
+        ? new Date(d.requestedAt).toISOString().split('T')[0]
+        : null;
+    if (
+      String(d.bloodGroup || '').toUpperCase() === chosenGroup &&
+      String(d.componentType || '') === chosenComp &&
+      Number(d.requiredQuantity) === chosenQty &&
+      dBank === chosenBankId &&
+      String(d.hospital || '').trim().toLowerCase() === normalizedHospital &&
+      (!dateInput || dDate === targetDateKey)
+    ) {
+      duplicateFound = true;
+    }
+  });
+
+  if (duplicateFound) {
+    const error = new Error(
+      'Duplicate blood request detected. An identical PENDING requisition already exists.'
+    );
+    error.statusCode = 409;
+    throw error;
+  }
 
   const docRef = db.collection(BLOOD_REQUESTS_COLLECTION).doc();
   const requestId = docRef.id;
@@ -445,6 +492,7 @@ const updateBloodRequest = async (id, updateData, actingUser = { id: 'SYSTEM', r
       const invSnapshot = await invQuery.get();
 
       const validInventoryDocs = [];
+      const verifiedBankCache = new Map();
       let totalAvailable = 0;
 
       for (const invDoc of invSnapshot.docs) {
@@ -452,6 +500,16 @@ const updateBloodRequest = async (id, updateData, actingUser = { id: 'SYSTEM', r
         if (!freshInvDoc.exists) continue;
 
         const data = freshInvDoc.data();
+        const bankId = String(data.bloodBankId || '').trim();
+        if (!bankId) continue;
+
+        if (!verifiedBankCache.has(bankId)) {
+          const bankSnap = await transaction.get(db.collection(BLOOD_BANKS_COLLECTION).doc(bankId));
+          const eligible = bankSnap.exists && isEligibleOperationalBank(bankId, bankSnap.data());
+          verifiedBankCache.set(bankId, eligible);
+        }
+        if (!verifiedBankCache.get(bankId)) continue;
+
         const expiryDate =
           data.expiryDate && typeof data.expiryDate.toDate === 'function'
             ? data.expiryDate.toDate()
@@ -463,7 +521,7 @@ const updateBloodRequest = async (id, updateData, actingUser = { id: 'SYSTEM', r
           expiryDate &&
           expiryDate >= today &&
           data.status === 'AVAILABLE' &&
-          data.screeningStatus !== 'PENDING_SCREENING' &&
+          data.screeningStatus === 'CLEARED' &&
           Number(data.quantity) > 0
         ) {
           validInventoryDocs.push({

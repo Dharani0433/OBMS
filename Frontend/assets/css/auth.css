@@ -6,20 +6,44 @@
 .auth-page {
   min-height: calc(100vh - var(--navbar-height));
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding: 3rem 1.5rem;
+  padding: 2rem 1.25rem 2.75rem;
   background-color: var(--bg-body);
 }
 
 .auth-card-wrapper {
   width: 100%;
   max-width: 520px;
+  margin: auto;
+}
+
+.auth-page.auth-page-long .auth-card-wrapper {
   margin: 0 auto;
 }
 
 .auth-card-wrapper.wide-card {
   max-width: 780px;
+}
+
+.auth-switch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.65rem 0.9rem;
+  margin-bottom: 1.35rem;
+  background-color: var(--bg-body);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+.auth-switch-bar a {
+  font-weight: 700;
+  color: var(--primary-color);
 }
 
 .auth-card {
@@ -56,112 +80,11 @@
   letter-spacing: -0.02em;
 }
 
+/* Auth Card Header */
 .auth-header p {
   color: var(--text-secondary);
   font-size: 0.925rem;
   margin-bottom: 0;
-}
-
-/* Form Controls */
-.obms-form-group {
-  margin-bottom: 1.25rem;
-  position: relative;
-}
-
-.obms-form-label {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin-bottom: 0.4rem;
-}
-
-.obms-form-label .required-star {
-  color: var(--primary-color);
-  margin-left: 2px;
-}
-
-.input-with-icon {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.input-with-icon .input-icon-prefix {
-  position: absolute;
-  left: 1rem;
-  color: var(--text-light);
-  font-size: 0.95rem;
-  pointer-events: none;
-  transition: color var(--transition-fast);
-}
-
-.obms-input {
-  width: 100%;
-  padding: 0.75rem 1rem 0.75rem 2.75rem;
-  font-size: 0.925rem;
-  font-family: var(--font-sans);
-  color: var(--text-primary);
-  background-color: #ffffff;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
-  outline: none;
-}
-
-.obms-input.no-prefix {
-  padding-left: 1rem;
-}
-
-.obms-input:focus {
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 3px rgba(200, 16, 46, 0.12);
-}
-
-.obms-input.is-invalid {
-  border-color: var(--status-out);
-  background-color: #fffbfa;
-}
-
-.obms-input.is-invalid:focus {
-  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15);
-}
-
-.input-with-icon:focus-within .input-icon-prefix {
-  color: var(--primary-color);
-}
-
-.password-toggle-btn {
-  position: absolute;
-  right: 0.85rem;
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 0.25rem 0.5rem;
-  font-size: 0.95rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.password-toggle-btn:hover {
-  color: var(--text-primary);
-}
-
-.input-error-msg {
-  display: none;
-  font-size: 0.8rem;
-  color: var(--status-out);
-  margin-top: 0.35rem;
-  font-weight: 500;
-}
-
-.is-invalid + .input-error-msg,
-.obms-form-group.has-error .input-error-msg {
-  display: block;
 }
 
 /* Password Strength Meter */
@@ -210,8 +133,17 @@
 
 .role-pill-option input[type="radio"] {
   position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
   opacity: 0;
-  pointer-events: none;
+  overflow: hidden;
+}
+
+.role-pill-option input[type="radio"]:focus-visible + .role-card-inner {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
 }
 
 .role-card-inner {
@@ -278,8 +210,17 @@
 
 .blood-type-option input[type="radio"] {
   position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
   opacity: 0;
-  pointer-events: none;
+  overflow: hidden;
+}
+
+.blood-type-option input[type="radio"]:focus-visible + .blood-type-pill {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
 }
 
 .blood-type-pill {
@@ -301,22 +242,6 @@
   color: #ffffff;
   border-color: var(--primary-color);
   box-shadow: 0 2px 4px rgba(200, 16, 46, 0.2);
-}
-
-/* Checkbox & Remember Me */
-.obms-checkbox-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.875rem;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.obms-checkbox-label input[type="checkbox"] {
-  accent-color: var(--primary-color);
-  width: 16px;
-  height: 16px;
 }
 
 /* Auth Divider */
@@ -355,29 +280,6 @@
   color: var(--primary-color);
 }
 
-/* Alert Message Banner in Form */
-.auth-alert {
-  padding: 0.85rem 1rem;
-  border-radius: var(--radius-sm);
-  font-size: 0.875rem;
-  display: none;
-  align-items: center;
-  gap: 0.65rem;
-  margin-bottom: 1.25rem;
-}
-
-.auth-alert.show {
-  display: flex;
-}
-
-.auth-alert-error {
-  background-color: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #991b1b;
-}
-
-.auth-alert-success {
-  background-color: #ecfdf5;
-  border: 1px solid #a7f3d0;
-  color: #065f46;
+.auth-footer a:hover {
+  text-decoration: underline;
 }

@@ -1,12 +1,22 @@
 const authService = require('../services/authService');
+const { auth, getDatabaseMode } = require('../config/firebase');
+const { isFirebaseAuthPrimary, isFirebaseAuthRuntimeReady } = require('../middleware/authMiddleware');
 const { verifyToken } = require('../utils/jwt');
-const { sendCreated, sendSuccess } = require('../utils/response');
+const { sendCreated, sendSuccess, sendForbidden } = require('../utils/response');
 
 /**
- * Handle public user registration (restricted to DONOR and RECIPIENT in authService)
+ * Handle public user registration (restricted to DONOR and RECIPIENT in authService).
+ * Disabled in Firebase-primary mode to prevent legacy JWT registration bypasses.
  */
 const register = async (req, res, next) => {
   try {
+    if (isFirebaseAuthPrimary()) {
+      return sendForbidden(
+        res,
+        'Legacy password registration is disabled while Firebase Authentication is enabled. Please register via Firebase Authentication.'
+      );
+    }
+
     const {
       name,
       fullName,
@@ -48,10 +58,18 @@ const register = async (req, res, next) => {
 };
 
 /**
- * Handle user login
+ * Handle user login.
+ * Disabled in Firebase-primary mode to prevent legacy JWT login bypasses.
  */
 const login = async (req, res, next) => {
   try {
+    if (isFirebaseAuthPrimary()) {
+      return sendForbidden(
+        res,
+        'Legacy JWT password login is disabled while Firebase Authentication is enabled. Please sign in with Firebase Authentication.'
+      );
+    }
+
     const { email, password } = req.body;
     const result = await authService.loginUser(email, password);
 
@@ -75,22 +93,43 @@ const forgotPassword = async (req, res, next) => {
 };
 
 /**
- * Handle user logout and revoke current JWT tokenVersion when Bearer token is provided
+ * Handle user logout:
+ * - Revokes Firebase Authentication refresh tokens (`auth.revokeRefreshTokens`) and updates Firestore `tokenVersion` when a Firebase ID token is supplied
+ * - Revokes HS256 JWT `tokenVersion` when legacy JWT mode is active
  */
 const logout = async (req, res, next) => {
   try {
     let userId = null;
+    let firebaseRevoked = false;
     const authHeader = req.headers.authorization;
+
     if (authHeader && authHeader.startsWith('Bearer ')) {
-      try {
-        const decoded = verifyToken(authHeader.slice(7));
-        userId = decoded.id || decoded.uid || null;
-      } catch (_) {
-        // Ignore expired/invalid token during logout
+      const token = authHeader.slice(7);
+
+      if (isFirebaseAuthRuntimeReady()) {
+        try {
+          const decodedFb = await auth.verifyIdToken(token);
+          userId = decodedFb.uid || null;
+          if (userId && typeof auth.revokeRefreshTokens === 'function') {
+            await auth.revokeRefreshTokens(userId);
+            firebaseRevoked = true;
+          }
+        } catch (_) {
+          // Ignore expired/invalid Firebase ID token during logout
+        }
+      }
+
+      if (!userId && !isFirebaseAuthPrimary()) {
+        try {
+          const decoded = verifyToken(token);
+          userId = decoded.id || decoded.uid || null;
+        } catch (_) {
+          // Ignore expired/invalid JWT during logout
+        }
       }
     }
 
-    const result = await authService.logoutUser(userId);
+    const result = await authService.logoutUser(userId, { firebaseRevoked });
     return sendSuccess(res, 'Logout successful', result);
   } catch (error) {
     next(error);
@@ -113,12 +152,22 @@ const getProfile = async (req, res, next) => {
  * Return frontend authentication configuration (non-secret public Firebase Web SDK config if configured)
  */
 const getAuthConfig = async (req, res) => {
-  const apiKey = process.env.FIREBASE_WEB_API_KEY || '';
-  const authDomain = process.env.FIREBASE_WEB_AUTH_DOMAIN || '';
+  const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+  const rawEmuHost = !isProd ? String(process.env.FIREBASE_AUTH_EMULATOR_HOST || '').trim() : '';
+  const authEmulatorUrl = rawEmuHost
+    ? rawEmuHost.startsWith('http://') || rawEmuHost.startsWith('https://')
+      ? rawEmuHost
+      : `http://${rawEmuHost}`
+    : null;
+
+  const apiKey = process.env.FIREBASE_WEB_API_KEY || (authEmulatorUrl ? 'demo-obms-local-api-key' : '');
+  const authDomain = process.env.FIREBASE_WEB_AUTH_DOMAIN || (authEmulatorUrl ? 'localhost' : '');
   const projectId = process.env.FIREBASE_PROJECT_ID || '';
-  const appId = process.env.FIREBASE_WEB_APP_ID || '';
+  const appId = process.env.FIREBASE_WEB_APP_ID || (authEmulatorUrl ? '1:000000000000:web:emulator' : '');
+  const isMockMode = getDatabaseMode() === 'mock';
   const firebaseAuthEnabled = Boolean(
     String(process.env.FIREBASE_AUTH_ENABLED || '').toLowerCase() === 'true' &&
+      (!isMockMode || String(process.env.ALLOW_MOCK_FIREBASE_CONFIG || '').toLowerCase() === 'true') &&
       apiKey &&
       authDomain &&
       projectId &&
@@ -128,6 +177,7 @@ const getAuthConfig = async (req, res) => {
   return sendSuccess(res, 'Authentication configuration retrieved', {
     authProviderMode: firebaseAuthEnabled ? 'firebase' : 'backend-jwt',
     firebaseAuthEnabled,
+    authEmulatorUrl: firebaseAuthEnabled ? authEmulatorUrl : null,
     firebaseWebConfig: firebaseAuthEnabled
       ? {
           apiKey,

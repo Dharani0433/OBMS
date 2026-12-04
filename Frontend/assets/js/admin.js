@@ -1,45 +1,316 @@
 /**
  * OBMS - Admin Governance Console
- * Real API management for KPI metrics, blood stock chart, users/staff provisioning & moderation,
- * blood bank verification, requests/donations oversight, and audit logs.
+ * Bounded Chart.js visualization, multi-view sidebar navigation, scroll-stable updates,
+ * and real API governance across overview, users, blood banks, inventory, requests,
+ * donations, appointments, audit logs, notifications, and profile settings.
  */
 
 let adminChartInstance = null;
+let activeAdminView = 'overview';
+let adminAutoRefreshTimer = null;
 let cachedUsers = [];
 let cachedBanks = [];
+let cachedInventory = [];
 let cachedRequests = [];
 let cachedDonations = [];
+let cachedAppointments = [];
+let cachedAuditLogs = [];
+let cachedStats = null;
+
+const VIEW_METADATA = {
+  overview: {
+    title: 'Admin Overview',
+    subtitle: 'Cleared stock, facility verification, and operations governance'
+  },
+  users: {
+    title: 'Users & Staff',
+    subtitle: 'Provision accounts, assign blood banks, and manage access'
+  },
+  banks: {
+    title: 'Blood Banks Registry',
+    subtitle: 'Verify operational facilities and distinguish test registrations'
+  },
+  inventory: {
+    title: 'Inventory Monitoring',
+    subtitle: 'Monitor cleared available units alongside active & expired quarantine'
+  },
+  requests: {
+    title: 'Blood Requests',
+    subtitle: 'Review requisitions, approve allocations, and monitor urgency'
+  },
+  donations: {
+    title: 'Donations Ledger',
+    subtitle: 'Track recorded whole blood and component collections'
+  },
+  appointments: {
+    title: 'Appointments',
+    subtitle: 'Coordinate scheduled donor appointments across facilities'
+  },
+  'audit-logs': {
+    title: 'Audit Logs',
+    subtitle: 'Backend-recorded history of authentication, governance, and clinical events'
+  },
+  notifications: {
+    title: 'Notifications',
+    subtitle: 'System alerts and unread governance updates'
+  },
+  profile: {
+    title: 'Profile & Settings',
+    subtitle: 'Manage administrator details and active session security'
+  }
+};
+
+function formatUnits(count) {
+  const n = Number(count) || 0;
+  return `${n} ${n === 1 ? 'unit' : 'units'}`;
+}
+
+function formatBatches(count) {
+  const n = Number(count) || 0;
+  return `${n} ${n === 1 ? 'batch' : 'batches'}`;
+}
+
+const AUDIT_ACTION_LABELS = {
+  PROVISION_ADMIN_FIREBASE: 'Administrator account created',
+  ADMIN_PROVISIONED_USER: 'User account provisioned',
+  ADMIN_UPDATE_USER: 'User governance updated',
+  REGISTER_USER: 'User registered',
+  FIREBASE_SYNC_NEW_USER: 'Firebase user synced',
+  USER_LOGIN: 'User signed in',
+  USER_LOGOUT: 'User signed out',
+  CREATE_BLOOD_BANK: 'Blood bank registered',
+  UPDATE_BLOOD_BANK: 'Blood bank updated',
+  ADD_INVENTORY: 'Inventory batch added',
+  UPDATE_INVENTORY: 'Inventory batch updated',
+  RELEASE_INVENTORY: 'Quarantine batch cleared',
+  DELETE_INVENTORY: 'Inventory batch deleted',
+  CREATE_BLOOD_REQUEST: 'Blood request submitted',
+  UPDATE_BLOOD_REQUEST: 'Blood request updated',
+  CANCEL_BLOOD_REQUEST: 'Blood request cancelled',
+  CREATE_DONATION: 'Donation recorded',
+  UPDATE_DONATION: 'Donation status updated',
+  CREATE_APPOINTMENT: 'Appointment scheduled',
+  UPDATE_APPOINTMENT: 'Appointment updated'
+};
+
+const AUDIT_ENTITY_LABELS = {
+  users: 'Users',
+  donors: 'Donors',
+  bloodBanks: 'Blood Banks',
+  bloodInventory: 'Blood Inventory',
+  bloodRequests: 'Blood Requests',
+  donations: 'Donations',
+  appointments: 'Appointments',
+  auditLogs: 'Audit Logs'
+};
+
+function formatAuditActionLabel(action) {
+  const raw = String(action || '').trim();
+  if (!raw) return 'System event recorded';
+  if (AUDIT_ACTION_LABELS[raw]) return AUDIT_ACTION_LABELS[raw];
+  const words = raw.toLowerCase().replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function formatAuditEntityLabel(entity) {
+  const raw = String(entity || '').trim();
+  if (!raw) return 'System';
+  return AUDIT_ENTITY_LABELS[raw] || raw;
+}
+
+function formatAuditTimestamp(log) {
+  const raw = log?.timestamp || log?.createdAt || null;
+  if (!raw) return null;
+  const parsed = Date.parse(String(raw));
+  if (Number.isNaN(parsed)) return null;
+  return `${new Date(parsed).toISOString().replace('T', ' ').slice(0, 16)} UTC`;
+}
 
 document.addEventListener('DOMContentLoaded', async () => {
   if (!window.OBMS_AUTH.requireAuth(['ADMIN'])) return;
 
   bindAdminEvents();
-  await loadAdminConsole();
+  const initialHash = String(window.location.hash || '').replace(/^#/, '');
+  const initialView = VIEW_METADATA[initialHash] ? initialHash : 'overview';
+  await switchAdminView(initialView, { updateHash: false, scrollTop: false, loadNow: false });
+  await loadAdminConsole({ silent: false });
+  startAutoRefresh();
 });
 
+window.addEventListener('beforeunload', () => {
+  if (adminAutoRefreshTimer) {
+    clearInterval(adminAutoRefreshTimer);
+    adminAutoRefreshTimer = null;
+  }
+});
+
+function startAutoRefresh() {
+  if (adminAutoRefreshTimer) clearInterval(adminAutoRefreshTimer);
+  adminAutoRefreshTimer = setInterval(() => {
+    if (document.visibilityState === 'hidden') return;
+    loadAdminConsole({ silent: true });
+  }, 20000);
+}
+
+/**
+ * Preserve user vertical scroll position across DOM updates during background refreshes.
+ */
+async function preserveScrollDuring(fn, shouldPreserve = true) {
+  const prevY = window.scrollY;
+  await fn();
+  if (shouldPreserve && Math.abs(window.scrollY - prevY) > 1) {
+    window.scrollTo({ top: prevY, behavior: 'instant' });
+  }
+}
+
 function bindAdminEvents() {
-  document.getElementById('adminRefreshBtn')?.addEventListener('click', loadAdminConsole);
+  document.querySelectorAll('[data-admin-view-target]').forEach((link) => {
+    link.addEventListener('click', (e) => {
+      e.preventDefault();
+      const view = link.getAttribute('data-admin-view-target');
+      switchAdminView(view, { updateHash: true, scrollTop: true, loadNow: true });
+      const sidebar = document.querySelector('.dashboard-sidebar');
+      const backdrop = document.querySelector('.sidebar-backdrop');
+      if (sidebar) sidebar.classList.remove('show-mobile');
+      if (backdrop) backdrop.classList.remove('show');
+    });
+  });
+
+  window.addEventListener('hashchange', () => {
+    const hashView = String(window.location.hash || '').replace(/^#/, '');
+    if (VIEW_METADATA[hashView] && hashView !== activeAdminView) {
+      switchAdminView(hashView, { updateHash: false, scrollTop: true, loadNow: true });
+    }
+  });
+
+  document.getElementById('adminRefreshBtn')?.addEventListener('click', () => loadAdminConsole({ silent: true }));
   document.getElementById('adminRequestStatusFilter')?.addEventListener('change', renderRequestsTable);
-  document.getElementById('adminUserSearch')?.addEventListener('input', loadUsersTable);
-  document.getElementById('adminUserRoleFilter')?.addEventListener('change', loadUsersTable);
-  document.getElementById('adminAuditEntityFilter')?.addEventListener('change', loadAuditLogsTable);
+  document.getElementById('adminBankVerifyFilter')?.addEventListener('change', renderBanksTable);
+  document.getElementById('adminInvStatusFilter')?.addEventListener('change', renderInventoryTable);
+  document.getElementById('adminInvGroupFilter')?.addEventListener('change', renderInventoryTable);
+  document.getElementById('adminApptStatusFilter')?.addEventListener('change', renderAppointmentsTable);
+  document.getElementById('adminUserSearch')?.addEventListener('input', () => loadUsersTable({ silent: true }));
+  document.getElementById('adminUserRoleFilter')?.addEventListener('change', () => loadUsersTable({ silent: true }));
+  document.getElementById('adminAuditEntityFilter')?.addEventListener('change', () => loadAuditLogsTable({ silent: true }));
 
   document.getElementById('provisionUserForm')?.addEventListener('submit', handleProvisionUser);
   document.getElementById('moderateUserForm')?.addEventListener('submit', handleModerateUser);
   document.getElementById('createBloodBankForm')?.addEventListener('submit', handleCreateBloodBank);
+  document.getElementById('adminProfileForm')?.addEventListener('submit', handleSaveAdminProfile);
+  document.getElementById('confirmAdminLogoutBtn')?.addEventListener('click', async () => {
+    const btn = document.getElementById('confirmAdminLogoutBtn');
+    if (btn) btn.disabled = true;
+    await window.OBMS_AUTH.logout();
+  });
 }
 
-async function loadAdminConsole() {
-  await Promise.all([
-    loadHealthIndicator(),
-    loadAdminMetrics(),
-    loadInventoryChart(),
-    loadBloodBanksPanel(),
-    loadUsersTable(),
-    loadRequestsPanel(),
-    loadDonationsPanel(),
-    loadAuditLogsTable()
-  ]);
+window.requestAdminLogout = function () {
+  if (document.getElementById('adminLogoutModal') && window.OBMS_UI?.openModal) {
+    window.OBMS_UI.openModal('adminLogoutModal');
+  } else {
+    window.OBMS_AUTH.logout();
+  }
+};
+
+async function switchAdminView(viewName, { updateHash = true, scrollTop = false, loadNow = true } = {}) {
+  const target = VIEW_METADATA[viewName] ? viewName : 'overview';
+  activeAdminView = target;
+
+  document.querySelectorAll('.admin-view').forEach((sec) => {
+    const isMatch = sec.getAttribute('data-admin-view') === target;
+    sec.classList.toggle('d-none', !isMatch);
+  });
+
+  document.querySelectorAll('[data-admin-view-target]').forEach((link) => {
+    link.classList.toggle('active', link.getAttribute('data-admin-view-target') === target);
+  });
+
+  const meta = VIEW_METADATA[target];
+  const titleEl = document.getElementById('adminViewTitle');
+  const subEl = document.getElementById('adminViewSubtitle');
+  if (titleEl) titleEl.textContent = meta.title;
+  if (subEl) subEl.textContent = meta.subtitle;
+
+  if (updateHash && window.location.hash !== `#${target}`) {
+    history.replaceState(null, '', `#${target}`);
+  }
+
+  if (scrollTop) {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  if (loadNow) {
+    await loadViewSpecificData(target, { silent: false });
+  }
+}
+
+window.switchAdminView = switchAdminView;
+
+async function loadViewSpecificData(view, { silent = true } = {}) {
+  switch (view) {
+    case 'overview':
+      await Promise.all([
+        loadAdminMetrics(),
+        loadBloodBanksPanel({ silent }),
+        loadInventoryDataAndChart({ silent }),
+        loadRequestsPanel({ silent }),
+        loadAuditLogsTable({ silent })
+      ]);
+      renderOverviewSummaries();
+      break;
+    case 'users':
+      await Promise.all([loadBloodBanksPanel({ silent }), loadUsersTable({ silent })]);
+      break;
+    case 'banks':
+      await loadBloodBanksPanel({ silent });
+      break;
+    case 'inventory':
+      await Promise.all([loadBloodBanksPanel({ silent }), loadInventoryDataAndChart({ silent })]);
+      break;
+    case 'requests':
+      await Promise.all([
+        loadBloodBanksPanel({ silent }),
+        loadInventoryDataAndChart({ silent }),
+        loadRequestsPanel({ silent })
+      ]);
+      renderRequestsTable();
+      break;
+    case 'donations':
+      await loadDonationsPanel({ silent });
+      break;
+    case 'appointments':
+      await loadAppointmentsPanel({ silent });
+      break;
+    case 'audit-logs':
+      await loadAuditLogsTable({ silent });
+      break;
+    case 'notifications':
+      if (window.OBMS_UI && typeof window.OBMS_UI.refreshNotifications === 'function') {
+        await window.OBMS_UI.refreshNotifications();
+      }
+      break;
+    case 'profile':
+      await loadAdminProfile();
+      break;
+  }
+}
+
+async function loadAdminConsole({ silent = false } = {}) {
+  await preserveScrollDuring(async () => {
+    await Promise.all([
+      loadHealthIndicator(),
+      loadAdminMetrics(),
+      loadBloodBanksPanel({ silent }),
+      loadInventoryDataAndChart({ silent }),
+      loadRequestsPanel({ silent }),
+      loadAuditLogsTable({ silent })
+    ]);
+    renderOverviewSummaries();
+    if (cachedRequests.length) renderRequestsTable();
+    if (activeAdminView !== 'overview') {
+      await loadViewSpecificData(activeAdminView, { silent: true });
+    }
+  }, silent);
 }
 
 async function loadHealthIndicator() {
@@ -49,62 +320,138 @@ async function loadHealthIndicator() {
   try {
     const [res, authCfg] = await Promise.all([
       window.OBMS_API.getHealth(),
-      window.OBMS_API.getAuthConfig().catch(() => null)
+      window.OBMS_AUTH.initFirebaseAuthIfEnabled().catch(() => null)
     ]);
     const dbMode = String(res?.services?.databaseMode || res?.database?.mode || 'unknown').toUpperCase();
     const authMode = authCfg?.firebaseAuthEnabled ? 'Firebase Auth' : 'JWT Auth';
     const isOnline = res?.success !== false;
 
-    badge.className = `badge px-3 py-2 border ${isOnline ? 'bg-success-subtle text-success border-success' : 'bg-warning-subtle text-warning border-warning'}`;
-    badge.innerHTML = `<i class="fa-solid fa-circle me-1" style="font-size:0.6rem;"></i> DB: ${window.OBMS_UI.escapeHtml(dbMode)} | ${window.OBMS_UI.escapeHtml(authMode)}`;
+    badge.className = `topbar-status-pill ${isOnline ? 'status-online' : 'status-warning'}`;
+    badge.innerHTML = `<i class="fa-solid fa-circle" style="font-size:0.55rem;"></i> DB: ${window.OBMS_UI.escapeHtml(dbMode)} | ${window.OBMS_UI.escapeHtml(authMode)}`;
   } catch (_) {
-    badge.className = 'badge bg-danger-subtle text-danger border border-danger px-3 py-2';
-    badge.innerHTML = '<i class="fa-solid fa-circle-xmark me-1"></i> Backend Unavailable';
+    badge.className = 'topbar-status-pill status-error';
+    badge.innerHTML = '<i class="fa-solid fa-circle-xmark"></i> Backend Unavailable';
   }
 }
 
 async function loadAdminMetrics() {
   try {
     const stats = await window.OBMS_API.getAdminStats();
+    cachedStats = stats;
+
+    const totalBanks = stats.registeredBloodBanks ?? stats.totalBloodBanks ?? stats.bloodBanks ?? 0;
+    const verifiedBanks = stats.verifiedBloodBanks ?? totalBanks;
+    const unverifiedBanks = stats.unverifiedBloodBanks ?? Math.max(0, totalBanks - verifiedBanks);
+    const activeQuarantinedUnits = stats.activeQuarantinedUnits ?? stats.quarantinedBloodUnits ?? 0;
+    const emergencyCount = stats.emergencyRequests ?? 0;
+
     document.getElementById('adminTotalUsers').textContent = stats.totalUsers ?? 0;
     document.getElementById('adminTotalDonors').textContent = stats.totalDonors ?? 0;
     document.getElementById('adminTotalRecipients').textContent = stats.totalRecipients ?? 0;
-    document.getElementById('adminBloodBanks').textContent = stats.totalBloodBanks ?? stats.bloodBanks ?? 0;
+    document.getElementById('adminVerifiedBanks').textContent = verifiedBanks;
+    document.getElementById('adminBloodBanks').textContent = totalBanks;
+
+    const unverifiedChip = document.getElementById('adminUnverifiedBanksChip');
+    if (unverifiedChip) {
+      unverifiedChip.textContent = `${unverifiedBanks} unverified`;
+    }
+
     document.getElementById('adminBloodUnits').textContent = stats.totalBloodUnits ?? stats.bloodUnits ?? 0;
+    document.getElementById('adminQuarantinedUnits').textContent = formatUnits(activeQuarantinedUnits);
     document.getElementById('adminPendingRequests').textContent = stats.pendingRequests ?? 0;
-    document.getElementById('adminEmergencyRequests').textContent = stats.emergencyRequests ?? 0;
-    document.getElementById('adminCompletedDonations').textContent = stats.completedDonations ?? 0;
+    document.getElementById('adminEmergencyRequests').textContent = emergencyCount;
+
+    const emergencyChip = document.getElementById('adminEmergencyChip');
+    if (emergencyChip) {
+      emergencyChip.className = emergencyCount > 0 ? 'metric-chip-alert' : 'metric-chip-neutral';
+    }
+
+    const schedEl = document.getElementById('adminScheduledAppointments');
+    if (schedEl) schedEl.textContent = stats.scheduledAppointments ?? 0;
+    const donEl = document.getElementById('adminCompletedDonations');
+    if (donEl) donEl.textContent = stats.completedDonations ?? 0;
   } catch (err) {
     window.OBMS_UI.showToast(err.message || 'Failed to load admin KPI statistics.', 'error');
   }
 }
 
-async function loadInventoryChart() {
-  const canvas = document.getElementById('inventoryChart');
-  if (!canvas || typeof Chart === 'undefined') return;
-
-  const bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
-  const counts = Object.fromEntries(bloodGroups.map((g) => [g, 0]));
+async function loadInventoryDataAndChart({ silent = false } = {}) {
+  const container = document.getElementById('adminInventoryTable');
+  if (!silent && container && !container.innerHTML.trim()) {
+    window.OBMS_UI.UIState.renderLoading(container, 'Loading inventory ledger...');
+  }
 
   try {
     const res = await window.OBMS_API.getAdminInventory({ limit: 500 });
-    const items = Array.isArray(res) ? res : (res?.data || []);
-    const now = Date.now();
-
-    items.forEach((item) => {
-      const status = String(item.status || '').toUpperCase();
-      if (status !== 'AVAILABLE') return;
-      if (item.screeningStatus === 'PENDING_SCREENING') return;
-      const exp = item.expiryDate ? Date.parse(item.expiryDate) : NaN;
-      if (!Number.isNaN(exp) && exp < now) return;
-
-      const bg = String(item.bloodGroup || item.blood_group || '').toUpperCase();
-      if (counts[bg] !== undefined) {
-        counts[bg] += Number(item.unitsAvailable ?? item.quantity ?? item.units_available ?? 0);
-      }
-    });
+    cachedInventory = Array.isArray(res) ? res : (res?.data || []);
+    renderInventoryChart(cachedInventory);
+    renderInventoryTable();
+    if (cachedRequests.length) renderRequestsTable();
   } catch (err) {
-    window.OBMS_UI.showToast(err.message || 'Unable to load inventory distribution chart.', 'error');
+    renderInventoryChart([]);
+    if (container) {
+      window.OBMS_UI.UIState.renderError(container, 'Unable to Load Inventory', err.message || 'Inventory fetch failed.');
+    }
+  }
+}
+
+function renderInventoryChart(items) {
+  const canvas = document.getElementById('inventoryChart');
+  const wrapper = document.getElementById('inventoryChartWrapper');
+  const emptyBox = document.getElementById('inventoryChartEmpty');
+  if (!canvas || !wrapper || !emptyBox) return;
+
+  const bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+  const counts = Object.fromEntries(bloodGroups.map((g) => [g, 0]));
+  const verifiedBankIds = new Set(cachedBanks.filter((b) => b.isVerified === true && b.isActive !== false).map((b) => b.id));
+  const enforceVerifiedBanks = cachedBanks.length > 0;
+  const now = Date.now();
+
+  (items || []).forEach((item) => {
+    const status = String(item.status || '').toUpperCase();
+    if (status !== 'AVAILABLE') return;
+    if (item.screeningStatus !== 'CLEARED') return;
+    if (enforceVerifiedBanks && !verifiedBankIds.has(item.bloodBankId)) return;
+    const exp = item.expiryDate ? Date.parse(item.expiryDate) : NaN;
+    if (!Number.isNaN(exp) && exp < now) return;
+
+    const bg = String(item.bloodGroup || item.blood_group || '').toUpperCase();
+    if (counts[bg] !== undefined) {
+      counts[bg] += Number(item.unitsAvailable ?? item.quantity ?? item.units_available ?? 0);
+    }
+  });
+
+  const series = bloodGroups.map((g) => counts[g]);
+  const totalUnits = series.reduce((sum, v) => sum + v, 0);
+
+  if (totalUnits <= 0) {
+    if (adminChartInstance) {
+      adminChartInstance.destroy();
+      adminChartInstance = null;
+    }
+    wrapper.classList.add('d-none');
+    emptyBox.classList.remove('d-none');
+    const zeroGrid = document.getElementById('inventoryZeroGroupGrid');
+    if (zeroGrid) {
+      zeroGrid.innerHTML = bloodGroups.map((g) => `
+        <div class="zero-stock-group-pill">
+          <span class="zero-stock-group-label">${g}</span>
+          <span class="zero-stock-group-val">${formatUnits(0)}</span>
+        </div>
+      `).join('');
+    }
+    return;
+  }
+
+  emptyBox.classList.add('d-none');
+  wrapper.classList.remove('d-none');
+
+  if (typeof Chart === 'undefined') return;
+
+  if (adminChartInstance && adminChartInstance.canvas === canvas) {
+    adminChartInstance.data.datasets[0].data = series;
+    adminChartInstance.update('none');
+    return;
   }
 
   if (adminChartInstance) {
@@ -118,14 +465,16 @@ async function loadInventoryChart() {
       labels: bloodGroups,
       datasets: [{
         label: 'Available Units',
-        data: bloodGroups.map((g) => counts[g]),
-        backgroundColor: '#C41E3A',
-        borderRadius: 6
+        data: series,
+        backgroundColor: '#c8102e',
+        borderRadius: 6,
+        maxBarThickness: 36
       }]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       plugins: { legend: { display: false } },
       scales: {
         y: { beginAtZero: true, ticks: { precision: 0 } },
@@ -135,17 +484,131 @@ async function loadInventoryChart() {
   });
 }
 
-async function loadBloodBanksPanel() {
+function renderOverviewSummaries() {
+  const facilityEl = document.getElementById('adminFacilitySummary');
+  if (facilityEl) {
+    const activeBanks = cachedBanks.filter((b) => b.isActive !== false);
+    const verifiedOpen = activeBanks.filter((b) => b.isVerified === true && String(b.operatingStatus || 'OPEN').toUpperCase() === 'OPEN').length;
+    const verifiedClosed = activeBanks.filter((b) => b.isVerified === true && String(b.operatingStatus || 'OPEN').toUpperCase() !== 'OPEN').length;
+    const unverifiedCount = activeBanks.filter((b) => b.isVerified !== true).length;
+    const testFixturesCount = activeBanks.filter((b) => b.isTestFacility === true).length;
+
+    facilityEl.innerHTML = `
+      <div class="summary-kv-list">
+        <div class="summary-kv-row">
+          <span class="summary-kv-label">Verified Operational Facilities (Open)</span>
+          <span class="summary-kv-value text-success">${verifiedOpen}</span>
+        </div>
+        <div class="summary-kv-row">
+          <span class="summary-kv-label">Verified Facilities (Closed)</span>
+          <span class="summary-kv-value">${verifiedClosed}</span>
+        </div>
+        <div class="summary-kv-row">
+          <span class="summary-kv-label">Unverified / Pending Verification</span>
+          <span class="summary-kv-value text-warning">${unverifiedCount}</span>
+        </div>
+        <div class="summary-kv-row">
+          <span class="summary-kv-label">Total Active Registered Records</span>
+          <span class="summary-kv-value">${activeBanks.length}${testFixturesCount ? ` <small class="text-muted">(${testFixturesCount} test fixture)</small>` : ''}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  const quarantineEl = document.getElementById('adminQuarantineSummary');
+  if (quarantineEl) {
+    // Authoritative calculation: read normalized backend summary fields first so KPI & summary never diverge.
+    let clearedUnits = cachedStats?.clearedAvailableUnits ?? cachedStats?.totalBloodUnits;
+    let activeQuarantinedUnits = cachedStats?.activeQuarantinedUnits ?? cachedStats?.quarantinedBloodUnits;
+    let activeQuarantinedBatches = cachedStats?.activeQuarantinedBatches ?? cachedStats?.quarantinedBatches;
+    let expiredQuarantinedUnits = cachedStats?.expiredQuarantinedUnits;
+    let expiredQuarantinedBatches = cachedStats?.expiredQuarantinedBatches;
+    let expiredClearedUnits = cachedStats?.expiredClearedUnits;
+    let expiredClearedBatches = cachedStats?.expiredClearedBatches;
+
+    const hasBackendBreakdown =
+      clearedUnits !== undefined &&
+      activeQuarantinedUnits !== undefined &&
+      expiredQuarantinedUnits !== undefined;
+
+    if (!hasBackendBreakdown) {
+      clearedUnits = 0;
+      activeQuarantinedUnits = 0;
+      activeQuarantinedBatches = 0;
+      expiredQuarantinedUnits = 0;
+      expiredQuarantinedBatches = 0;
+      expiredClearedUnits = 0;
+      expiredClearedBatches = 0;
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const todayTime = today.getTime();
+
+      cachedInventory.forEach((item) => {
+        const rawStatus = String(item.rawStatus || item.status || '').toUpperCase();
+        const screeningStatus = String(item.screeningStatus || 'PENDING_SCREENING').toUpperCase();
+        const qty = Number(item.unitsAvailable ?? item.quantity ?? 0);
+        const exp = item.expiryDate ? Date.parse(item.expiryDate) : NaN;
+        const isExpired = Boolean(item.isExpired) || (!Number.isNaN(exp) && exp < todayTime) || String(item.status || '').toUpperCase() === 'EXPIRED';
+        const isUnscreenedOrQuarantined =
+          Boolean(item.isQuarantinedOrUnscreened) ||
+          rawStatus === 'QUARANTINE' ||
+          rawStatus === 'PENDING_SCREENING' ||
+          (rawStatus === 'AVAILABLE' && screeningStatus !== 'CLEARED');
+
+        if (!isExpired && rawStatus === 'AVAILABLE' && screeningStatus === 'CLEARED') {
+          clearedUnits += qty;
+        } else if (!isExpired && isUnscreenedOrQuarantined) {
+          activeQuarantinedBatches += 1;
+          activeQuarantinedUnits += qty;
+        } else if (isExpired && (rawStatus === 'QUARANTINE' || rawStatus === 'PENDING_SCREENING' || (rawStatus !== 'USED' && rawStatus !== 'DISCARDED' && screeningStatus !== 'CLEARED'))) {
+          expiredQuarantinedBatches += 1;
+          expiredQuarantinedUnits += qty;
+        } else if (isExpired && rawStatus !== 'USED' && rawStatus !== 'DISCARDED') {
+          expiredClearedBatches += 1;
+          expiredClearedUnits += qty;
+        }
+      });
+    }
+
+    quarantineEl.innerHTML = `
+      <div class="summary-kv-list">
+        <div class="summary-kv-row">
+          <span class="summary-kv-label">Screening-Cleared Active Stock</span>
+          <span class="summary-kv-value text-success">${formatUnits(clearedUnits)}</span>
+        </div>
+        <div class="summary-kv-row">
+          <span class="summary-kv-label">Active Quarantined (Unexpired)</span>
+          <span class="summary-kv-value text-warning">${formatBatches(activeQuarantinedBatches)} &middot; ${formatUnits(activeQuarantinedUnits)}</span>
+        </div>
+        <div class="summary-kv-row">
+          <span class="summary-kv-label">Expired Quarantined / Unscreened</span>
+          <span class="summary-kv-value text-danger">${formatBatches(expiredQuarantinedBatches)} &middot; ${formatUnits(expiredQuarantinedUnits)}</span>
+        </div>
+        <div class="summary-kv-row">
+          <span class="summary-kv-label">Expired Cleared / Other Stock</span>
+          <span class="summary-kv-value text-muted">${formatBatches(expiredClearedBatches)} &middot; ${formatUnits(expiredClearedUnits)}</span>
+        </div>
+      </div>
+    `;
+  }
+}
+
+async function loadBloodBanksPanel({ silent = false } = {}) {
   const container = document.getElementById('adminBanksTable');
-  window.OBMS_UI.UIState.renderLoading(container, 'Loading blood banks...');
+  if (!silent && container && !container.innerHTML.trim()) {
+    window.OBMS_UI.UIState.renderLoading(container, 'Loading blood banks...');
+  }
 
   try {
     const res = await window.OBMS_API.getBloodBanks({ limit: 200 });
     cachedBanks = Array.isArray(res) ? res : (res?.data || []);
     populateBankSelects();
     renderBanksTable();
+    if (cachedRequests.length) renderRequestsTable();
   } catch (err) {
-    window.OBMS_UI.UIState.renderError(container, err.message || 'Unable to load blood banks.');
+    if (container) {
+      window.OBMS_UI.UIState.renderError(container, 'Failed to Load Blood Banks', err.message || 'Unable to load blood banks.');
+    }
   }
 }
 
@@ -163,35 +626,49 @@ function populateBankSelects() {
 
 function renderBanksTable() {
   const container = document.getElementById('adminBanksTable');
-  if (!cachedBanks.length) {
-    window.OBMS_UI.UIState.renderEmpty(container, 'No Blood Banks', 'Register a verified blood bank facility to get started.');
+  if (!container) return;
+
+  const verifyFilter = document.getElementById('adminBankVerifyFilter')?.value || '';
+  const list = cachedBanks.filter((b) => {
+    if (verifyFilter === 'VERIFIED') return b.isVerified === true;
+    if (verifyFilter === 'UNVERIFIED') return b.isVerified !== true;
+    return true;
+  });
+
+  if (!list.length) {
+    window.OBMS_UI.UIState.renderEmpty(container, 'No Blood Banks Found', 'No registered facilities match the selected verification filter.');
     return;
   }
 
   const e = window.OBMS_UI.escapeHtml;
-  const rows = cachedBanks.map((b) => {
+  const rows = list.map((b) => {
     const verified = b.isVerified === true;
     const opStatus = String(b.operatingStatus || (b.isActive === false ? 'CLOSED' : 'OPEN')).toUpperCase();
     const safeId = e(b.id);
     const city = b.address?.city || b.city || '—';
     const nextOp = opStatus === 'OPEN' ? 'CLOSED' : 'OPEN';
+    const opLabel = opStatus === 'OPEN' ? 'Close Bank' : 'Reopen Bank';
+    const isTest = b.isTestFacility === true;
+    const testBadge = isTest ? ' <span class="badge bg-light text-muted border ms-1">TEST RECORD</span>' : '';
+    const disableVerify = isTest && !verified;
 
     return `
       <tr>
-        <td class="font-monospace small">${safeId}</td>
-        <td><span class="fw-semibold">${e(b.name || 'Unnamed Bank')}</span><div class="small text-muted">${e(city)}</div></td>
-        <td class="small">${e(b.contactNumber || b.phone || '—')}</td>
-        <td>${window.OBMS_UI.renderStatusBadge(verified ? 'VERIFIED' : 'UNVERIFIED')}</td>
-        <td>${window.OBMS_UI.renderStatusBadge(opStatus)}</td>
-        <td class="text-end">
-          <div class="d-inline-flex gap-1">
-            <button type="button" class="btn btn-xs ${verified ? 'btn-outline-warning' : 'btn-outline-success'} py-0 px-2"
+        <td class="font-monospace small text-nowrap">${safeId}</td>
+        <td><span class="fw-semibold">${e(b.name || 'Unnamed Bank')}</span>${testBadge}<div class="small text-muted">${e(city)}</div></td>
+        <td class="small text-nowrap">${e(b.contactNumber || b.phone || '—')}</td>
+        <td class="text-nowrap">${window.OBMS_UI.renderStatusBadge(verified ? 'VERIFIED' : 'UNVERIFIED')}</td>
+        <td class="text-nowrap">${window.OBMS_UI.renderStatusBadge(opStatus)}</td>
+        <td class="text-end text-nowrap">
+          <div class="d-inline-flex gap-1 align-items-center">
+            <button type="button" class="btn btn-table-action ${verified ? 'btn-outline-warning' : 'btn-outline-success'}"
+              ${disableVerify ? 'disabled title="Test fixtures cannot be verified as operational facilities"' : ''}
               onclick="adminToggleBankVerify('${safeId}', ${!verified})">
               ${verified ? 'Unverify' : 'Verify'}
             </button>
-            <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2"
+            <button type="button" class="btn btn-table-action btn-outline-secondary"
               onclick="adminToggleBankOpStatus('${safeId}', '${nextOp}')">
-              Set ${nextOp}
+              ${opLabel}
             </button>
           </div>
         </td>
@@ -201,7 +678,7 @@ function renderBanksTable() {
 
   container.innerHTML = `
     <div class="table-responsive">
-      <table class="obms-table">
+      <table class="obms-table obms-table-compact">
         <thead>
           <tr>
             <th>Facility ID</th>
@@ -218,9 +695,99 @@ function renderBanksTable() {
   `;
 }
 
-async function loadUsersTable() {
+function formatReadableInventoryLabels(item) {
+  const rawStatus = String(item.rawStatus || item.status || 'QUARANTINE').toUpperCase();
+  const status = String(item.status || rawStatus).toUpperCase();
+  const screeningStatus = String(item.screeningStatus || 'PENDING_SCREENING').toUpperCase();
+  const isExpired = Boolean(item.isExpired) || status === 'EXPIRED';
+
+  let scrLabel = 'Screening Pending';
+  if (screeningStatus === 'CLEARED') scrLabel = 'TTI Cleared';
+  else if (screeningStatus === 'FAILED') scrLabel = 'TTI Failed';
+
+  let stLabel = status;
+  if (isExpired && (rawStatus === 'QUARANTINE' || rawStatus === 'PENDING_SCREENING' || screeningStatus !== 'CLEARED')) {
+    stLabel = 'Expired Quarantine';
+  } else if (isExpired) {
+    stLabel = 'Expired Cleared';
+  } else if (rawStatus === 'QUARANTINE' || rawStatus === 'PENDING_SCREENING') {
+    stLabel = 'Active Quarantine';
+  } else if (status === 'AVAILABLE' && screeningStatus === 'CLEARED') {
+    stLabel = 'Cleared Available';
+  }
+
+  return { rawStatus, status, screeningStatus, scrLabel, stLabel, isExpired };
+}
+
+function renderInventoryTable() {
+  const container = document.getElementById('adminInventoryTable');
+  if (!container) return;
+
+  const statusFilter = document.getElementById('adminInvStatusFilter')?.value || '';
+  const groupFilter = document.getElementById('adminInvGroupFilter')?.value || '';
+
+  const list = cachedInventory.filter((item) => {
+    const st = String(item.status || '').toUpperCase();
+    const bg = String(item.bloodGroup || item.blood_group || '').toUpperCase();
+    if (statusFilter && st !== statusFilter) return false;
+    if (groupFilter && bg !== groupFilter) return false;
+    return true;
+  });
+
+  if (!list.length) {
+    window.OBMS_UI.UIState.renderEmpty(container, 'No Matching Inventory', 'No blood inventory batches match the selected filters.');
+    return;
+  }
+
+  const bankNameMap = Object.fromEntries(cachedBanks.map((b) => [b.id, b.name]));
+  const e = window.OBMS_UI.escapeHtml;
+  const rows = list.map((item) => {
+    const labels = formatReadableInventoryLabels(item);
+    const exp = item.expiryDate ? String(item.expiryDate).slice(0, 10) : '—';
+    const bankLabel = bankNameMap[item.bloodBankId] || item.bloodBankId || '—';
+    const batchText = String(item.batchNumber || item.id || '—');
+
+    return `
+      <tr>
+        <td class="font-monospace small"><span class="d-inline-block text-truncate" style="max-width:96px;" title="${e(batchText)}">${e(batchText)}</span></td>
+        <td class="small"><span class="d-inline-block text-truncate" style="max-width:140px;" title="${e(bankLabel)}">${e(bankLabel)}</span></td>
+        <td class="text-nowrap">${window.OBMS_UI.renderBloodBadge(item.bloodGroup || '—')}</td>
+        <td class="small text-nowrap">${e(item.componentType || item.component || 'Whole Blood')}</td>
+        <td class="fw-bold text-nowrap">${e(formatUnits(item.unitsAvailable ?? item.quantity ?? 0))}</td>
+        <td class="text-nowrap" title="Enum: ${e(labels.screeningStatus)}">${window.OBMS_UI.renderStatusBadge(labels.screeningStatus).replace(e(labels.screeningStatus), e(labels.scrLabel))}</td>
+        <td class="text-nowrap" title="Status: ${e(labels.status)} / Raw: ${e(labels.rawStatus)}">${window.OBMS_UI.renderStatusBadge(labels.status).replace(e(labels.status), e(labels.stLabel))}</td>
+        <td class="small text-muted text-nowrap">${e(exp)}</td>
+      </tr>
+    `;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="table-responsive">
+      <table class="obms-table obms-table-compact">
+        <thead>
+          <tr>
+            <th>Batch / ID</th>
+            <th>Blood Bank</th>
+            <th>Group</th>
+            <th>Component</th>
+            <th>Qty</th>
+            <th>Screening</th>
+            <th>Status</th>
+            <th>Expiry</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function loadUsersTable({ silent = false } = {}) {
   const container = document.getElementById('adminUsersTable');
-  window.OBMS_UI.UIState.renderLoading(container, 'Loading user registry...');
+  if (!container) return;
+  if (!silent && !container.innerHTML.trim()) {
+    window.OBMS_UI.UIState.renderLoading(container, 'Loading user registry...');
+  }
 
   const search = document.getElementById('adminUserSearch')?.value.trim() || '';
   const role = document.getElementById('adminUserRoleFilter')?.value || '';
@@ -235,28 +802,34 @@ async function loadUsersTable() {
     }
 
     const e = window.OBMS_UI.escapeHtml;
+    const currentAdminId = window.OBMS_AUTH.getCurrentUser()?.id;
     const rows = cachedUsers.map((u) => {
       const safeId = e(u.id);
       const isActive = u.isActive !== false;
       const verified = u.isVerified !== false;
+      const isSelf = currentAdminId && String(u.id) === String(currentAdminId);
+      const disableSelfSuspend = isSelf && isActive;
 
       return `
         <tr>
           <td>
-            <div class="fw-semibold text-dark">${e(u.name || 'User')}</div>
+            <div class="fw-semibold text-dark">${e(u.name || 'User')}${isSelf ? ' <span class="badge bg-light text-muted border ms-1">You</span>' : ''}</div>
             <div class="small text-muted">${e(u.email || '—')}</div>
           </td>
-          <td><span class="badge bg-light text-dark border">${e(u.role || 'DONOR')}</span></td>
-          <td class="font-monospace small">${e(u.bloodBankId || '—')}</td>
-          <td>
-            ${window.OBMS_UI.renderStatusBadge(isActive ? 'ACTIVE' : 'INACTIVE')}
-            ${verified ? '' : '<span class="badge bg-warning-subtle text-warning border ms-1">UNVERIFIED</span>'}
+          <td class="text-nowrap"><span class="badge bg-light text-dark border">${e(u.role || 'DONOR')}</span></td>
+          <td class="font-monospace small text-nowrap">${e(u.bloodBankId || '—')}</td>
+          <td class="text-nowrap">
+            <div class="d-inline-flex align-items-center gap-1 flex-wrap">
+              ${window.OBMS_UI.renderStatusBadge(isActive ? 'ACTIVE' : 'INACTIVE')}
+              <span class="badge ${verified ? 'bg-light text-success border' : 'bg-warning-subtle text-warning border'}">${verified ? 'Email Verified' : 'Verification Pending'}</span>
+            </div>
           </td>
-          <td class="small text-muted">${e(u.joined || (u.createdAt ? String(u.createdAt).slice(0, 10) : '—'))}</td>
-          <td class="text-end">
-            <div class="d-inline-flex gap-1">
-              <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2" onclick="openModerateUserModal('${safeId}')">Manage</button>
-              <button type="button" class="btn btn-xs ${isActive ? 'btn-outline-danger' : 'btn-outline-success'} py-0 px-2"
+          <td class="small text-muted text-nowrap">${e(u.joined || (u.createdAt ? String(u.createdAt).slice(0, 10) : '—'))}</td>
+          <td class="text-end text-nowrap">
+            <div class="d-inline-flex gap-1 align-items-center">
+              <button type="button" class="btn btn-table-action btn-outline-primary" onclick="openModerateUserModal('${safeId}')">Manage</button>
+              <button type="button" class="btn btn-table-action ${isActive ? 'btn-outline-danger' : 'btn-outline-success'}"
+                ${disableSelfSuspend ? 'disabled title="Administrators cannot suspend their own account"' : ''}
                 onclick="adminQuickToggleActive('${safeId}', ${!isActive})">
                 ${isActive ? 'Suspend' : 'Activate'}
               </button>
@@ -268,13 +841,13 @@ async function loadUsersTable() {
 
     container.innerHTML = `
       <div class="table-responsive">
-        <table class="obms-table">
+        <table class="obms-table obms-table-compact">
           <thead>
             <tr>
               <th>User</th>
               <th>Role</th>
               <th>Assigned Bank</th>
-              <th>Status</th>
+              <th>Account &amp; Verification</th>
               <th>Joined</th>
               <th class="text-end">Actions</th>
             </tr>
@@ -284,24 +857,80 @@ async function loadUsersTable() {
       </div>
     `;
   } catch (err) {
-    window.OBMS_UI.UIState.renderError(container, err.message || 'Failed to load users.');
+    window.OBMS_UI.UIState.renderError(container, 'Failed to Load Users', err.message || 'Failed to load users.');
   }
 }
 
-async function loadRequestsPanel() {
+async function loadRequestsPanel({ silent = false } = {}) {
   const container = document.getElementById('adminRequestsTable');
-  window.OBMS_UI.UIState.renderLoading(container, 'Loading blood requests...');
+  if (!silent && container && !container.innerHTML.trim()) {
+    window.OBMS_UI.UIState.renderLoading(container, 'Loading blood requests...');
+  }
   try {
     const res = await window.OBMS_API.getAdminBloodRequests({ limit: 100 });
     cachedRequests = Array.isArray(res) ? res : (res?.data || []);
     renderRequestsTable();
+    renderOverviewRequestsPreview();
   } catch (err) {
-    window.OBMS_UI.UIState.renderError(container, err.message || 'Unable to load blood requests.');
+    if (container) {
+      window.OBMS_UI.UIState.renderError(container, 'Unable to Load Requests', err.message || 'Unable to load blood requests.');
+    }
   }
+}
+
+function renderOverviewRequestsPreview() {
+  const container = document.getElementById('adminOverviewRequestsTable');
+  if (!container) return;
+
+  const preview = cachedRequests.slice(0, 5);
+  if (!preview.length) {
+    window.OBMS_UI.UIState.renderEmpty(container, 'No Blood Requests', 'No active blood component requisitions exist yet.');
+    return;
+  }
+
+  const e = window.OBMS_UI.escapeHtml;
+  const rows = preview.map((r) => {
+    const qty = Number(r.unitsNeeded ?? r.unitsRequired ?? r.units ?? 1);
+    const requesterLabel = r.patientName || r.recipient_name || r.requesterName || (r.requesterId ? 'Legacy requester' : 'Requester not listed');
+    const hospitalLabel = r.hospitalName || r.hospital || r.bloodBankName || 'Hospital not specified';
+    return `
+      <tr>
+        <td>
+          <div class="fw-semibold text-truncate" style="max-width: 190px;">${e(requesterLabel)}</div>
+          <div class="small text-muted text-truncate" style="max-width: 190px;">${e(hospitalLabel)}</div>
+        </td>
+        <td>
+          <div class="d-inline-flex align-items-center gap-2">
+            ${window.OBMS_UI.renderBloodBadge(r.bloodGroup || r.blood_group || '—')}
+            <span class="fw-semibold small">${e(formatUnits(qty))}</span>
+          </div>
+        </td>
+        <td>${window.OBMS_UI.renderUrgencyBadge(r.urgency || 'MEDIUM')}</td>
+        <td>${window.OBMS_UI.renderStatusBadge(String(r.status || 'PENDING').toUpperCase())}</td>
+      </tr>
+    `;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="table-responsive">
+      <table class="obms-table obms-table-compact">
+        <thead>
+          <tr>
+            <th>Recipient / Hospital</th>
+            <th>Group &amp; Qty</th>
+            <th>Urgency</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+  `;
 }
 
 function renderRequestsTable() {
   const container = document.getElementById('adminRequestsTable');
+  if (!container) return;
   const filter = document.getElementById('adminRequestStatusFilter')?.value || '';
   const list = filter
     ? cachedRequests.filter((r) => String(r.status || '').toUpperCase() === filter)
@@ -313,26 +942,62 @@ function renderRequestsTable() {
   }
 
   const e = window.OBMS_UI.escapeHtml;
+  const verifiedBankIds = new Set(
+    cachedBanks.filter((b) => b.isVerified === true && b.isActive !== false && b.isTestFacility !== true).map((b) => b.id)
+  );
+  const enforceVerifiedBanks = cachedBanks.length > 0;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const todayTime = today.getTime();
+
+  const getEligibleUnitsForRequest = (reqItem) => {
+    const targetGroup = String(reqItem.bloodGroup || reqItem.blood_group || '').toUpperCase();
+    const targetComp = String(reqItem.componentType || reqItem.component || 'Whole Blood').toUpperCase();
+    const targetBankId = reqItem.bloodBankId || reqItem.blood_bank_id || null;
+    let sum = 0;
+    cachedInventory.forEach((inv) => {
+      if (String(inv.status || '').toUpperCase() !== 'AVAILABLE') return;
+      if (String(inv.screeningStatus || '').toUpperCase() !== 'CLEARED') return;
+      if (enforceVerifiedBanks && !verifiedBankIds.has(inv.bloodBankId)) return;
+      if (targetBankId && String(inv.bloodBankId) !== String(targetBankId)) return;
+      const exp = inv.expiryDate ? Date.parse(inv.expiryDate) : NaN;
+      if (!Number.isNaN(exp) && exp < todayTime) return;
+      if (String(inv.bloodGroup || inv.blood_group || '').toUpperCase() !== targetGroup) return;
+      if (String(inv.componentType || inv.component || 'Whole Blood').toUpperCase() !== targetComp) return;
+      sum += Number(inv.unitsAvailable ?? inv.quantity ?? 0);
+    });
+    return sum;
+  };
+
+  const canCheckEligibility = cachedInventory.length > 0 || cachedStats !== null;
+
   const rows = list.map((r) => {
     const st = String(r.status || 'PENDING').toUpperCase();
     const safeId = e(r.id);
+    const reqQty = Number(r.unitsNeeded ?? r.unitsRequired ?? r.units ?? 1);
+    const eligibleQty = canCheckEligibility ? getEligibleUnitsForRequest(r) : reqQty;
+    const hasStock = eligibleQty >= reqQty;
+
     const actions = [];
     if (st === 'PENDING') {
-      actions.push(`<button type="button" class="btn btn-xs btn-outline-primary py-0 px-2" onclick="adminUpdateRequest('${safeId}', 'APPROVED')">Approve</button>`);
-      actions.push(`<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" onclick="adminUpdateRequest('${safeId}', 'REJECTED')">Reject</button>`);
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-primary" ${hasStock ? '' : 'disabled title="Insufficient eligible, cleared stock at verified facilities"'} onclick="adminUpdateRequest('${safeId}', 'APPROVED')">${hasStock ? 'Approve' : 'No Stock'}</button>`);
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-danger" onclick="adminUpdateRequest('${safeId}', 'REJECTED')">Reject</button>`);
     } else if (st === 'APPROVED') {
-      actions.push(`<button type="button" class="btn btn-xs btn-outline-success py-0 px-2" onclick="adminUpdateRequest('${safeId}', 'FULFILLED')">Fulfill</button>`);
-      actions.push(`<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" onclick="adminUpdateRequest('${safeId}', 'REJECTED')">Reject</button>`);
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-success" onclick="adminUpdateRequest('${safeId}', 'FULFILLED')">Fulfill</button>`);
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-danger" onclick="adminUpdateRequest('${safeId}', 'REJECTED')">Reject</button>`);
     }
+
+    const requesterLabel = r.patientName || r.recipient_name || r.requesterName || (r.requesterId ? 'Legacy requester' : 'Requester not listed');
+    const hospitalLabel = r.hospitalName || r.hospital || r.bloodBankName || 'Hospital not specified';
 
     return `
       <tr>
-        <td><span class="fw-semibold">${e(r.patientName || 'Patient')}</span><div class="small text-muted">${e(r.hospitalName || r.hospital || '—')}</div></td>
-        <td>${window.OBMS_UI.renderBloodBadge(r.bloodGroup || r.blood_group || '—')}</td>
-        <td class="fw-bold">${e(String(r.unitsNeeded ?? r.unitsRequired ?? r.units ?? 1))}</td>
-        <td>${window.OBMS_UI.renderUrgencyBadge(r.urgency || 'MEDIUM')}</td>
-        <td>${window.OBMS_UI.renderStatusBadge(st)}</td>
-        <td class="text-end"><div class="d-inline-flex gap-1">${actions.join('') || '<span class="text-muted small">—</span>'}</div></td>
+        <td><span class="fw-semibold">${e(requesterLabel)}</span><div class="small text-muted">${e(hospitalLabel)}</div></td>
+        <td class="text-nowrap">${window.OBMS_UI.renderBloodBadge(r.bloodGroup || r.blood_group || '—')}</td>
+        <td class="fw-bold text-nowrap">${e(formatUnits(reqQty))}</td>
+        <td class="text-nowrap">${window.OBMS_UI.renderUrgencyBadge(r.urgency || 'MEDIUM')}</td>
+        <td class="text-nowrap">${window.OBMS_UI.renderStatusBadge(st)}</td>
+        <td class="text-end text-nowrap"><div class="d-inline-flex gap-1 align-items-center">${actions.join('') || '<span class="text-muted small">—</span>'}</div></td>
       </tr>
     `;
   }).join('');
@@ -356,9 +1021,12 @@ function renderRequestsTable() {
   `;
 }
 
-async function loadDonationsPanel() {
+async function loadDonationsPanel({ silent = false } = {}) {
   const container = document.getElementById('adminDonationsTable');
-  window.OBMS_UI.UIState.renderLoading(container, 'Loading donations ledger...');
+  if (!container) return;
+  if (!silent && !container.innerHTML.trim()) {
+    window.OBMS_UI.UIState.renderLoading(container, 'Loading donations ledger...');
+  }
 
   try {
     const res = await window.OBMS_API.getAdminDonations({ limit: 100 });
@@ -369,17 +1037,26 @@ async function loadDonationsPanel() {
     }
 
     const e = window.OBMS_UI.escapeHtml;
-    const rows = cachedDonations.map((d) => `
-      <tr>
-        <td class="font-monospace small">${e(d.id)}</td>
-        <td class="font-monospace small">${e(d.donorId || 'Walk-In')}</td>
-        <td>${window.OBMS_UI.renderBloodBadge(d.bloodGroup || d.blood_group || '—')}</td>
-        <td>${e(d.component || d.componentType || 'WHOLE_BLOOD')}</td>
-        <td class="fw-bold">${e(String(d.units ?? d.quantity ?? 1))}</td>
-        <td>${e(String(d.donationDate || d.donation_date || '—').slice(0, 10))}</td>
-        <td>${window.OBMS_UI.renderStatusBadge(d.status || d.donationStatus || 'COMPLETED')}</td>
-      </tr>
-    `).join('');
+    const todayStr = new Date().toISOString().split('T')[0];
+    const rows = cachedDonations.map((d) => {
+      const st = String(d.status || d.donationStatus || 'COMPLETED').toUpperCase();
+      const dateStr = d.donationDate || d.donation_date ? String(d.donationDate || d.donation_date).slice(0, 10) : '—';
+      const isOverdue = Boolean(d.isOverdue) || (dateStr !== '—' && dateStr < todayStr && st === 'SCHEDULED');
+      return `
+        <tr>
+          <td class="font-monospace small text-nowrap">${e(d.id)}</td>
+          <td class="font-monospace small text-nowrap">${e(d.donorId || 'Walk-In')}</td>
+          <td class="text-nowrap">${window.OBMS_UI.renderBloodBadge(d.bloodGroup || d.blood_group || '—')}</td>
+          <td class="small text-nowrap">${e(d.component || d.componentType || 'Whole Blood')}</td>
+          <td class="fw-bold text-nowrap">${e(formatUnits(d.units ?? d.quantity ?? 1))}</td>
+          <td class="small text-nowrap">${e(dateStr)}</td>
+          <td class="text-nowrap">
+            ${window.OBMS_UI.renderStatusBadge(st)}
+            ${isOverdue ? '<span class="badge bg-warning-subtle text-warning border ms-1">OVERDUE</span>' : ''}
+          </td>
+        </tr>
+      `;
+    }).join('');
 
     container.innerHTML = `
       <div class="table-responsive">
@@ -400,33 +1077,147 @@ async function loadDonationsPanel() {
       </div>
     `;
   } catch (err) {
-    window.OBMS_UI.UIState.renderError(container, err.message || 'Unable to load donations ledger.');
+    window.OBMS_UI.UIState.renderError(container, 'Unable to Load Donations', err.message || 'Unable to load donations ledger.');
   }
 }
 
-async function loadAuditLogsTable() {
+async function loadAppointmentsPanel({ silent = false } = {}) {
+  const container = document.getElementById('adminAppointmentsTable');
+  if (!container) return;
+  if (!silent && !container.innerHTML.trim()) {
+    window.OBMS_UI.UIState.renderLoading(container, 'Loading appointments...');
+  }
+
+  try {
+    const res = await window.OBMS_API.getAppointments();
+    cachedAppointments = Array.isArray(res) ? res : (res?.data || []);
+    renderAppointmentsTable();
+  } catch (err) {
+    window.OBMS_UI.UIState.renderError(container, 'Unable to Load Appointments', err.message || 'Unable to load appointments.');
+  }
+}
+
+function renderAppointmentsTable() {
+  const container = document.getElementById('adminAppointmentsTable');
+  if (!container) return;
+  const filter = document.getElementById('adminApptStatusFilter')?.value || '';
+  const list = filter
+    ? cachedAppointments.filter((a) => String(a.status || '').toUpperCase() === filter)
+    : cachedAppointments;
+
+  if (!list.length) {
+    window.OBMS_UI.UIState.renderEmpty(container, 'No Appointments Found', 'No scheduled donor appointments match the selected filter.');
+    return;
+  }
+
+  const bankMap = Object.fromEntries(cachedBanks.map((b) => [b.id, b.name]));
+  const e = window.OBMS_UI.escapeHtml;
+  const todayStr = new Date().toISOString().split('T')[0];
+  const rows = list.map((a) => {
+    const st = String(a.status || a.appointmentStatus || 'SCHEDULED').toUpperCase();
+    const safeId = e(a.id);
+    const dateStr = a.appointmentDate ? String(a.appointmentDate).slice(0, 10) : '—';
+    const isOverdue = Boolean(a.isOverdue) || (dateStr !== '—' && dateStr < todayStr && ['BOOKED', 'SCHEDULED', 'CONFIRMED'].includes(st));
+    const canConfirm = !isOverdue && (dateStr === '—' || dateStr >= todayStr);
+
+    const actions = [];
+    if (st === 'SCHEDULED' || st === 'BOOKED') {
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-primary" ${canConfirm ? '' : 'disabled title="Cannot confirm a past appointment; reschedule or cancel instead"'} onclick="adminUpdateAppointment('${safeId}', 'CONFIRMED')">Confirm</button>`);
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-danger" onclick="adminUpdateAppointment('${safeId}', 'CANCELLED')">Cancel</button>`);
+    } else if (st === 'CONFIRMED') {
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-success" onclick="adminUpdateAppointment('${safeId}', 'COMPLETED')">Complete</button>`);
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-danger" onclick="adminUpdateAppointment('${safeId}', 'CANCELLED')">Cancel</button>`);
+    }
+
+    return `
+      <tr>
+        <td class="font-monospace small text-nowrap">${safeId}</td>
+        <td class="font-monospace small text-nowrap">${e(a.donorId || '—')}</td>
+        <td class="small">${e(bankMap[a.bloodBankId] || a.bloodBankName || a.bloodBankId || '—')}</td>
+        <td class="small text-nowrap">${e(dateStr)} ${e(a.appointmentTime || '')}</td>
+        <td class="text-nowrap">
+          ${window.OBMS_UI.renderStatusBadge(st)}
+          ${isOverdue ? '<span class="badge bg-warning-subtle text-warning border ms-1">OVERDUE</span>' : ''}
+        </td>
+        <td class="text-end text-nowrap"><div class="d-inline-flex gap-1 align-items-center">${actions.join('') || '<span class="text-muted small">—</span>'}</div></td>
+      </tr>
+    `;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="table-responsive">
+      <table class="obms-table">
+        <thead>
+          <tr>
+            <th>Appointment ID</th>
+            <th>Donor ID</th>
+            <th>Blood Bank</th>
+            <th>Date &amp; Time</th>
+            <th>Status</th>
+            <th class="text-end">Actions</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function loadAuditLogsTable({ silent = false } = {}) {
   const container = document.getElementById('adminAuditLogsTable');
-  window.OBMS_UI.UIState.renderLoading(container, 'Loading audit logs...');
+  if (!silent && container && !container.innerHTML.trim()) {
+    window.OBMS_UI.UIState.renderLoading(container, 'Loading audit logs...');
+  }
   const entity = document.getElementById('adminAuditEntityFilter')?.value || '';
 
   try {
     const res = await window.OBMS_API.getAdminAuditLogs({ entity, limit: 100 });
-    const logs = Array.isArray(res) ? res : (res?.data || []);
-    if (!logs.length) {
+    cachedAuditLogs = Array.isArray(res) ? res : (res?.data || []);
+    renderOverviewActivityPreview();
+    if (!container) return;
+
+    if (!cachedAuditLogs.length) {
       window.OBMS_UI.UIState.renderEmpty(container, 'No Audit Logs', 'Security and governance events will appear here.');
       return;
     }
 
     const e = window.OBMS_UI.escapeHtml;
-    const rows = logs.map((log) => `
-      <tr>
-        <td class="small text-muted">${e(log.createdAt ? String(log.createdAt).replace('T', ' ').slice(0, 19) : '—')}</td>
-        <td class="font-monospace small">${e(log.action || 'EVENT')}</td>
-        <td class="small">${e(log.entity || '—')} <span class="text-muted font-monospace">${e(log.entityId || '')}</span></td>
-        <td class="font-monospace small">${e(log.userId || 'SYSTEM')}</td>
-        <td class="small text-muted">${e(log.metadata ? JSON.stringify(log.metadata) : '—')}</td>
-      </tr>
-    `).join('');
+    const renderMetadataDetails = (meta) => {
+      if (!meta || typeof meta !== 'object' || Object.keys(meta).length === 0) {
+        return '<span class="text-muted small">No additional metadata</span>';
+      }
+      const sensitivePattern = /(password|passhash|token|secret|authorization|privatekey|apikey|cookie)/i;
+      const entries = Object.entries(meta).filter(([, val]) => val !== undefined);
+      const count = entries.length;
+      const itemsHtml = entries.map(([k, v]) => {
+        const displayVal = sensitivePattern.test(k)
+          ? '[REDACTED]'
+          : typeof v === 'object' && v !== null
+          ? JSON.stringify(v)
+          : String(v);
+        const label = k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ');
+        return `<div class="audit-kv-item"><span class="text-muted text-capitalize">${e(label)}</span><span class="fw-medium font-monospace">${e(displayVal)}</span></div>`;
+      }).join('');
+      return `
+        <details class="audit-details">
+          <summary><i class="fa-solid fa-chevron-right"></i> View ${count} ${count === 1 ? 'field' : 'fields'}</summary>
+          <div class="audit-kv-grid">${itemsHtml}</div>
+        </details>
+      `;
+    };
+
+    const rows = cachedAuditLogs.map((log) => {
+      const formattedTime = formatAuditTimestamp(log);
+      return `
+        <tr>
+          <td class="small text-muted text-nowrap">${formattedTime ? e(formattedTime) : '<span class="text-muted">Timestamp unavailable</span>'}</td>
+          <td class="font-monospace small text-nowrap">${e(log.action || 'EVENT')}</td>
+          <td class="small text-nowrap">${e(formatAuditEntityLabel(log.entity))} <span class="text-muted font-monospace">${e(log.entityId || '')}</span></td>
+          <td class="font-monospace small text-nowrap">${e(log.userId || 'SYSTEM')}</td>
+          <td class="small">${renderMetadataDetails(log.metadata)}</td>
+        </tr>
+      `;
+    }).join('');
 
     container.innerHTML = `
       <div class="table-responsive">
@@ -445,7 +1236,82 @@ async function loadAuditLogsTable() {
       </div>
     `;
   } catch (err) {
-    window.OBMS_UI.UIState.renderError(container, err.message || 'Unable to load audit logs.');
+    if (container) {
+      window.OBMS_UI.UIState.renderError(container, 'Unable to Load Audit Logs', err.message || 'Unable to load audit logs.');
+    }
+  }
+}
+
+function renderOverviewActivityPreview() {
+  const container = document.getElementById('adminOverviewActivityTable');
+  if (!container) return;
+  const recent = cachedAuditLogs.slice(0, 5);
+  if (!recent.length) {
+    window.OBMS_UI.UIState.renderEmpty(container, 'No Recent Activity', 'Governance and operational events will appear here.');
+    return;
+  }
+
+  const e = window.OBMS_UI.escapeHtml;
+  const rows = recent.map((log) => {
+    const formattedTime = formatAuditTimestamp(log);
+    return `
+      <tr>
+        <td class="small fw-medium">${e(formatAuditActionLabel(log.action))}</td>
+        <td class="small text-secondary">${e(formatAuditEntityLabel(log.entity))}</td>
+        <td class="small text-muted text-nowrap">${formattedTime ? e(formattedTime) : 'Timestamp unavailable'}</td>
+      </tr>
+    `;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="table-responsive">
+      <table class="obms-table obms-table-compact">
+        <thead>
+          <tr>
+            <th>Activity</th>
+            <th>Area</th>
+            <th>Time (UTC)</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function loadAdminProfile() {
+  try {
+    const profile = await window.OBMS_API.getProfile();
+    const u = profile?.user || profile;
+    if (u) {
+      document.getElementById('adminProfileName').value = u.name || '';
+      document.getElementById('adminProfilePhone').value = u.phone || '';
+      document.getElementById('adminProfileEmail').value = u.email || '';
+      document.getElementById('adminProfileRole').value = `${u.role || 'ADMIN'} (${u.isVerified ? 'VERIFIED' : 'PENDING'})`;
+    }
+  } catch (err) {
+    window.OBMS_UI.showToast(err.message || 'Failed to load administrator profile.', 'error');
+  }
+}
+
+async function handleSaveAdminProfile(e) {
+  e.preventDefault();
+  const btn = document.getElementById('adminProfileSaveBtn');
+  btn.disabled = true;
+  try {
+    const name = document.getElementById('adminProfileName').value.trim();
+    const phone = document.getElementById('adminProfilePhone').value.trim();
+    const res = await window.OBMS_API.updateUserProfile({ name, phone });
+    const updatedUser = res?.user || res;
+    if (updatedUser && updatedUser.role) {
+      window.OBMS_AUTH.setCurrentUser(updatedUser);
+      document.querySelectorAll('.user-display-name').forEach((el) => { el.textContent = updatedUser.name; });
+    }
+    window.OBMS_UI.showToast('Administrator profile updated successfully.', 'success');
+  } catch (err) {
+    window.OBMS_UI.showToast(err.message || 'Failed to update profile.', 'error');
+  } finally {
+    btn.disabled = false;
   }
 }
 
@@ -479,7 +1345,7 @@ async function handleProvisionUser(e) {
     window.OBMS_UI.closeModal('provisionUserModal');
     document.getElementById('provisionUserForm').reset();
     window.OBMS_UI.showToast('User provisioned and audited successfully.', 'success');
-    await Promise.all([loadUsersTable(), loadAdminMetrics(), loadAuditLogsTable()]);
+    await Promise.all([loadUsersTable({ silent: true }), loadAdminMetrics(), loadAuditLogsTable({ silent: true })]);
   } catch (err) {
     window.OBMS_UI.showToast(err.message || 'Failed to provision user.', 'error');
   } finally {
@@ -490,11 +1356,20 @@ async function handleProvisionUser(e) {
 window.openModerateUserModal = function (userId) {
   const user = cachedUsers.find((u) => u.id === userId);
   if (!user) return;
+  const currentAdminId = window.OBMS_AUTH.getCurrentUser()?.id;
+  const isSelf = Boolean(currentAdminId && String(user.id) === String(currentAdminId));
+  const roleSelect = document.getElementById('modUserRole');
+  const activeCheckbox = document.getElementById('modUserActive');
+
   document.getElementById('modUserId').value = user.id;
-  document.getElementById('modUserSummary').textContent = `${user.name || 'User'} (${user.email || user.id})`;
-  document.getElementById('modUserRole').value = String(user.role || 'DONOR').toUpperCase();
+  document.getElementById('modUserSummary').textContent = `${user.name || 'User'} (${user.email || user.id})${isSelf ? ' — Current Session' : ''}`;
+  roleSelect.value = String(user.role || 'DONOR').toUpperCase();
+  roleSelect.disabled = isSelf;
+  roleSelect.title = isSelf ? 'Cannot change your own administrator role' : '';
   document.getElementById('modUserBankId').value = user.bloodBankId || '';
-  document.getElementById('modUserActive').checked = user.isActive !== false;
+  activeCheckbox.checked = user.isActive !== false;
+  activeCheckbox.disabled = isSelf;
+  activeCheckbox.title = isSelf ? 'Cannot deactivate your own administrator session' : '';
   document.getElementById('modUserVerified').checked = user.isVerified !== false;
   window.OBMS_UI.openModal('moderateUserModal');
 };
@@ -517,7 +1392,7 @@ async function handleModerateUser(e) {
 
     window.OBMS_UI.closeModal('moderateUserModal');
     window.OBMS_UI.showToast('User governance update saved.', 'success');
-    await Promise.all([loadUsersTable(), loadAuditLogsTable()]);
+    await Promise.all([loadUsersTable({ silent: true }), loadAuditLogsTable({ silent: true })]);
   } catch (err) {
     window.OBMS_UI.showToast(err.message || 'Failed to update user.', 'error');
   } finally {
@@ -531,7 +1406,7 @@ window.adminQuickToggleActive = async function (id, nextActive) {
   try {
     await window.OBMS_API.updateAdminUser(id, { isActive: nextActive });
     window.OBMS_UI.showToast(`User ${nextActive ? 'activated' : 'suspended'}.`, 'success');
-    await Promise.all([loadUsersTable(), loadAuditLogsTable()]);
+    await Promise.all([loadUsersTable({ silent: true }), loadAuditLogsTable({ silent: true })]);
   } catch (err) {
     window.OBMS_UI.showToast(err.message || 'Action failed.', 'error');
   }
@@ -561,7 +1436,8 @@ async function handleCreateBloodBank(e) {
     window.OBMS_UI.closeModal('createBloodBankModal');
     document.getElementById('createBloodBankForm').reset();
     window.OBMS_UI.showToast('Blood bank registered successfully.', 'success');
-    await Promise.all([loadBloodBanksPanel(), loadAdminMetrics(), loadAuditLogsTable()]);
+    await Promise.all([loadBloodBanksPanel({ silent: true }), loadAdminMetrics(), loadAuditLogsTable({ silent: true })]);
+    renderOverviewSummaries();
   } catch (err) {
     window.OBMS_UI.showToast(err.message || 'Failed to create blood bank.', 'error');
   } finally {
@@ -574,18 +1450,21 @@ window.adminToggleBankVerify = async function (id, nextVerified) {
   try {
     await window.OBMS_API.updateBloodBank(id, { isVerified: nextVerified });
     window.OBMS_UI.showToast(`Blood bank marked ${nextVerified ? 'VERIFIED' : 'UNVERIFIED'}.`, 'success');
-    await Promise.all([loadBloodBanksPanel(), loadAuditLogsTable()]);
+    await Promise.all([loadBloodBanksPanel({ silent: true }), loadAdminMetrics(), loadInventoryDataAndChart({ silent: true }), loadAuditLogsTable({ silent: true })]);
+    renderOverviewSummaries();
   } catch (err) {
     window.OBMS_UI.showToast(err.message || 'Failed to update blood bank verification.', 'error');
   }
 };
 
 window.adminToggleBankOpStatus = async function (id, nextOp) {
-  if (!window.confirm(`Set blood bank ${id} operating status to ${nextOp}?`)) return;
+  const actionVerb = nextOp === 'CLOSED' ? 'close' : 'reopen';
+  if (!window.confirm(`Confirm: ${actionVerb} blood bank ${id}?`)) return;
   try {
     await window.OBMS_API.updateBloodBank(id, { operatingStatus: nextOp });
-    window.OBMS_UI.showToast(`Blood bank status set to ${nextOp}.`, 'success');
-    await Promise.all([loadBloodBanksPanel(), loadAuditLogsTable()]);
+    window.OBMS_UI.showToast(`Blood bank ${nextOp === 'CLOSED' ? 'closed' : 'reopened'} successfully.`, 'success');
+    await Promise.all([loadBloodBanksPanel({ silent: true }), loadAuditLogsTable({ silent: true })]);
+    renderOverviewSummaries();
   } catch (err) {
     window.OBMS_UI.showToast(err.message || 'Failed to update blood bank status.', 'error');
   }
@@ -596,8 +1475,21 @@ window.adminUpdateRequest = async function (id, nextStatus) {
   try {
     await window.OBMS_API.updateBloodRequest(id, { status: nextStatus });
     window.OBMS_UI.showToast(`Blood request updated to ${nextStatus}.`, 'success');
-    await Promise.all([loadRequestsPanel(), loadAdminMetrics(), loadAuditLogsTable()]);
+    await Promise.all([loadRequestsPanel({ silent: true }), loadAdminMetrics(), loadInventoryDataAndChart({ silent: true }), loadAuditLogsTable({ silent: true })]);
+    renderOverviewSummaries();
   } catch (err) {
     window.OBMS_UI.showToast(err.message || 'Failed to update blood request.', 'error');
+  }
+};
+
+window.adminUpdateAppointment = async function (id, nextStatus) {
+  if (!window.confirm(`Update appointment ${id} to ${nextStatus}?`)) return;
+  try {
+    await window.OBMS_API.updateAppointment(id, { status: nextStatus });
+    window.OBMS_UI.showToast(`Appointment updated to ${nextStatus}.`, 'success');
+    await Promise.all([loadAppointmentsPanel({ silent: true }), loadAdminMetrics(), loadAuditLogsTable({ silent: true })]);
+    renderOverviewSummaries();
+  } catch (err) {
+    window.OBMS_UI.showToast(err.message || 'Failed to update appointment.', 'error');
   }
 };

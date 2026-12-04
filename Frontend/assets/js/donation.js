@@ -40,7 +40,14 @@ async function loadDonationPageData() {
     ]);
 
     if (bankDropdown) {
-      const openBanks = (banks || []).filter((b) => String(b.operatingStatus || '').toUpperCase() !== 'CLOSED');
+      const openBanks = (banks || []).filter(
+        (b) =>
+          b.isActive !== false &&
+          b.isVerified === true &&
+          b.isTestFacility !== true &&
+          !/^(test|demo|sample|dummy)[_-]?bank/i.test(String(b.id || '')) &&
+          String(b.operatingStatus || '').toUpperCase() !== 'CLOSED'
+      );
       if (openBanks.length === 0) {
         bankDropdown.innerHTML = '<option value="">No verified open blood banks available</option>';
       } else {
@@ -78,19 +85,25 @@ function renderAppointments(appointments) {
     return;
   }
 
+  const todayStr = new Date().toISOString().split('T')[0];
   const rows = appointments
     .map((a) => {
       const st = String(a.appointmentStatus || a.status || 'SCHEDULED').toUpperCase();
+      const dateStr = a.appointmentDate ? String(a.appointmentDate).slice(0, 10) : '—';
+      const isOverdue = Boolean(a.isOverdue) || (dateStr !== '—' && dateStr < todayStr && ['SCHEDULED', 'BOOKED', 'CONFIRMED'].includes(st));
       const canCancel = ['SCHEDULED', 'BOOKED', 'CONFIRMED'].includes(st);
       return `
         <tr>
-          <td style="font-weight:600;">${esc(a.appointmentDate)} ${esc(a.appointmentTime)}</td>
-          <td><strong>${esc(a.bloodBankName || a.bloodBankId)}</strong></td>
-          <td>${window.OBMS_UI.renderStatusBadge(st)}</td>
-          <td style="text-align:right;">
+          <td class="fw-semibold text-nowrap">${esc(dateStr)}<div class="small text-muted">${esc(a.appointmentTime || '')}</div></td>
+          <td class="small"><span class="fw-semibold">${esc(a.bloodBankName || a.bloodBankId)}</span></td>
+          <td class="text-nowrap">
+            ${window.OBMS_UI.renderStatusBadge(st)}
+            ${isOverdue ? '<span class="badge bg-warning-subtle text-warning border ms-1">OVERDUE</span>' : ''}
+          </td>
+          <td style="text-align:right;" class="text-nowrap">
             ${
               canCancel
-                ? `<button type="button" class="btn-blood-ghost btn-sm text-danger cancel-appt-btn" data-id="${esc(a.id)}">Cancel</button>`
+                ? `<button type="button" class="btn btn-table-action btn-outline-danger cancel-appt-btn" data-id="${esc(a.id)}">Cancel</button>`
                 : '<span class="text-muted small">—</span>'
             }
           </td>
@@ -101,10 +114,10 @@ function renderAppointments(appointments) {
 
   container.innerHTML = `
     <div class="table-responsive">
-      <table class="obms-table">
+      <table class="obms-table obms-table-compact">
         <thead>
           <tr>
-            <th>Date &amp; Time</th>
+            <th>Slot</th>
             <th>Blood Bank</th>
             <th>Status</th>
             <th style="text-align:right;">Action</th>

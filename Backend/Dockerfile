@@ -1,6 +1,6 @@
 # OBMS Backend Production Container
-# Compatible with Cloud Run (Blaze), Render Docker, Railway, Fly.io, or local container runtime.
-FROM node:20-alpine
+# Uses Node 22 LTS (required by firebase-admin >=14: engines node >=22)
+FROM node:22-alpine
 
 WORKDIR /app
 

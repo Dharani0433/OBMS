@@ -319,7 +319,15 @@ const createFirebaseContext = (env = process.env, options = {}) => {
     }
 
     db = getFirestore(app);
-    db.settings({ ignoreUndefinedProperties: true });
+    if (existingApps.length === 0) {
+      try {
+        db.settings({ ignoreUndefinedProperties: true });
+      } catch (settingsErr) {
+        if (!String(settingsErr.message || '').includes('already been initialized')) {
+          throw settingsErr;
+        }
+      }
+    }
     auth = getAuth(app);
   }
 
@@ -381,31 +389,40 @@ const assertDatabaseAvailable = () => {
   return db;
 };
 
+const runFirestoreHealthProbe = async () => {
+  const timeoutMs = Math.max(
+    parseInt(process.env.FIRESTORE_HEALTH_TIMEOUT_MS || '12000', 10) || 12000,
+    1000
+  );
+  let timer = null;
+  try {
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Firestore connection check timeout')), timeoutMs);
+    });
+    const readPromise = db.collection('_health_check').limit(1).get();
+    await Promise.race([readPromise, timeoutPromise]);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+};
+
 /**
  * Test connectivity to Cloud Firestore or Emulator.
  * Explicitly returns false for mock mode so mock DB is never reported as live Cloud Firestore.
  * @returns {Promise<boolean>}
  */
 const testFirestoreConnection = async () => {
-  if (activeConfig.mode === 'mock') {
+  if (activeConfig.mode === 'mock' || !db || !activeConfig.isReady) {
     return false;
   }
-
-  if (!db || !activeConfig.isReady) {
-    return false;
+  const res = await runFirestoreHealthProbe();
+  if (!res.ok) {
+    console.warn(`[Firestore Warning] Health check query failed: ${res.error}`);
   }
-
-  try {
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Firestore connection check timeout')), 2500)
-    );
-    const readPromise = db.collection('_health_check').limit(1).get();
-    await Promise.race([readPromise, timeoutPromise]);
-    return true;
-  } catch (error) {
-    console.warn(`[Firestore Warning] Health check query failed: ${error.message}`);
-    return false;
-  }
+  return res.ok;
 };
 
 /**
@@ -416,21 +433,11 @@ const getFirestoreConnectionStatus = async () => {
   if (activeConfig.mode === 'mock') {
     return 'mock';
   }
-
   if (!db || !activeConfig.isReady) {
     return 'unconfigured';
   }
-
-  try {
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Firestore connection check timeout')), 2500)
-    );
-    const readPromise = db.collection('_health_check').limit(1).get();
-    await Promise.race([readPromise, timeoutPromise]);
-    return 'connected';
-  } catch (error) {
-    return 'disconnected';
-  }
+  const res = await runFirestoreHealthProbe();
+  return res.ok ? 'connected' : 'disconnected';
 };
 
 module.exports = {

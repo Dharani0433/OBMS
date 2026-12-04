@@ -12,6 +12,7 @@ const require = createRequire(import.meta.url);
 
 process.env.NODE_ENV = 'test';
 process.env.DB_MODE = 'mock';
+process.env.FIREBASE_AUTH_ENABLED = 'false';
 process.env.JWT_SECRET = 'e2e_browser_test_secret_key_for_obms_123456';
 
 const app = require('../../src/app');
@@ -47,7 +48,7 @@ function createStaticFrontendServer() {
   return http.createServer((req, res) => {
     const rawPath = (req.url || '/').split('?')[0];
     let relPath = decodeURIComponent(rawPath);
-    if (relPath === '/' || relPath === '') relPath = '/pages/index.html';
+    if (relPath === '/' || relPath === '') relPath = '/index.html';
 
     const resolved = path.normalize(path.join(FRONTEND_ROOT, relPath));
     if (!resolved.startsWith(FRONTEND_ROOT)) {
@@ -73,6 +74,8 @@ class CDPBrowser {
     this.msgId = 0;
     this.pending = new Map();
     this.exceptions = [];
+    this.consoleErrors = [];
+    this.failedResponses = [];
     this.dialogs = [];
     this.openPromise = new Promise((resolve, reject) => {
       this.ws.addEventListener('open', resolve);
@@ -88,9 +91,17 @@ class CDPBrowser {
       } else if (msg.method === 'Runtime.exceptionThrown') {
         const det = msg.params?.exceptionDetails;
         this.exceptions.push(det?.exception?.description || det?.text || 'Runtime exception');
+      } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params?.type === 'error') {
+        const text = (msg.params?.args || []).map((a) => a.value || a.description || '').join(' ');
+        this.consoleErrors.push(text);
       } else if (msg.method === 'Page.javascriptDialogOpening') {
         this.dialogs.push(msg.params?.message || '');
         this.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+      } else if (msg.method === 'Network.responseReceived') {
+        const res = msg.params?.response;
+        if (res && res.status >= 400) {
+          this.failedResponses.push({ status: res.status, url: res.url });
+        }
       }
     });
   }
@@ -99,6 +110,7 @@ class CDPBrowser {
     await this.openPromise;
     await this.send('Page.enable');
     await this.send('Runtime.enable');
+    await this.send('Network.enable');
   }
 
   send(method, params = {}) {
@@ -329,12 +341,19 @@ describe('OBMS Browser E2E Suite (Edge Headless + Mock Backend)', () => {
     }
   });
 
-  test('Public Landing, Blood Banks directory, and Public Inventory exclude fake stats and quarantined units', async () => {
+  test('Public Landing (/), real link navigation, canonical URL, and asset checks return zero 404s and exclude fake stats', async () => {
     browser.exceptions = [];
-    await browser.navigate(`http://127.0.0.1:${fePort}/pages/index.html`);
+    browser.failedResponses = [];
+
+    // Verify missing root-level HTML returns genuine 404 (no catch-all rewrite masking broken links)
+    const missingRootRes = await fetch(`http://127.0.0.1:${fePort}/register.html`);
+    assert.strictEqual(missingRootRes.status, 404, 'Direct /register.html must return 404 when Frontend/ is document root');
+
+    // Open root URL '/' directly and click real navigation links
+    await browser.navigate(`http://127.0.0.1:${fePort}/`);
     await browser.waitFor(async () => {
       const val = await browser.eval('document.getElementById("statBloodBanks")?.innerText || ""');
-      return val && val !== '—';
+      return val && val !== '—' && val !== '...';
     });
 
     const bodyText = await browser.eval('document.body.innerText');
@@ -342,27 +361,86 @@ describe('OBMS Browser E2E Suite (Edge Headless + Mock Backend)', () => {
     assert.strictEqual(bodyText.includes('412'), false);
     assert.strictEqual(browser.exceptions.length, 0);
 
-    await browser.navigate(`http://127.0.0.1:${fePort}/pages/blood-banks.html`);
-    await browser.waitForText('body', 'E2E Verified Medical Bank');
-    await browser.waitForText('body', 'VERIFIED');
-    assert.strictEqual(browser.exceptions.length, 0);
+    // Click Register from root '/' -> must reach /pages/register.html (not 404 /register.html)
+    await browser.click('#navRegisterBtn');
+    await browser.waitForUrlIncludes('/pages/register.html');
+    await browser.waitForText('h1', 'Create an OBMS Account');
 
-    await browser.navigate(`http://127.0.0.1:${fePort}/pages/inventory.html`);
+    // Browser Back returns cleanly to root landing '/'
+    await browser.eval('window.history.back()');
+    await browser.waitFor(async () => {
+      const p = await browser.eval('window.location.pathname');
+      return p === '/' || p === '/index.html';
+    });
+
+    // Click Login from root '/' -> forgot-password -> Home returns to canonical /index.html
+    await browser.click('#navLoginBtn');
+    await browser.waitForUrlIncludes('/pages/login.html');
+    await browser.click('a[href="forgot-password.html"]');
+    await browser.waitForUrlIncludes('/pages/forgot-password.html');
+    await browser.click('header a[href="../index.html"]');
+    await browser.waitForUrlIncludes('/index.html');
+
+    // Legacy /pages/index.html canonicalizes to /index.html without looping
+    await browser.navigate(`http://127.0.0.1:${fePort}/pages/index.html`);
+    await browser.waitForUrlIncludes('/index.html');
+
+    // Click Check Availability -> inventory.html -> Blood Banks sidebar link -> blood-banks.html
+    await browser.click('#heroFindBloodBtn');
+    await browser.waitForUrlIncludes('/pages/inventory.html');
     await browser.waitForText('body', 'E2E Verified Medical Bank');
     const invText = await browser.eval('document.body.innerText');
     assert.strictEqual(invText.includes('QUARANTINE'), false);
     assert.strictEqual(invText.includes('E2E Unverified Facility'), false);
+
+    await browser.click('.dashboard-sidebar a[href="blood-banks.html"]');
+    await browser.waitForUrlIncludes('/pages/blood-banks.html');
+    await browser.waitForText('body', 'E2E Verified Medical Bank');
+    await browser.waitForText('body', 'VERIFIED');
+
+    // Unauthenticated direct access to protected portal redirects to /pages/login.html?returnUrl=...
+    await browser.navigate(`http://127.0.0.1:${fePort}/pages/donor.html`);
+    await browser.waitForUrlIncludes('/pages/login.html?returnUrl=');
     assert.strictEqual(browser.exceptions.length, 0);
+    const feFailures = browser.failedResponses.filter((r) => r.url.includes(`127.0.0.1:${fePort}`));
+    assert.deepStrictEqual(feFailures, [], `Unexpected HTTP 4xx/5xx from frontend static server: ${JSON.stringify(feFailures)}`);
   });
 
   test('Login removes quick-test-profile autofills & Donor registers, edits profile, books & cancels appointment', async () => {
     browser.exceptions = [];
     await browser.navigate(`http://127.0.0.1:${fePort}/pages/login.html`);
-    const loginHtml = await browser.eval('document.body.innerText');
-    assert.strictEqual(loginHtml.includes('TestPass@123'), false);
-    assert.strictEqual(loginHtml.includes('Quick Test Profiles'), false);
+    const loginAudit = JSON.parse(await browser.eval(`JSON.stringify({
+      text: document.body.innerText,
+      innerWidth: window.innerWidth,
+      headerCreateBtnRect: document.querySelector('.obms-navbar a[href="register.html"]')?.getBoundingClientRect() || null,
+      switchLinkVisible: !!document.querySelector('.auth-switch-bar a[href="register.html"]'),
+      toggleTypeBefore: document.getElementById('loginPassword')?.type || ''
+    })`));
+    assert.strictEqual(loginAudit.text.includes('TestPass@123'), false);
+    assert.strictEqual(loginAudit.text.includes('Quick Test Profiles'), false);
+    assert.ok(loginAudit.headerCreateBtnRect && loginAudit.headerCreateBtnRect.width > 0 && loginAudit.headerCreateBtnRect.right <= loginAudit.innerWidth + 1, 'Create Account header action must be visible on login page');
+    assert.strictEqual(loginAudit.switchLinkVisible, true, 'Create Account link inside card switch bar must be visible');
+    await browser.click('#togglePasswordBtn');
+    assert.strictEqual(await browser.eval(`document.getElementById('loginPassword').type`), 'text');
+    await browser.click('#togglePasswordBtn');
+    assert.strictEqual(await browser.eval(`document.getElementById('loginPassword').type`), 'password');
 
     await browser.navigate(`http://127.0.0.1:${fePort}/pages/register.html`);
+    const regAudit = JSON.parse(await browser.eval(`(() => {
+      const card = document.querySelector('.auth-card')?.getBoundingClientRect();
+      const nav = document.querySelector('.obms-navbar')?.getBoundingClientRect();
+      const signInBtn = document.querySelector('.obms-navbar a[href="login.html"]')?.getBoundingClientRect();
+      return JSON.stringify({
+        isLongFlow: !!document.querySelector('.auth-page-long'),
+        noHeaderOverlap: !!card && !!nav && card.top >= nav.bottom - 1,
+        headerSignInVisible: !!signInBtn && signInBtn.width > 0 && signInBtn.right <= window.innerWidth + 1,
+        switchSignInVisible: !!document.querySelector('.auth-switch-bar a[href="login.html"]')
+      });
+    })()`));
+    assert.strictEqual(regAudit.isLongFlow, true);
+    assert.strictEqual(regAudit.noHeaderOverlap, true, 'Registration card top must not overlap or hide behind navbar');
+    assert.strictEqual(regAudit.headerSignInVisible, true, 'Sign In header action must be visible on register page');
+    assert.strictEqual(regAudit.switchSignInVisible, true);
     await browser.setValue('#regFullName', 'E2E Donor User');
     await browser.setValue('#regEmail', 'donor.e2e@obms.test');
     await browser.setValue('#regPhone', '9833333333');
@@ -488,6 +566,18 @@ describe('OBMS Browser E2E Suite (Edge Headless + Mock Backend)', () => {
     await browser.waitForText('#staffBankContextLabel', 'E2E Verified Medical Bank');
     await browser.waitForText('#staffInventoryTable', 'QUARANTINE');
 
+    // Verify compact portal-shell sidebar (232px), footer logout, and view switching
+    const staffShell = JSON.parse(await browser.eval(`JSON.stringify({
+      sidebarW: document.querySelector('.dashboard-sidebar')?.getBoundingClientRect().width || 0,
+      hasFooterLogout: !!document.querySelector('.sidebar-footer-logout')
+    })`));
+    assert.ok(staffShell.sidebarW >= 220 && staffShell.sidebarW <= 240, `Expected compact staff sidebar width 220-240px, got ${staffShell.sidebarW}`);
+    assert.strictEqual(staffShell.hasFooterLogout, true);
+    await browser.click('[data-staff-view-target="inventory"]');
+    assert.strictEqual(await browser.eval(`document.getElementById('appointmentsSection')?.classList.contains('d-none')`), true);
+    await browser.click('[data-staff-view-target="all"]');
+    assert.strictEqual(await browser.eval(`document.getElementById('appointmentsSection')?.classList.contains('d-none')`), false);
+
     // Add a new inventory batch
     await browser.eval(`window.OBMS_UI.openModal('addInventoryModal')`);
     await browser.setValue('#addInvBloodGroup', 'A+');
@@ -538,6 +628,11 @@ describe('OBMS Browser E2E Suite (Edge Headless + Mock Backend)', () => {
       return v !== '—' && Number(v) >= 2;
     });
 
+    // Verify bounded chart height on Overview before modal actions
+    const chartBox = await browser.eval(`JSON.stringify(document.getElementById('inventoryChartWrapper')?.getBoundingClientRect() || {})`);
+    const parsedChart = JSON.parse(chartBox);
+    assert.ok(parsedChart.height >= 200 && parsedChart.height <= 300, `Expected bounded chart height 200..300, got ${parsedChart.height}`);
+
     // Register new Blood Bank from Admin modal
     await browser.eval(`window.OBMS_UI.openModal('createBloodBankModal')`);
     await browser.setValue('#bankName', 'E2E Admin Created Bank');
@@ -545,11 +640,126 @@ describe('OBMS Browser E2E Suite (Edge Headless + Mock Backend)', () => {
     await browser.setValue('#bankContact', '9855555555');
     await browser.click('#createBankSubmitBtn');
 
+    // Switch to Blood Banks view and verify newly created bank
+    await browser.click('[data-admin-view-target="banks"]');
     await browser.waitForText('#adminBanksTable', 'E2E Admin Created Bank');
+
+    // Switch to Audit Logs view and verify CREATE_BLOOD_BANK event
+    await browser.click('[data-admin-view-target="audit-logs"]');
     await browser.waitForText('#adminAuditLogsTable', 'CREATE_BLOOD_BANK');
 
     await browser.eval('window.OBMS_AUTH.logout()');
     await browser.waitForUrlIncludes('login.html');
     assert.strictEqual(browser.exceptions.length, 0);
+  });
+
+  test('Login returnUrl security resists open-redirect bypasses and enforces role-safe same-origin navigation', async () => {
+    browser.exceptions = [];
+
+    // 1. Malicious encoded-tab returnUrl (%2F%09%2Fevil.com) must NOT leave site; falls back to Staff dashboard
+    await browser.navigate(`http://127.0.0.1:${fePort}/pages/login.html?returnUrl=${encodeURIComponent('/\t/evil.com')}`);
+    const browserValidationAudit = await browser.eval(`JSON.stringify({
+      validWithQueryHash: window.OBMS_AUTH.validateReturnUrl('/pages/donor.html?tab=appointments&blood=O%2B#upcoming', 'DONOR'),
+      extRejected: window.OBMS_AUTH.validateReturnUrl('https://evil.com/pages/donor.html', 'DONOR'),
+      protoRelRejected: window.OBMS_AUTH.validateReturnUrl('//evil.com', 'DONOR'),
+      backslashRejected: window.OBMS_AUTH.validateReturnUrl('/\\\\evil.com', 'DONOR'),
+      encodedTabRejected: window.OBMS_AUTH.validateReturnUrl('/\\t/evil.com', 'DONOR'),
+      doubleEncodedRejected: window.OBMS_AUTH.validateReturnUrl('/pages/donor.html?next=%252F%252Fevil.com', 'DONOR'),
+      malformedRejected: window.OBMS_AUTH.validateReturnUrl('/pages/donor.html?x=%ZZ', 'DONOR'),
+      doubleSlashPathRejected: window.OBMS_AUTH.validateReturnUrl(window.location.origin + '/pages//donor.html', 'DONOR'),
+      loopRejected: window.OBMS_AUTH.validateReturnUrl('/pages/login.html', 'DONOR'),
+      unauthRoleRejected: window.OBMS_AUTH.validateReturnUrl('/pages/admin.html', 'DONOR')
+    })`);
+    const parsedAudit = JSON.parse(browserValidationAudit);
+    assert.strictEqual(
+      parsedAudit.validWithQueryHash,
+      `http://127.0.0.1:${fePort}/pages/donor.html?tab=appointments&blood=O%2B#upcoming`
+    );
+    assert.strictEqual(parsedAudit.extRejected, null);
+    assert.strictEqual(parsedAudit.protoRelRejected, null);
+    assert.strictEqual(parsedAudit.backslashRejected, null);
+    assert.strictEqual(parsedAudit.encodedTabRejected, null);
+    assert.strictEqual(parsedAudit.doubleEncodedRejected, null);
+    assert.strictEqual(parsedAudit.malformedRejected, null);
+    assert.strictEqual(parsedAudit.doubleSlashPathRejected, null);
+    assert.strictEqual(parsedAudit.loopRejected, null);
+    assert.strictEqual(parsedAudit.unauthRoleRejected, null);
+
+    await browser.setValue('#loginEmail', 'staff.e2e@obms.test');
+    await browser.setValue('#loginPassword', 'Password@123');
+    await browser.click('#loginSubmitBtn');
+    await browser.waitForUrlIncludes(`http://127.0.0.1:${fePort}/pages/staff.html`);
+    await browser.waitForText('#staffBankContextLabel', 'E2E Verified Medical Bank');
+    await browser.eval('window.OBMS_AUTH.logout()');
+    await browser.waitForUrlIncludes('/pages/login.html');
+    await browser.waitFor(async () => await browser.eval('Boolean(window.OBMS_AUTH && document.getElementById("loginEmail"))'));
+
+    // 2. Unauthorized role destination (/pages/admin.html) for STAFF must fall back to /pages/staff.html
+    await browser.navigate(`http://127.0.0.1:${fePort}/pages/login.html?returnUrl=${encodeURIComponent('/pages/admin.html')}`);
+    await browser.setValue('#loginEmail', 'staff.e2e@obms.test');
+    await browser.setValue('#loginPassword', 'Password@123');
+    await browser.click('#loginSubmitBtn');
+    await browser.waitForUrlIncludes(`http://127.0.0.1:${fePort}/pages/staff.html`);
+    await browser.waitForText('#staffBankContextLabel', 'E2E Verified Medical Bank');
+    await browser.eval('window.OBMS_AUTH.logout()');
+    await browser.waitForUrlIncludes('/pages/login.html');
+    await browser.waitFor(async () => await browser.eval('Boolean(window.OBMS_AUTH && document.getElementById("loginEmail"))'));
+
+    // 3. Valid authorized internal returnUrl with query params & fragment preserves full destination
+    const validAdminReturn = '/pages/admin.html?view=audit-logs#latest';
+    await browser.navigate(`http://127.0.0.1:${fePort}/pages/login.html?returnUrl=${encodeURIComponent(validAdminReturn)}`);
+    await browser.setValue('#loginEmail', 'admin.e2e@obms.test');
+    await browser.setValue('#loginPassword', 'Password@123');
+    await browser.click('#loginSubmitBtn');
+    await browser.waitFor(async () => {
+      const href = await browser.eval('window.location.href');
+      return href === `http://127.0.0.1:${fePort}${validAdminReturn}`;
+    });
+    await browser.waitForText('#adminSystemHealthBadge', 'MOCK');
+    await browser.eval('window.OBMS_AUTH.logout()');
+    await browser.waitForUrlIncludes('/pages/login.html');
+    await browser.waitFor(async () => await browser.eval('Boolean(window.OBMS_AUTH && document.getElementById("loginEmail"))'));
+    assert.strictEqual(browser.exceptions.length, 0);
+  });
+
+  test('Mobile (360x800, 390x844) and laptop (1366x768) render public and auth pages without horizontal overflow or clipped headers', async () => {
+    browser.exceptions = [];
+    const checks = [
+      { w: 360, h: 800, mobile: true },
+      { w: 390, h: 844, mobile: true },
+      { w: 1366, h: 768, mobile: false }
+    ];
+
+    try {
+      for (const vp of checks) {
+        await browser.send('Emulation.setDeviceMetricsOverride', {
+          width: vp.w,
+          height: vp.h,
+          deviceScaleFactor: vp.mobile ? 2 : 1,
+          mobile: vp.mobile
+        });
+        for (const relUrl of ['/', '/pages/inventory.html', '/pages/blood-banks.html', '/pages/login.html', '/pages/register.html', '/pages/forgot-password.html']) {
+          await browser.navigate(`http://127.0.0.1:${fePort}${relUrl}`);
+          const metrics = await browser.eval(`JSON.stringify({
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth,
+            navOverflow: Array.from(document.querySelectorAll('.obms-navbar a, .obms-navbar button')).some((el) => {
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && (r.right > window.innerWidth + 1 || r.left < -1);
+            })
+          })`);
+          const parsed = JSON.parse(metrics);
+          assert.ok(
+            parsed.scrollWidth <= parsed.innerWidth + 2,
+            `Horizontal overflow on ${relUrl} at ${vp.w}x${vp.h}: scrollWidth=${parsed.scrollWidth} > innerWidth=${parsed.innerWidth}`
+          );
+          assert.strictEqual(parsed.navOverflow, false, `Header control clipped on ${relUrl} at ${vp.w}x${vp.h}`);
+        }
+      }
+      assert.strictEqual(browser.exceptions.length, 0);
+      assert.strictEqual(browser.consoleErrors.length, 0);
+    } finally {
+      await browser.send('Emulation.clearDeviceMetricsOverride');
+    }
   });
 });

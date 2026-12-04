@@ -184,9 +184,49 @@
     text-align: center;
   }
 
-  /* Auth Forms on Mobile */
+  /* Auth Forms & Narrow Header Fit on Mobile */
+  .obms-container {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .obms-navbar .nav-wrapper {
+    gap: 0.5rem;
+  }
+
+  .obms-navbar .brand-logo {
+    gap: 0.5rem;
+    font-size: 1.2rem;
+    min-width: 0;
+  }
+
+  .obms-navbar .brand-logo .brand-icon {
+    width: 32px;
+    height: 32px;
+    font-size: 0.95rem;
+    flex-shrink: 0;
+  }
+
+  .obms-navbar .brand-tagline {
+    display: none;
+  }
+
+  .obms-navbar .nav-actions {
+    gap: 0.35rem;
+  }
+
+  .obms-navbar .nav-actions .btn-sm {
+    padding: 0.3rem 0.52rem;
+    font-size: 0.76rem;
+    gap: 0.3rem;
+  }
+
+  .auth-page {
+    padding: 1.25rem 0.85rem 2rem;
+  }
+
   .auth-card {
-    padding: 1.5rem;
+    padding: 1.35rem 1.15rem;
   }
 
   .role-selector-grid {

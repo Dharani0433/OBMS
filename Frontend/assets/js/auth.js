@@ -19,6 +19,9 @@ const ROLES = {
 
 let firebaseAuthInstance = null;
 let firebaseAuthConfigCache = null;
+let firebaseInitPromise = null;
+let authStateReadyPromise = null;
+let isInitializingFirebaseConfig = false;
 
 function isAuthenticated() {
   return Boolean(getToken() && getCurrentUser());
@@ -57,39 +60,145 @@ function setCurrentUser(user) {
   }
 }
 
-function loadScriptOnce(src) {
+function loadScriptOnce(src, timeoutMs = 12000, ordered = false) {
   return new Promise((resolve, reject) => {
-    if (document.querySelector(`script[src="${src}"]`)) {
-      return resolve();
+    const existing = document.querySelector(`script[src="${src}"]`);
+    if (existing) {
+      if (existing.getAttribute('data-loaded') === 'true') {
+        return resolve();
+      }
+      if (existing.getAttribute('data-failed') === 'true') {
+        existing.remove();
+      } else {
+        existing.addEventListener('load', () => resolve(), { once: true });
+        existing.addEventListener('error', () => reject(new Error(`Failed to load ${src}`)), { once: true });
+        return;
+      }
     }
+
     const s = document.createElement('script');
     s.src = src;
-    s.async = true;
-    s.onload = () => resolve();
-    s.onerror = () => reject(new Error(`Failed to load ${src}`));
+    s.async = !ordered;
+    const timer = setTimeout(() => {
+      s.setAttribute('data-failed', 'true');
+      reject(new Error(`Timed out loading Firebase Web SDK (${src})`));
+    }, timeoutMs);
+
+    s.onload = () => {
+      clearTimeout(timer);
+      s.setAttribute('data-loaded', 'true');
+      resolve();
+    };
+    s.onerror = () => {
+      clearTimeout(timer);
+      s.setAttribute('data-failed', 'true');
+      reject(new Error(`Failed to load Firebase Web SDK (${src}). Check network access.`));
+    };
     document.head.appendChild(s);
   });
 }
 
+function formatFirebaseAuthError(error, fallbackMsg = 'Authentication failed.') {
+  const code = error && error.code ? String(error.code) : '';
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Invalid email address or password.';
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/user-disabled':
+      return 'This account has been disabled. Please contact an administrator.';
+    case 'auth/email-already-in-use':
+      return 'An account with this email address already exists.';
+    case 'auth/weak-password':
+      return 'Password does not meet minimum security requirements.';
+    case 'auth/too-many-requests':
+      return 'Too many failed attempts or verification requests. Please wait a few minutes and try again.';
+    case 'auth/network-request-failed':
+      return 'Unable to reach Firebase Authentication servers. Check your internet connection and retry.';
+    default:
+      return (error && error.message) || fallbackMsg;
+  }
+}
+
 /**
- * Check backend `/api/auth/config` and initialize Firebase Web SDK if enabled on obms-d42fd.
- * Safely stays in backend-jwt mode when Firebase Authentication is not enabled.
+ * Wait once for Firebase Auth SDK IndexedDB persistence restoration on page load.
+ */
+function waitForFirebaseAuthState(timeoutMs = 2000) {
+  if (!firebaseAuthInstance) return Promise.resolve(null);
+  if (authStateReadyPromise) return authStateReadyPromise;
+
+  authStateReadyPromise = new Promise((resolve) => {
+    let settled = false;
+    const finish = (user) => {
+      if (!settled) {
+        settled = true;
+        resolve(user || null);
+      }
+    };
+    const timer = setTimeout(() => finish(firebaseAuthInstance.currentUser), timeoutMs);
+    const unsub = firebaseAuthInstance.onAuthStateChanged((user) => {
+      clearTimeout(timer);
+      if (typeof unsub === 'function') unsub();
+      finish(user);
+    });
+  });
+
+  return authStateReadyPromise;
+}
+
+/**
+ * Check backend `/api/auth/config` and initialize Firebase Web SDK when Firebase Authentication is enabled.
+ * Fail-closed: NEVER caches config across page loads in Web Storage and NEVER falls back to backend-jwt mode if `/api/auth/config` or Firebase SDK loading fails.
  */
 async function initFirebaseAuthIfEnabled() {
   if (firebaseAuthConfigCache) return firebaseAuthConfigCache;
-  try {
-    if (!window.OBMS_API || typeof window.OBMS_API.getAuthConfig !== 'function') {
-      return { authProviderMode: 'backend-jwt', firebaseAuthEnabled: false };
-    }
-    const cfg = await window.OBMS_API.getAuthConfig();
-    if (cfg && cfg.firebaseAuthEnabled && cfg.firebaseWebConfig) {
-      await loadScriptOnce('https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js');
-      await loadScriptOnce('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js');
-      if (window.firebase) {
+  if (firebaseInitPromise) return await firebaseInitPromise;
+
+  firebaseInitPromise = (async () => {
+    isInitializingFirebaseConfig = true;
+    try {
+      if (!window.OBMS_API || typeof window.OBMS_API.getAuthConfig !== 'function') {
+        throw new Error('OBMS API client is not initialized.');
+      }
+
+      const cfg = await window.OBMS_API.getAuthConfig();
+      if (!cfg || typeof cfg.firebaseAuthEnabled !== 'boolean') {
+        throw new Error('Server returned an invalid authentication configuration.');
+      }
+
+      if (cfg.firebaseAuthEnabled) {
+        if (!cfg.firebaseWebConfig || !cfg.firebaseWebConfig.apiKey || !cfg.firebaseWebConfig.appId) {
+          throw new Error('Firebase Authentication is enabled on the backend, but Firebase Web App configuration is incomplete.');
+        }
+
+        const appSdkUrl = 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js';
+        const authSdkUrl = 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js';
+
+        // Load Firebase App and Auth compat scripts concurrently with ordered execution
+        await Promise.all([
+          loadScriptOnce(appSdkUrl, 12000, true),
+          loadScriptOnce(authSdkUrl, 12000, true)
+        ]);
+
+        if (!window.firebase || typeof window.firebase.auth !== 'function') {
+          throw new Error('Firebase Web SDK failed to register in browser runtime.');
+        }
+
         if (!window.firebase.apps.length) {
           window.firebase.initializeApp(cfg.firebaseWebConfig);
         }
+
         firebaseAuthInstance = window.firebase.auth();
+        if (cfg.authEmulatorUrl && typeof firebaseAuthInstance.useEmulator === 'function') {
+          try {
+            firebaseAuthInstance.useEmulator(cfg.authEmulatorUrl);
+          } catch (_) {
+            // Ignore duplicate useEmulator calls on same instance
+          }
+        }
+
         firebaseAuthInstance.onIdTokenChanged(async (fbUser) => {
           if (fbUser) {
             const freshToken = await fbUser.getIdToken();
@@ -97,19 +206,37 @@ async function initFirebaseAuthIfEnabled() {
           }
         });
       }
+
+      firebaseAuthConfigCache = {
+        authProviderMode: cfg.firebaseAuthEnabled ? 'firebase' : 'backend-jwt',
+        firebaseAuthEnabled: cfg.firebaseAuthEnabled,
+        authEmulatorUrl: cfg.authEmulatorUrl || null,
+        firebaseWebConfig: cfg.firebaseWebConfig || null
+      };
+      return firebaseAuthConfigCache;
+    } catch (err) {
+      firebaseAuthConfigCache = null;
+      firebaseInitPromise = null;
+      throw err;
+    } finally {
+      isInitializingFirebaseConfig = false;
     }
-    firebaseAuthConfigCache = cfg || { authProviderMode: 'backend-jwt', firebaseAuthEnabled: false };
-    return firebaseAuthConfigCache;
-  } catch (_) {
-    return { authProviderMode: 'backend-jwt', firebaseAuthEnabled: false };
-  }
+  })();
+
+  return await firebaseInitPromise;
 }
 
 async function getFreshToken() {
-  if (firebaseAuthInstance && firebaseAuthInstance.currentUser) {
-    const t = await firebaseAuthInstance.currentUser.getIdToken();
-    setToken(t);
-    return t;
+  if (!firebaseAuthConfigCache && !isInitializingFirebaseConfig) {
+    await initFirebaseAuthIfEnabled().catch(() => null);
+  }
+  if (firebaseAuthInstance) {
+    await waitForFirebaseAuthState();
+    if (firebaseAuthInstance.currentUser) {
+      const t = await firebaseAuthInstance.currentUser.getIdToken();
+      setToken(t);
+      return t;
+    }
   }
   return getToken();
 }
@@ -123,6 +250,9 @@ function getFirebaseAuth() {
  */
 async function logout() {
   try {
+    if (!firebaseAuthConfigCache && !isInitializingFirebaseConfig) {
+      await initFirebaseAuthIfEnabled().catch(() => null);
+    }
     if (window.OBMS_API && typeof window.OBMS_API.logout === 'function') {
       await window.OBMS_API.logout();
     }
@@ -140,6 +270,171 @@ async function logout() {
   const isInsidePages = window.location.pathname.includes('/pages/');
   const target = isInsidePages ? 'login.html' : 'pages/login.html';
   window.location.href = target;
+}
+
+const RETURN_URL_DESTINATION_ROLES = Object.freeze({
+  '/': null,
+  '/index.html': null,
+  '/pages/inventory.html': null,
+  '/pages/blood-banks.html': null,
+  '/pages/dashboard.html': Object.freeze([
+    ROLES.ADMIN,
+    ROLES.STAFF,
+    ROLES.BLOOD_BANK,
+    ROLES.DONOR,
+    ROLES.RECIPIENT,
+    ROLES.HOSPITAL
+  ]),
+  '/pages/admin.html': Object.freeze([ROLES.ADMIN]),
+  '/pages/staff.html': Object.freeze([ROLES.STAFF, ROLES.BLOOD_BANK, ROLES.ADMIN]),
+  '/pages/donor.html': Object.freeze([ROLES.DONOR, ROLES.ADMIN]),
+  '/pages/recipient.html': Object.freeze([ROLES.RECIPIENT, ROLES.HOSPITAL, ROLES.ADMIN]),
+  '/pages/blood-request.html': Object.freeze([
+    ROLES.RECIPIENT,
+    ROLES.HOSPITAL,
+    ROLES.ADMIN,
+    ROLES.STAFF,
+    ROLES.BLOOD_BANK
+  ]),
+  '/pages/donation.html': Object.freeze([
+    ROLES.DONOR,
+    ROLES.ADMIN,
+    ROLES.STAFF,
+    ROLES.BLOOD_BANK
+  ])
+});
+
+const UNSAFE_REDIRECT_CHARS_RE = /[\u0000-\u001f\u007f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff\ufffd\\]/;
+const UNSAFE_SCHEME_OR_SLASH_RE = /(^\/\/|\/\/|\\|javascript:|data:|vbscript:|file:)/i;
+
+function isValidPercentEncodingTree(value) {
+  if (/%(?![0-9A-Fa-f]{2})/.test(value)) {
+    return false;
+  }
+
+  let decoded;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch (_) {
+    return false;
+  }
+
+  if (UNSAFE_REDIRECT_CHARS_RE.test(decoded) || UNSAFE_SCHEME_OR_SLASH_RE.test(decoded)) {
+    return false;
+  }
+
+  // Reject repeated/nested percent-encoding (e.g. %252F, %2509, %255C) in query/fragment values
+  if (/%[0-9A-Fa-f]{2}/.test(decoded)) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Validate and resolve an internal OBMS returnUrl to a canonical absolute same-origin URL.
+ * Rejects external origins, protocol-relative URLs, backslashes, ASCII control chars,
+ * whitespace bypasses, malformed/repeatedly-encoded inputs, double-slash paths, auth loops,
+ * unexpected paths, and unauthorized role destinations.
+ */
+function validateReturnUrl(rawReturnUrl, role = null, expectedOrigin = null, options = {}) {
+  const { ignoreRoleCheck = false } = options || {};
+  const originInput =
+    expectedOrigin ||
+    (typeof window !== 'undefined' && window.location ? window.location.origin : '');
+
+  let baseUrl;
+  try {
+    baseUrl = new URL(originInput);
+  } catch (_) {
+    return null;
+  }
+
+  if (baseUrl.protocol !== 'http:' && baseUrl.protocol !== 'https:') {
+    return null;
+  }
+  const normalizedOrigin = baseUrl.origin;
+
+  if (typeof rawReturnUrl !== 'string' || !rawReturnUrl || rawReturnUrl.length > 2048) {
+    return null;
+  }
+
+  // Reject any leading/trailing whitespace, ASCII control chars, Unicode whitespace, replacement chars, or backslashes
+  if (rawReturnUrl !== rawReturnUrl.trim() || UNSAFE_REDIRECT_CHARS_RE.test(rawReturnUrl)) {
+    return null;
+  }
+
+  // Reject protocol-relative inputs immediately
+  if (rawReturnUrl.startsWith('//')) {
+    return null;
+  }
+
+  // Accept only single-slash root-relative paths or explicit same-origin HTTP(S) URLs
+  const startsWithOriginSlash =
+    rawReturnUrl === normalizedOrigin ||
+    rawReturnUrl.startsWith(`${normalizedOrigin}/`) ||
+    rawReturnUrl.startsWith(`${normalizedOrigin}?`) ||
+    rawReturnUrl.startsWith(`${normalizedOrigin}#`);
+
+  if (!rawReturnUrl.startsWith('/') && !startsWithOriginSlash) {
+    return null;
+  }
+
+  // Extract raw path portion before parsing to catch dot-segments, encoded slashes, and // tricks
+  const withoutOrigin = startsWithOriginSlash
+    ? rawReturnUrl.slice(normalizedOrigin.length) || '/'
+    : rawReturnUrl;
+  const queryOrHashIdx = withoutOrigin.search(/[?#]/);
+  const rawPath = queryOrHashIdx === -1 ? withoutOrigin : withoutOrigin.slice(0, queryOrHashIdx);
+
+  if (
+    !rawPath.startsWith('/') ||
+    rawPath.includes('//') ||
+    rawPath.includes('%') ||
+    rawPath.includes('..') ||
+    /\s/.test(rawPath)
+  ) {
+    return null;
+  }
+
+  const tail = queryOrHashIdx === -1 ? '' : withoutOrigin.slice(queryOrHashIdx);
+  if (tail && !isValidPercentEncodingTree(tail)) {
+    return null;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(rawReturnUrl, normalizedOrigin);
+  } catch (_) {
+    return null;
+  }
+
+  if (
+    parsed.origin !== normalizedOrigin ||
+    (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+    parsed.username ||
+    parsed.password ||
+    parsed.pathname.includes('//') ||
+    parsed.pathname !== rawPath
+  ) {
+    return null;
+  }
+
+  if (!Object.prototype.hasOwnProperty.call(RETURN_URL_DESTINATION_ROLES, parsed.pathname)) {
+    return null;
+  }
+
+  if (!ignoreRoleCheck) {
+    const allowedForDest = RETURN_URL_DESTINATION_ROLES[parsed.pathname];
+    if (Array.isArray(allowedForDest)) {
+      const normalizedRole = role ? String(role).trim().toUpperCase() : '';
+      if (!normalizedRole || !allowedForDest.includes(normalizedRole)) {
+        return null;
+      }
+    }
+  }
+
+  return parsed.href;
 }
 
 function getDefaultPortalForRole(role) {
@@ -160,25 +455,55 @@ function getDefaultPortalForRole(role) {
   }
 }
 
-function redirectByRole(role, returnUrl = null) {
-  if (returnUrl && returnUrl.startsWith('/') && !returnUrl.startsWith('//')) {
-    window.location.href = returnUrl;
-    return;
-  }
+function resolveRedirectDestination(role, returnUrl = null, expectedOrigin = null) {
   const user = getCurrentUser();
-  const targetRole = (role || (user && user.role) || ROLES.DONOR).toUpperCase();
-  const isInsidePages = window.location.pathname.includes('/pages/');
+  const targetRole = String(role || (user && user.role) || ROLES.DONOR).toUpperCase();
+
+  const validatedReturnUrl = validateReturnUrl(returnUrl, targetRole, expectedOrigin);
+  if (validatedReturnUrl) {
+    return validatedReturnUrl;
+  }
+
+  const fallbackPath = `/pages/${getDefaultPortalForRole(targetRole)}`;
+  const originInput =
+    expectedOrigin ||
+    (typeof window !== 'undefined' && window.location ? window.location.origin : '');
+  try {
+    const originUrl = new URL(originInput);
+    if (originUrl.protocol === 'http:' || originUrl.protocol === 'https:') {
+      return new URL(fallbackPath, originUrl.origin).href;
+    }
+  } catch (_) {}
+
+  const isInsidePages =
+    typeof window !== 'undefined' &&
+    window.location &&
+    String(window.location.pathname || '').includes('/pages/');
   const prefix = isInsidePages ? '' : 'pages/';
-  window.location.href = `${prefix}${getDefaultPortalForRole(targetRole)}`;
+  return `${prefix}${getDefaultPortalForRole(targetRole)}`;
+}
+
+function redirectByRole(role, returnUrl = null) {
+  const destination = resolveRedirectDestination(role, returnUrl);
+  if (typeof window !== 'undefined' && window.location) {
+    window.location.href = destination;
+  }
+  return destination;
 }
 
 function requireAuth(allowedRoles = []) {
   if (!isAuthenticated()) {
     const isInsidePages = window.location.pathname.includes('/pages/');
+    const candidateReturn =
+      (window.location.pathname || '') +
+      (window.location.search || '') +
+      (window.location.hash || '');
+    const safeReturn = validateReturnUrl(candidateReturn, null, window.location.origin, {
+      ignoreRoleCheck: true
+    });
     const redirectUrl =
       (isInsidePages ? 'login.html' : 'pages/login.html') +
-      '?returnUrl=' +
-      encodeURIComponent(window.location.pathname);
+      (safeReturn ? '?returnUrl=' + encodeURIComponent(candidateReturn) : '');
     window.location.href = redirectUrl;
     return false;
   }
@@ -202,8 +527,9 @@ function requireAuth(allowedRoles = []) {
   return true;
 }
 
-window.OBMS_AUTH = {
+const obmsAuthApi = {
   ROLES,
+  RETURN_URL_DESTINATION_ROLES,
   isAuthenticated,
   getToken,
   setToken,
@@ -212,8 +538,19 @@ window.OBMS_AUTH = {
   setCurrentUser,
   initFirebaseAuthIfEnabled,
   getFirebaseAuth,
+  formatFirebaseAuthError,
   logout,
   getDefaultPortalForRole,
+  validateReturnUrl,
+  resolveRedirectDestination,
   redirectByRole,
   requireAuth
 };
+
+if (typeof window !== 'undefined') {
+  window.OBMS_AUTH = obmsAuthApi;
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = obmsAuthApi;
+}

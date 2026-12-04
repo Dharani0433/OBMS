@@ -86,6 +86,13 @@ function initUserSessionBadges() {
       el.textContent = initial;
     });
 
+    document.querySelectorAll('.sidebar-auth-only').forEach((el) => {
+      el.classList.remove('d-none');
+    });
+    document.querySelectorAll('.sidebar-guest-only').forEach((el) => {
+      el.classList.add('d-none');
+    });
+
     const publicNavAuth = document.querySelector('.nav-actions-auth');
     if (publicNavAuth) {
       const isPages = window.location.pathname.includes('/pages/');
@@ -114,6 +121,12 @@ function initUserSessionBadges() {
     userBloodElements.forEach((el) => {
       el.textContent = '—';
     });
+    document.querySelectorAll('.sidebar-auth-only').forEach((el) => {
+      el.classList.add('d-none');
+    });
+    document.querySelectorAll('.sidebar-guest-only').forEach((el) => {
+      el.classList.remove('d-none');
+    });
   }
 }
 
@@ -132,7 +145,7 @@ function initRoleScopedSidebar() {
     HOSPITAL: ['dashboard.html', 'recipient.html', 'blood-request.html', 'inventory.html', 'blood-banks.html'],
     STAFF: ['staff.html', 'inventory.html', 'blood-banks.html', 'dashboard.html'],
     BLOOD_BANK: ['staff.html', 'inventory.html', 'blood-banks.html', 'dashboard.html'],
-    ADMIN: ['admin.html', 'staff.html', 'donor.html', 'recipient.html', 'blood-request.html', 'donation.html', 'inventory.html', 'blood-banks.html', 'dashboard.html']
+    ADMIN: ['admin.html', 'inventory.html', 'blood-banks.html']
   };
 
   const allowedList = role ? allowedByRole[role] : ['inventory.html', 'blood-banks.html', 'login.html', 'register.html', 'index.html'];
@@ -167,6 +180,10 @@ async function initNotificationWidgets() {
     badgeEls.forEach((el) => {
       el.textContent = String(unread.length);
       el.style.display = unread.length > 0 ? 'inline-flex' : 'none';
+    });
+
+    document.querySelectorAll('.obms-notif-dot').forEach((el) => {
+      el.classList.toggle('d-none', unread.length === 0);
     });
 
     listContainers.forEach((container) => renderNotificationsList(container, notifications));

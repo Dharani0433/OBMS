@@ -23,12 +23,13 @@ function initDateDefaults() {
 }
 
 async function loadDonorPortal() {
+  const prevScrollY = window.scrollY;
   const apptContainer = document.getElementById('donorAppointmentsTable');
   const historyContainer = document.getElementById('donorHistoryTable');
   const esc = window.OBMS_UI.escapeHtml;
 
-  if (apptContainer) window.OBMS_UI.UIState.renderLoading(apptContainer, 'Loading appointments...');
-  if (historyContainer) window.OBMS_UI.UIState.renderLoading(historyContainer, 'Loading donation history...');
+  if (apptContainer && !apptContainer.innerHTML.trim()) window.OBMS_UI.UIState.renderLoading(apptContainer, 'Loading appointments...');
+  if (historyContainer && !historyContainer.innerHTML.trim()) window.OBMS_UI.UIState.renderLoading(historyContainer, 'Loading donation history...');
 
   try {
     const [profile, eligibility, donations, appointments, banks] = await Promise.all([
@@ -112,6 +113,9 @@ async function loadDonorPortal() {
     if (window.OBMS_UI.refreshNotifications) {
       window.OBMS_UI.refreshNotifications();
     }
+    if (prevScrollY > 0) {
+      requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
+    }
   } catch (error) {
     if (apptContainer) {
       window.OBMS_UI.UIState.renderError(apptContainer, 'Failed to load appointments', error.message, loadDonorPortal);
@@ -146,20 +150,26 @@ function renderAppointmentsTable(appointments) {
     return;
   }
 
+  const todayStr = new Date().toISOString().split('T')[0];
   const rows = appointments
     .map((a) => {
       const st = String(a.appointmentStatus || a.status || 'SCHEDULED').toUpperCase();
+      const dateStr = a.appointmentDate ? String(a.appointmentDate).slice(0, 10) : '—';
+      const isOverdue = Boolean(a.isOverdue) || (dateStr !== '—' && dateStr < todayStr && ['SCHEDULED', 'BOOKED', 'CONFIRMED'].includes(st));
       const canCancel = ['SCHEDULED', 'BOOKED', 'CONFIRMED'].includes(st);
       return `
         <tr>
-          <td style="font-weight:600;">${esc(a.appointmentDate)} ${esc(a.appointmentTime)}</td>
+          <td class="text-nowrap" style="font-weight:600;">${esc(dateStr)} ${esc(a.appointmentTime || '')}</td>
           <td><strong>${esc(a.bloodBankName || a.bloodBankId)}</strong>${a.bloodBankCity ? ` <small class="text-muted">(${esc(a.bloodBankCity)})</small>` : ''}</td>
-          <td>${window.OBMS_UI.renderStatusBadge(st)}</td>
+          <td class="text-nowrap">
+            ${window.OBMS_UI.renderStatusBadge(st)}
+            ${isOverdue ? '<span class="badge bg-warning-subtle text-warning border ms-1">OVERDUE</span>' : ''}
+          </td>
           <td class="text-muted small">${esc(a.notes || '—')}</td>
-          <td style="text-align:right;">
+          <td style="text-align:right;" class="text-nowrap">
             ${
               canCancel
-                ? `<button type="button" class="btn-blood-ghost btn-sm text-danger donor-cancel-appt-btn" data-appt-id="${esc(a.id)}">Cancel</button>`
+                ? `<button type="button" class="btn btn-table-action btn-outline-danger donor-cancel-appt-btn" data-appt-id="${esc(a.id)}">Cancel</button>`
                 : '<span class="text-muted small">—</span>'
             }
           </td>
@@ -170,7 +180,7 @@ function renderAppointmentsTable(appointments) {
 
   container.innerHTML = `
     <div class="table-responsive">
-      <table class="obms-table">
+      <table class="obms-table obms-table-compact">
         <thead>
           <tr>
             <th>Date &amp; Time</th>

@@ -18,7 +18,9 @@ async function loadBloodBanks() {
 
   try {
     const data = await window.OBMS_API.getBloodBanks();
-    allBloodBanks = (data || []).filter((b) => b.isActive !== false);
+    allBloodBanks = (data || []).filter(
+      (b) => b.isActive !== false && b.isTestFacility !== true && !/^(test|demo|sample|dummy)[_-]?bank/i.test(String(b.id || ''))
+    );
     populateCityDropdown(allBloodBanks);
     applyBankFilters();
   } catch (error) {
@@ -90,8 +92,10 @@ function renderBloodBanks(banks) {
             <i class="fa-regular fa-eye"></i> Details
           </button>
           ${
-            bank.isVerified
+            bank.isVerified && String(bank.operatingStatus || 'OPEN').toUpperCase() !== 'CLOSED'
               ? `<a href="blood-request.html?bankId=${encodeURIComponent(bank.id)}&bankName=${encodeURIComponent(bank.name)}" class="btn-blood-primary btn-sm"><i class="fa-solid fa-hand-holding-droplet"></i> Request Blood</a>`
+              : bank.isVerified
+              ? '<span class="text-muted small">Currently closed</span>'
               : '<span class="text-muted small">Pending verification</span>'
           }
         </div>

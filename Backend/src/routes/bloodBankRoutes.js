@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const bloodBankController = require('../controllers/bloodBankController');
 const authMiddleware = require('../middleware/authMiddleware');
+const { optionalAuthMiddleware } = authMiddleware;
 const {
   requireRole,
   requireVerifiedPrivilege,
@@ -14,9 +15,9 @@ const {
   updateBloodBankValidator
 } = require('../validators/bloodBankValidator');
 
-// Public listing and detail
-router.get('/', bloodBankController.getAllBloodBanks);
-router.get('/:id', bloodBankController.getBloodBankById);
+// Public listing and detail (role-aware so admins retain governance visibility over test/unverified entries)
+router.get('/', optionalAuthMiddleware, bloodBankController.getAllBloodBanks);
+router.get('/:id', optionalAuthMiddleware, bloodBankController.getBloodBankById);
 
 // Creation restricted strictly to ADMIN
 router.post(

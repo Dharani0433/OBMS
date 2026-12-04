@@ -31,6 +31,21 @@ function bindStaffListeners() {
   }
 
   document.getElementById('staffRefreshBtn')?.addEventListener('click', loadStaffWorkspace);
+  document.querySelectorAll('[data-staff-view-target]').forEach((link) => {
+    link.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      const target = link.getAttribute('data-staff-view-target') || 'all';
+      document.querySelectorAll('[data-staff-view-target]').forEach((el) => {
+        el.classList.toggle('active', el === link);
+      });
+      document.querySelectorAll('[data-staff-view]').forEach((sec) => {
+        const view = sec.getAttribute('data-staff-view');
+        sec.classList.toggle('d-none', target !== 'all' && view !== target);
+      });
+      document.querySelector('.dashboard-sidebar')?.classList.remove('show-mobile');
+      document.querySelector('.sidebar-backdrop')?.classList.remove('show');
+    });
+  });
   document.getElementById('staffAppointmentStatusFilter')?.addEventListener('change', renderAppointmentsTable);
   document.getElementById('staffInventoryStatusFilter')?.addEventListener('change', renderInventoryTable);
   document.getElementById('staffRequestStatusFilter')?.addEventListener('change', renderRequestsTable);
@@ -118,15 +133,16 @@ function syncModalBankDefaults() {
 }
 
 async function loadStaffWorkspace() {
+  const prevScrollY = window.scrollY;
   const apptEl = document.getElementById('staffAppointmentsTable');
   const donEl = document.getElementById('staffDonationsTable');
   const invEl = document.getElementById('staffInventoryTable');
   const reqEl = document.getElementById('staffRequestsTable');
 
-  window.OBMS_UI.UIState.renderLoading(apptEl, 'Loading appointments...');
-  window.OBMS_UI.UIState.renderLoading(donEl, 'Loading donations...');
-  window.OBMS_UI.UIState.renderLoading(invEl, 'Loading inventory ledger...');
-  window.OBMS_UI.UIState.renderLoading(reqEl, 'Loading blood requests...');
+  if (!apptEl.innerHTML.trim()) window.OBMS_UI.UIState.renderLoading(apptEl, 'Loading appointments...');
+  if (!donEl.innerHTML.trim()) window.OBMS_UI.UIState.renderLoading(donEl, 'Loading donations...');
+  if (!invEl.innerHTML.trim()) window.OBMS_UI.UIState.renderLoading(invEl, 'Loading inventory ledger...');
+  if (!reqEl.innerHTML.trim()) window.OBMS_UI.UIState.renderLoading(reqEl, 'Loading blood requests...');
 
   const bankFilter = selectedBankId ? { bloodBankId: selectedBankId } : {};
 
@@ -170,6 +186,12 @@ async function loadStaffWorkspace() {
   }
 
   updateMetrics();
+  if (window.OBMS_UI.refreshNotifications) {
+    window.OBMS_UI.refreshNotifications();
+  }
+  if (prevScrollY > 0) {
+    requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
+  }
 }
 
 function updateMetrics() {
@@ -181,11 +203,11 @@ function updateMetrics() {
     const qty = Number(item.unitsAvailable ?? item.quantity ?? item.units_available ?? 0);
     const status = String(item.status || '').toUpperCase();
     const exp = item.expiryDate ? Date.parse(item.expiryDate) : NaN;
-    const isExpired = !Number.isNaN(exp) && exp < now;
+    const isExpired = Boolean(item.isExpired) || status === 'EXPIRED' || (!Number.isNaN(exp) && exp < now);
 
     if (status === 'AVAILABLE' && !isExpired) {
       availableUnits += qty;
-    } else if (status === 'QUARANTINE' || status === 'PENDING_SCREENING') {
+    } else if ((status === 'QUARANTINE' || status === 'PENDING_SCREENING') && !isExpired) {
       quarantineUnits += qty;
     }
   });
@@ -222,29 +244,33 @@ function renderAppointmentsTable() {
   }
 
   const e = window.OBMS_UI.escapeHtml;
+  const todayStr = new Date().toISOString().split('T')[0];
   const rows = list.map((a) => {
     const st = String(a.appointmentStatus || a.status || 'SCHEDULED').toUpperCase();
     const safeId = e(a.id);
+    const dateVal = String(a.appointmentDate || a.scheduledDate || '—').slice(0, 10);
+    const timeVal = String(a.appointmentTime || a.scheduledTime || '');
+    const isPastOpen = Boolean(a.isOverdue) || (dateVal !== '—' && dateVal < todayStr && ['SCHEDULED', 'BOOKED', 'CONFIRMED'].includes(st));
     const actions = [];
 
-    if (st === 'SCHEDULED') {
-      actions.push(`<button type="button" class="btn btn-xs btn-outline-primary py-0 px-2" onclick="staffUpdateAppointment('${safeId}', 'CONFIRMED')">Confirm</button>`);
+    if (st === 'SCHEDULED' || st === 'BOOKED') {
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-primary" ${isPastOpen ? 'disabled title="Cannot confirm a past appointment. Cancel or reschedule."' : ''} onclick="staffUpdateAppointment('${safeId}', 'CONFIRMED')">Confirm</button>`);
     }
-    if (st === 'SCHEDULED' || st === 'CONFIRMED') {
-      actions.push(`<button type="button" class="btn btn-xs btn-outline-success py-0 px-2" onclick="staffUpdateAppointment('${safeId}', 'COMPLETED')">Complete</button>`);
-      actions.push(`<button type="button" class="btn btn-xs btn-outline-warning py-0 px-2" onclick="staffUpdateAppointment('${safeId}', 'NO_SHOW')">No Show</button>`);
-      actions.push(`<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" onclick="staffUpdateAppointment('${safeId}', 'CANCELLED')">Cancel</button>`);
+    if (st === 'SCHEDULED' || st === 'BOOKED' || st === 'CONFIRMED') {
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-success" onclick="staffUpdateAppointment('${safeId}', 'COMPLETED')">Complete</button>`);
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-warning" onclick="staffUpdateAppointment('${safeId}', 'NO_SHOW')">No Show</button>`);
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-danger" onclick="staffUpdateAppointment('${safeId}', 'CANCELLED')">Cancel</button>`);
     }
     if (st === 'CONFIRMED' || st === 'COMPLETED') {
-      actions.push(`<button type="button" class="btn btn-xs btn-outline-dark py-0 px-2" onclick="prefillDonationFromAppointment('${safeId}')">Log Unit</button>`);
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-dark" onclick="prefillDonationFromAppointment('${safeId}')">Log Unit</button>`);
     }
 
     return `
       <tr>
         <td><span class="fw-semibold">${e(a.donorName || a.donorId || 'Donor')}</span><div class="small text-muted font-monospace">${e(a.donorId || '')}</div></td>
         <td>${e(getBankName(a.bloodBankId))}</td>
-        <td>${e(a.scheduledDate || '—')} ${e(a.scheduledTime || '')}</td>
-        <td>${window.OBMS_UI.renderStatusBadge(st)}</td>
+        <td class="text-nowrap">${e(dateVal)} ${e(timeVal)}</td>
+        <td class="text-nowrap">${window.OBMS_UI.renderStatusBadge(st)}${isPastOpen ? ' <span class="badge bg-warning-subtle text-warning border ms-1">OVERDUE</span>' : ''}</td>
         <td class="small text-muted">${e(a.notes || '—')}</td>
         <td class="text-end"><div class="d-inline-flex gap-1 flex-wrap justify-content-end">${actions.join('') || '<span class="text-muted small">—</span>'}</div></td>
       </tr>
@@ -253,7 +279,7 @@ function renderAppointmentsTable() {
 
   container.innerHTML = `
     <div class="table-responsive">
-      <table class="obms-table">
+      <table class="obms-table obms-table-compact">
         <thead>
           <tr>
             <th>Donor</th>
@@ -355,22 +381,22 @@ function renderInventoryTable() {
 
     return `
       <tr>
-        <td class="font-monospace small">${e(item.batchNumber || item.id)}</td>
-        <td>${e(getBankName(item.bloodBankId))}</td>
-        <td>${window.OBMS_UI.renderBloodBadge(item.bloodGroup || item.blood_group || '—')}</td>
-        <td>${e(item.componentType || item.component || 'Whole Blood')}</td>
-        <td class="fw-bold">${e(String(qty))}</td>
-        <td>${window.OBMS_UI.renderStatusBadge(st)}</td>
-        <td><span class="badge bg-light text-dark border">${e(tti)}</span></td>
-        <td>${e(item.expiryDate ? String(item.expiryDate).slice(0, 10) : '—')}</td>
-        <td class="text-end"><div class="d-inline-flex gap-1">${actions.join('') || '<span class="text-muted small">—</span>'}</div></td>
+        <td class="font-monospace small"><span class="d-inline-block text-truncate" style="max-width:110px;" title="${e(item.batchNumber || item.id)}">${e(item.batchNumber || item.id)}</span></td>
+        <td class="small">${e(getBankName(item.bloodBankId))}</td>
+        <td class="text-nowrap">${window.OBMS_UI.renderBloodBadge(item.bloodGroup || item.blood_group || '—')}</td>
+        <td class="small text-nowrap">${e(item.componentType || item.component || 'Whole Blood')}</td>
+        <td class="fw-bold text-nowrap">${e(String(qty))}</td>
+        <td class="text-nowrap">${window.OBMS_UI.renderStatusBadge(st)}</td>
+        <td class="text-nowrap"><span class="badge bg-light text-dark border">${e(tti)}</span></td>
+        <td class="small text-nowrap">${e(item.expiryDate ? String(item.expiryDate).slice(0, 10) : '—')}</td>
+        <td class="text-end text-nowrap"><div class="d-inline-flex gap-1">${actions.join('') || '<span class="text-muted small">—</span>'}</div></td>
       </tr>
     `;
   }).join('');
 
   container.innerHTML = `
     <div class="table-responsive">
-      <table class="obms-table">
+      <table class="obms-table obms-table-compact">
         <thead>
           <tr>
             <th>Batch / ID</th>
@@ -409,29 +435,29 @@ function renderRequestsTable() {
     const actions = [];
 
     if (st === 'PENDING') {
-      actions.push(`<button type="button" class="btn btn-xs btn-outline-primary py-0 px-2" onclick="staffUpdateRequest('${safeId}', 'APPROVED')">Approve</button>`);
-      actions.push(`<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" onclick="staffUpdateRequest('${safeId}', 'REJECTED')">Reject</button>`);
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-primary" onclick="staffUpdateRequest('${safeId}', 'APPROVED')">Approve</button>`);
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-danger" onclick="staffUpdateRequest('${safeId}', 'REJECTED')">Reject</button>`);
     } else if (st === 'APPROVED') {
-      actions.push(`<button type="button" class="btn btn-xs btn-outline-success py-0 px-2" onclick="staffUpdateRequest('${safeId}', 'FULFILLED')">Fulfill</button>`);
-      actions.push(`<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" onclick="staffUpdateRequest('${safeId}', 'REJECTED')">Reject</button>`);
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-success" onclick="staffUpdateRequest('${safeId}', 'FULFILLED')">Fulfill</button>`);
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-danger" onclick="staffUpdateRequest('${safeId}', 'REJECTED')">Reject</button>`);
     }
 
     return `
       <tr>
-        <td class="font-monospace small">${e(r.id)}</td>
-        <td><span class="fw-semibold">${e(r.patientName || 'Patient')}</span><div class="small text-muted">${e(r.hospitalName || r.hospital || '—')}</div></td>
-        <td>${window.OBMS_UI.renderBloodBadge(r.bloodGroup || r.blood_group || '—')}</td>
-        <td class="fw-bold">${e(String(r.unitsNeeded ?? r.unitsRequired ?? r.units ?? 1))}</td>
-        <td>${window.OBMS_UI.renderUrgencyBadge(r.urgency || 'MEDIUM')}</td>
-        <td>${window.OBMS_UI.renderStatusBadge(st)}</td>
-        <td class="text-end"><div class="d-inline-flex gap-1">${actions.join('') || '<span class="text-muted small">—</span>'}</div></td>
+        <td class="font-monospace small"><span class="d-inline-block text-truncate" style="max-width:110px;" title="${e(r.id)}">${e(r.id)}</span></td>
+        <td><span class="fw-semibold">${e(r.patientName || r.recipient_name || 'Requester not listed')}</span><div class="small text-muted">${e(r.hospitalName || r.hospital || 'Hospital not specified')}</div></td>
+        <td class="text-nowrap">${window.OBMS_UI.renderBloodBadge(r.bloodGroup || r.blood_group || '—')}</td>
+        <td class="fw-bold text-nowrap">${e(String(r.unitsNeeded ?? r.unitsRequired ?? r.units ?? 1))}</td>
+        <td class="text-nowrap">${window.OBMS_UI.renderUrgencyBadge(r.urgency || 'MEDIUM')}</td>
+        <td class="text-nowrap">${window.OBMS_UI.renderStatusBadge(st)}</td>
+        <td class="text-end text-nowrap"><div class="d-inline-flex gap-1">${actions.join('') || '<span class="text-muted small">—</span>'}</div></td>
       </tr>
     `;
   }).join('');
 
   container.innerHTML = `
     <div class="table-responsive">
-      <table class="obms-table">
+      <table class="obms-table obms-table-compact">
         <thead>
           <tr>
             <th>Request ID</th>

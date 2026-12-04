@@ -35,17 +35,20 @@ async function apiRequest(endpoint, options = {}) {
     ...(options.headers || {})
   };
 
-  // Refresh Firebase ID token if active, otherwise read stored JWT
-  let token = localStorage.getItem('obms_token');
-  if (
-    typeof window !== 'undefined' &&
-    window.OBMS_AUTH &&
-    typeof window.OBMS_AUTH.getFreshToken === 'function'
-  ) {
-    try {
-      const fresh = await window.OBMS_AUTH.getFreshToken();
-      if (fresh) token = fresh;
-    } catch (_) {}
+  // Refresh Firebase ID token only on authenticated requests (prevents circular loop on /auth/config)
+  let token = null;
+  if (!options.skipAuth) {
+    token = localStorage.getItem('obms_token');
+    if (
+      typeof window !== 'undefined' &&
+      window.OBMS_AUTH &&
+      typeof window.OBMS_AUTH.getFreshToken === 'function'
+    ) {
+      try {
+        const fresh = await window.OBMS_AUTH.getFreshToken();
+        if (fresh) token = fresh;
+      } catch (_) {}
+    }
   }
 
   if (token) {
@@ -101,8 +104,26 @@ async function apiRequest(endpoint, options = {}) {
       }
     }
 
+    let retryAfterSeconds = null;
     if (response.status === 429) {
-      errorMsg = (data && data.message) || 'Too many requests. Please wait a moment and try again.';
+      const retryHeader = response.headers.get('Retry-After');
+      const resetHeader = response.headers.get('X-RateLimit-Reset');
+      if (retryHeader && /^\d+$/.test(retryHeader.trim())) {
+        retryAfterSeconds = parseInt(retryHeader.trim(), 10);
+      } else if (resetHeader && /^\d+$/.test(resetHeader.trim())) {
+        retryAfterSeconds = Math.max(1, parseInt(resetHeader.trim(), 10) - Math.floor(Date.now() / 1000));
+      }
+
+      const baseMsg = (data && data.message) || 'Too many requests. Please wait a moment and try again.';
+      if (retryAfterSeconds && retryAfterSeconds > 0) {
+        const waitText =
+          retryAfterSeconds >= 60
+            ? `${Math.ceil(retryAfterSeconds / 60)} minute(s)`
+            : `${retryAfterSeconds} second(s)`;
+        errorMsg = `${baseMsg} Retry after ${waitText}.`;
+      } else {
+        errorMsg = baseMsg;
+      }
     }
 
     // Handle expired/revoked session on authenticated routes
@@ -115,6 +136,12 @@ async function apiRequest(endpoint, options = {}) {
       if (!isAuthPage && localStorage.getItem('obms_token')) {
         localStorage.removeItem('obms_token');
         localStorage.removeItem('obms_user');
+        if (window.OBMS_AUTH && typeof window.OBMS_AUTH.getFirebaseAuth === 'function') {
+          const fbAuth = window.OBMS_AUTH.getFirebaseAuth();
+          if (fbAuth && typeof fbAuth.signOut === 'function') {
+            fbAuth.signOut().catch(() => {});
+          }
+        }
         const prefix = path.includes('/pages/') ? '' : 'pages/';
         window.location.href = `${prefix}login.html?reason=session_expired`;
       }
@@ -123,6 +150,10 @@ async function apiRequest(endpoint, options = {}) {
     const error = new Error(errorMsg);
     error.status = response.status;
     error.data = data;
+    if (response.status === 429) {
+      error.isRateLimited = true;
+      error.retryAfterSeconds = retryAfterSeconds;
+    }
     throw error;
   }
 
@@ -153,24 +184,25 @@ async function apiRequest(endpoint, options = {}) {
    Public & Health Endpoints
    ========================================================================== */
 async function getHealth() {
-  return await apiRequest('/health', { skipAuthRedirect: true });
+  return await apiRequest('/health', { skipAuth: true, skipAuthRedirect: true });
 }
 
 async function getPublicStats() {
-  return await apiRequest('/public/stats', { skipAuthRedirect: true });
+  return await apiRequest('/public/stats', { skipAuth: true, skipAuthRedirect: true });
 }
 
 /* ==========================================================================
    Authentication & User Endpoints
    ========================================================================== */
 async function getAuthConfig() {
-  return await apiRequest('/auth/config', { skipAuthRedirect: true });
+  return await apiRequest('/auth/config', { skipAuth: true, skipAuthRedirect: true });
 }
 
 async function login(credentials) {
   return await apiRequest('/auth/login', {
     method: 'POST',
     body: credentials,
+    skipAuth: true,
     skipAuthRedirect: true
   });
 }
@@ -179,6 +211,7 @@ async function register(userData) {
   return await apiRequest('/auth/register', {
     method: 'POST',
     body: userData,
+    skipAuth: true,
     skipAuthRedirect: true
   });
 }
@@ -194,6 +227,7 @@ async function forgotPassword(email) {
   return await apiRequest('/auth/forgot-password', {
     method: 'POST',
     body: { email },
+    skipAuth: true,
     skipAuthRedirect: true
   });
 }

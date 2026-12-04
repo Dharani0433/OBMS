@@ -1,8 +1,9 @@
 const { admin, db, assertDatabaseAvailable } = require('../config/firebase');
 const { sendSuccess, sendCreated, sendNotFound, sendBadRequest, sendForbidden } = require('../utils/response');
 const { toIsoString } = require('../services/authService');
-const { isAuthorizedForBloodBank, ROLES } = require('../middleware/roleMiddleware');
+const { isAuthorizedForBloodBank, ROLES, BLOOD_BANK_OPERATORS } = require('../middleware/roleMiddleware');
 const { recordAuditLog } = require('../services/auditService');
+const { isKnownTestFacility } = require('../utils/facilityUtils');
 
 const BLOOD_BANKS_COLLECTION = 'bloodBanks';
 const BLOOD_INVENTORY_COLLECTION = 'bloodInventory';
@@ -24,7 +25,7 @@ const getAvailableUnitsForBank = async (bankId) => {
     let totalUnits = 0;
     inventorySnapshot.forEach((doc) => {
       const data = doc.data();
-      if (data.screeningStatus === 'PENDING_SCREENING') return;
+      if (data.screeningStatus !== 'CLEARED') return;
       const expiry = data.expiryDate;
       const expDate = expiry
         ? typeof expiry.toDate === 'function'
@@ -68,6 +69,7 @@ const formatBloodBank = (docId, data, availableUnits = 0) => {
     operatingHours: data.operatingHours || null,
     isVerified: data.isVerified === true,
     verificationStatus: data.isVerified === true ? 'VERIFIED' : 'UNVERIFIED',
+    isTestFacility: isKnownTestFacility(docId, data),
     isActive: data.isActive !== false,
     availableUnits,
     available_units: availableUnits,
@@ -80,6 +82,7 @@ const getAllBloodBanks = async (req, res, next) => {
   try {
     assertDatabaseAvailable();
     const { city, state, status, search, verifiedOnly } = req.query;
+    const isOperator = Boolean(req.user && BLOOD_BANK_OPERATORS.includes(req.user.role));
 
     const snapshot = await db.collection(BLOOD_BANKS_COLLECTION).get();
     const bloodBanks = [];
@@ -89,6 +92,9 @@ const getAllBloodBanks = async (req, res, next) => {
 
       // Hide deactivated blood banks from public listings
       if (data.isActive === false) continue;
+
+      // Never present known fixture/test banks publicly as legitimate facilities
+      if (!isOperator && isKnownTestFacility(doc.id, data)) continue;
 
       if (verifiedOnly === 'true' && data.isVerified !== true) {
         continue;
@@ -135,6 +141,11 @@ const getBloodBankById = async (req, res, next) => {
       return sendNotFound(res, `Blood bank with ID ${id} not found`);
     }
 
+    const isOperator = Boolean(req.user && BLOOD_BANK_OPERATORS.includes(req.user.role));
+    if (!isOperator && isKnownTestFacility(doc.id, doc.data())) {
+      return sendNotFound(res, `Blood bank with ID ${id} not found`);
+    }
+
     const availableUnits = await getAvailableUnitsForBank(doc.id);
     const result = formatBloodBank(doc.id, doc.data(), availableUnits);
 
@@ -175,6 +186,14 @@ const createBloodBank = async (req, res, next) => {
       );
     }
 
+    const isTestBankName = isKnownTestFacility('', { name: name.trim() });
+    if (isTestBankName && isVerified === true) {
+      return sendBadRequest(
+        res,
+        'Known test or fixture blood banks cannot be marked as verified operational facilities.'
+      );
+    }
+
     const now = admin.firestore.Timestamp.now();
     const docRef = db.collection(BLOOD_BANKS_COLLECTION).doc();
     const bankId = docRef.id;
@@ -199,7 +218,7 @@ const createBloodBank = async (req, res, next) => {
       email: email ? String(email).trim().toLowerCase() : '',
       operatingStatus: String(operatingStatus || operating_status || 'OPEN').toUpperCase(),
       operatingHours: operatingHours || null,
-      isVerified: req.user.role === ROLES.ADMIN ? isVerified !== false : false,
+      isVerified: req.user.role === ROLES.ADMIN ? (!isTestBankName && isVerified !== false) : false,
       isActive: true,
       createdAt: now,
       updatedAt: now
@@ -287,7 +306,17 @@ const updateBloodBank = async (req, res, next) => {
 
     if (req.user.role === ROLES.ADMIN) {
       if (isActive !== undefined) updates.isActive = Boolean(isActive);
-      if (isVerified !== undefined) updates.isVerified = Boolean(isVerified);
+      if (isVerified !== undefined) {
+        const nextVerified = Boolean(isVerified);
+        const existingData = doc.data();
+        if (nextVerified && isKnownTestFacility(doc.id, { ...existingData, name: name ? name.trim() : existingData.name })) {
+          return sendBadRequest(
+            res,
+            'Known test or fixture blood banks cannot be marked as verified operational facilities.'
+          );
+        }
+        updates.isVerified = nextVerified;
+      }
     }
 
     if (address !== undefined) {

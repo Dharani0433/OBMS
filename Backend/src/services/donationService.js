@@ -3,6 +3,7 @@ const { normalizeComponentType } = require('./inventoryService');
 const { toIsoString } = require('./authService');
 const { recordAuditLog } = require('./auditService');
 const { isAuthorizedForBloodBank, ROLES } = require('../middleware/roleMiddleware');
+const { isKnownTestFacility } = require('../utils/facilityUtils');
 
 const DONATIONS_COLLECTION = 'donations';
 const DONORS_COLLECTION = 'donors';
@@ -20,15 +21,20 @@ const ALLOWED_DONATION_TRANSITIONS = {
 };
 
 const formatDonation = (docId, data, donorInfo = null, bankInfo = null) => {
+  const rawDate = data.donationDate || data.scheduledDate;
   const donationDate =
-    data.donationDate && typeof data.donationDate.toDate === 'function'
-      ? data.donationDate.toDate()
-      : data.donationDate
-      ? new Date(data.donationDate)
+    rawDate && typeof rawDate.toDate === 'function'
+      ? rawDate.toDate()
+      : rawDate
+      ? new Date(rawDate)
       : null;
 
-  const status = data.donationStatus || data.status || 'SCHEDULED';
+  const status = String(data.donationStatus || data.status || 'SCHEDULED').toUpperCase();
   const qty = Number(data.quantity || data.units || 1);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const validDate = donationDate && !Number.isNaN(donationDate.getTime()) ? donationDate : null;
+  const isOverdue = Boolean(validDate && validDate < today && status === 'SCHEDULED');
 
   return {
     id: docId,
@@ -43,10 +49,11 @@ const formatDonation = (docId, data, donorInfo = null, bankInfo = null) => {
     component: data.componentType || 'Whole Blood',
     quantity: qty,
     units: qty,
-    donationDate: donationDate ? donationDate.toISOString().split('T')[0] : null,
-    donation_date: donationDate ? donationDate.toISOString().split('T')[0] : null,
+    donationDate: validDate ? validDate.toISOString().split('T')[0] : null,
+    donation_date: validDate ? validDate.toISOString().split('T')[0] : null,
     donationStatus: status,
     status,
+    isOverdue,
     inventoryId: data.inventoryId || null,
     inventoryStatus: data.inventoryStatus || null,
     appointmentId: data.appointmentId || null,
@@ -163,14 +170,28 @@ const resolveActiveBloodBank = async (rawBankInput) => {
     throw err;
   }
 
-  const directDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(input).get();
-  if (directDoc.exists) {
-    const data = directDoc.data();
+  const validateOperationalBank = (docId, data) => {
     if (data.isActive === false) {
-      const err = new Error(`Blood bank ${input} is currently inactive`);
+      const err = new Error(`Blood bank ${docId} is currently inactive`);
       err.statusCode = 400;
       throw err;
     }
+    if (isKnownTestFacility(docId, data)) {
+      const err = new Error('Test fixture facilities cannot be used for donation recording.');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (data.isVerified !== true) {
+      const err = new Error(`Blood bank '${data.name || docId}' is unverified and cannot record operational donations.`);
+      err.statusCode = 400;
+      throw err;
+    }
+  };
+
+  const directDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(input).get();
+  if (directDoc.exists) {
+    const data = directDoc.data();
+    validateOperationalBank(directDoc.id, data);
     return { id: directDoc.id, data };
   }
 
@@ -182,11 +203,7 @@ const resolveActiveBloodBank = async (rawBankInput) => {
   if (!nameSnap.empty) {
     const matched = nameSnap.docs[0];
     const data = matched.data();
-    if (data.isActive === false) {
-      const err = new Error(`Blood bank ${data.name} is currently inactive`);
-      err.statusCode = 400;
-      throw err;
-    }
+    validateOperationalBank(matched.id, data);
     return { id: matched.id, data };
   }
 

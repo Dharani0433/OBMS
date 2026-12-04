@@ -2,10 +2,26 @@ const { auth, db, hasConfiguredCredentials } = require('../config/firebase');
 const { verifyToken } = require('../utils/jwt');
 const { sendUnauthorized, sendForbidden } = require('../utils/response');
 
+const isFirebaseAuthEnabledEnv = () =>
+  String(process.env.FIREBASE_AUTH_ENABLED || '').toLowerCase() === 'true';
+
+const isFirebaseAuthRuntimeReady = () =>
+  Boolean(
+    auth &&
+      typeof auth.verifyIdToken === 'function' &&
+      (hasConfiguredCredentials() || Boolean(process.env.FIREBASE_AUTH_EMULATOR_HOST))
+  );
+
+const isFirebaseAuthPrimary = () => {
+  if (!isFirebaseAuthEnabledEnv()) return false;
+  const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+  return isProd || isFirebaseAuthRuntimeReady();
+};
+
 /**
  * Authenticate requests using:
- * 1. Firebase Authentication ID Token (when Firebase Auth is configured)
- * 2. Application HS256 JWT Bearer Token
+ * 1. Firebase Authentication ID Token (primary and sole mechanism when FIREBASE_AUTH_ENABLED=true in cloud/emulator/production)
+ * 2. Application HS256 JWT Bearer Token (only when Firebase Authentication is not enabled)
  *
  * When a user record exists in Firestore `users`, role, active status, tokenVersion,
  * verification status, and assigned bloodBankId are loaded authoritatively from the database.
@@ -25,25 +41,55 @@ const authMiddleware = async (req, res, next) => {
   const token = parts[1];
   let authenticatedPrincipal = null;
 
-  // Strategy 1: Firebase Authentication ID token (only when cloud/emulator auth is configured)
-  if (auth && typeof auth.verifyIdToken === 'function' && hasConfiguredCredentials()) {
+  const firebaseRuntimeReady = isFirebaseAuthRuntimeReady();
+  const firebasePrimary = isFirebaseAuthPrimary();
+
+  if (firebasePrimary && !firebaseRuntimeReady) {
+    return sendUnauthorized(
+      res,
+      'Firebase Authentication is enabled but Firebase Auth runtime credentials are unavailable.'
+    );
+  }
+
+  // Strategy 1: Firebase Authentication ID token (Cloud credentials or Auth Emulator)
+  if (firebaseRuntimeReady) {
     try {
       const decodedFirebase = await auth.verifyIdToken(token, true);
       authenticatedPrincipal = {
         id: String(decodedFirebase.uid),
         uid: String(decodedFirebase.uid),
         email: decodedFirebase.email || null,
+        emailVerified: Boolean(decodedFirebase.email_verified),
         role: decodedFirebase.role ? String(decodedFirebase.role).toUpperCase() : null,
         name: decodedFirebase.name || decodedFirebase.email || null,
         authProvider: 'firebase'
       };
-    } catch (_) {
-      // Fall through to Strategy 2 (application JWT)
+    } catch (fbErr) {
+      if (fbErr && fbErr.code === 'auth/id-token-revoked') {
+        return sendUnauthorized(res, 'Firebase session has been revoked. Please log in again.');
+      }
+      if (fbErr && fbErr.code === 'auth/id-token-expired') {
+        return sendUnauthorized(res, 'Firebase session has expired. Please log in again.');
+      }
+      if (firebasePrimary) {
+        return sendUnauthorized(
+          res,
+          'Invalid Firebase ID token. Legacy JWT authentication is disabled while Firebase Authentication is enabled.'
+        );
+      }
+      // Fall through to Strategy 2 only when Firebase Auth is not configured as primary
     }
   }
 
-  // Strategy 2: Application HS256 JWT
+  // Strategy 2: Application HS256 JWT (strictly prohibited when Firebase Auth is primary)
   if (!authenticatedPrincipal) {
+    if (firebasePrimary) {
+      return sendUnauthorized(
+        res,
+        'Firebase ID token required. Legacy JWT authentication is disabled.'
+      );
+    }
+
     try {
       const decodedJwt = verifyToken(token);
       const userId = decodedJwt.id || decodedJwt.uid;
@@ -68,10 +114,45 @@ const authMiddleware = async (req, res, next) => {
     }
   }
 
+  // Server-side email verification enforcement for Firebase Auth ID tokens
+  const enforceEmailVerification =
+    authenticatedPrincipal.authProvider === 'firebase' &&
+    isFirebaseAuthEnabledEnv() &&
+    String(process.env.FIREBASE_REQUIRE_EMAIL_VERIFICATION ?? 'true').toLowerCase() !== 'false';
+
+  if (enforceEmailVerification && !authenticatedPrincipal.emailVerified) {
+    const reqPath = String(req.originalUrl || req.url || req.path || '').split('?')[0];
+    const isInitialSyncRoute =
+      req.method === 'POST' &&
+      (reqPath === '/api/auth/firebase-sync' ||
+        (req.baseUrl === '/api/auth' && req.path === '/firebase-sync'));
+    const isLogoutRoute =
+      req.method === 'POST' &&
+      (reqPath === '/api/auth/logout' ||
+        (req.baseUrl === '/api/auth' && req.path === '/logout'));
+
+    if (!isInitialSyncRoute && !isLogoutRoute) {
+      return sendForbidden(
+        res,
+        'Email address is not verified. Please verify your email address before accessing OBMS.'
+      );
+    }
+  }
+
   // Authoritative lookup against Firestore `users` collection
   if (db) {
     try {
-      const userDoc = await db.collection('users').doc(authenticatedPrincipal.id).get();
+      let userDoc = await db.collection('users').doc(authenticatedPrincipal.id).get();
+      if (!userDoc.exists && authenticatedPrincipal.authProvider === 'firebase') {
+        const linkedSnap = await db
+          .collection('users')
+          .where('firebaseUid', '==', authenticatedPrincipal.id)
+          .limit(1)
+          .get();
+        if (!linkedSnap.empty) {
+          userDoc = linkedSnap.docs[0];
+        }
+      }
       if (userDoc.exists) {
         const userData = userDoc.data();
 
@@ -94,9 +175,10 @@ const authMiddleware = async (req, res, next) => {
         }
 
         req.user = {
-          id: authenticatedPrincipal.id,
-          uid: authenticatedPrincipal.id,
+          id: userDoc.id,
+          uid: authenticatedPrincipal.uid,
           email: userData.email || authenticatedPrincipal.email,
+          emailVerified: authenticatedPrincipal.emailVerified ?? Boolean(userData.isVerified),
           role: String(userData.role || authenticatedPrincipal.role || 'DONOR').toUpperCase(),
           name: userData.name || authenticatedPrincipal.name,
           isActive: userData.isActive !== false,
@@ -165,5 +247,8 @@ const optionalAuthMiddleware = async (req, res, next) => {
 
 module.exports = Object.assign(authMiddleware, {
   authMiddleware,
-  optionalAuthMiddleware
+  optionalAuthMiddleware,
+  isFirebaseAuthEnabledEnv,
+  isFirebaseAuthRuntimeReady,
+  isFirebaseAuthPrimary
 });

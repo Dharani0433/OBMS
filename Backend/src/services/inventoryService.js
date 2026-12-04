@@ -66,23 +66,111 @@ const computeInventoryStatus = (quantity, expiryDate, currentStatus = 'AVAILABLE
 };
 
 /**
+ * Authoritative single-source classification of an inventory record across stats, summaries, and tables.
+ */
+const classifyInventoryRecord = (data, refToday = null) => {
+  const today = refToday ? new Date(refToday) : new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const qty = Number(data?.unitsAvailable ?? data?.quantity ?? 0) || 0;
+  const rawStatus = String(data?.rawStatus || data?.status || 'AVAILABLE').toUpperCase();
+  const screeningStatus = String(data?.screeningStatus || 'PENDING_SCREENING').toUpperCase();
+  const expiryDate =
+    data?.expiryDate instanceof Date
+      ? data.expiryDate
+      : data?.expiryDate && typeof data.expiryDate.toDate === 'function'
+      ? data.expiryDate.toDate()
+      : data?.expiryDate
+      ? new Date(data.expiryDate)
+      : null;
+
+  const validExpiry = expiryDate && !Number.isNaN(expiryDate.getTime()) ? expiryDate : null;
+  const isExpired = Boolean(data?.isExpired) || Boolean(validExpiry && validExpiry < today) || rawStatus === 'EXPIRED';
+  const effectiveStatus = computeInventoryStatus(qty, validExpiry, rawStatus);
+  const isQuarantinedOrUnscreened =
+    rawStatus === 'QUARANTINE' ||
+    rawStatus === 'PENDING_SCREENING' ||
+    (rawStatus !== 'USED' && rawStatus !== 'DISCARDED' && screeningStatus !== 'CLEARED');
+
+  let bucket = 'OTHER';
+  if (!isExpired && rawStatus === 'AVAILABLE' && screeningStatus === 'CLEARED') {
+    bucket = 'CLEARED_AVAILABLE';
+  } else if (!isExpired && (rawStatus === 'QUARANTINE' || rawStatus === 'PENDING_SCREENING' || (rawStatus === 'AVAILABLE' && screeningStatus !== 'CLEARED'))) {
+    bucket = 'ACTIVE_QUARANTINED';
+  } else if (isExpired && isQuarantinedOrUnscreened) {
+    bucket = 'EXPIRED_QUARANTINED';
+  } else if (isExpired && rawStatus !== 'USED' && rawStatus !== 'DISCARDED') {
+    bucket = 'EXPIRED_CLEARED';
+  }
+
+  return {
+    qty,
+    rawStatus,
+    screeningStatus,
+    expiryDate: validExpiry,
+    isExpired,
+    effectiveStatus,
+    isQuarantinedOrUnscreened,
+    bucket
+  };
+};
+
+/**
+ * Authoritative summary aggregation across an inventory snapshot or array of records.
+ */
+const summarizeInventoryRecords = (records = []) => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const summary = {
+    clearedAvailableUnits: 0,
+    clearedAvailableBatches: 0,
+    activeQuarantinedUnits: 0,
+    activeQuarantinedBatches: 0,
+    expiredQuarantinedUnits: 0,
+    expiredQuarantinedBatches: 0,
+    expiredClearedUnits: 0,
+    expiredClearedBatches: 0,
+    expiredBloodUnits: 0,
+    expiredBatches: 0
+  };
+
+  records.forEach((doc) => {
+    const data = typeof doc?.data === 'function' ? doc.data() : doc;
+    if (!data) return;
+    const c = classifyInventoryRecord(data, today);
+    if (c.bucket === 'CLEARED_AVAILABLE') {
+      summary.clearedAvailableBatches++;
+      summary.clearedAvailableUnits += c.qty;
+    } else if (c.bucket === 'ACTIVE_QUARANTINED') {
+      summary.activeQuarantinedBatches++;
+      summary.activeQuarantinedUnits += c.qty;
+    } else if (c.bucket === 'EXPIRED_QUARANTINED') {
+      summary.expiredQuarantinedBatches++;
+      summary.expiredQuarantinedUnits += c.qty;
+    } else if (c.bucket === 'EXPIRED_CLEARED') {
+      summary.expiredClearedBatches++;
+      summary.expiredClearedUnits += c.qty;
+    }
+  });
+
+  summary.expiredBloodUnits = summary.expiredQuarantinedUnits + summary.expiredClearedUnits;
+  summary.expiredBatches = summary.expiredQuarantinedBatches + summary.expiredClearedBatches;
+  return summary;
+};
+
+/**
  * Format inventory document with both Firestore schema and backward-compatible properties
  */
 const formatInventory = (docId, data, bankInfo = null) => {
-  const expiryDate =
-    data.expiryDate && typeof data.expiryDate.toDate === 'function'
-      ? data.expiryDate.toDate()
-      : data.expiryDate
-      ? new Date(data.expiryDate)
-      : null;
   const collectedDate =
     data.collectedDate && typeof data.collectedDate.toDate === 'function'
       ? data.collectedDate.toDate()
       : data.collectedDate
       ? new Date(data.collectedDate)
       : null;
-  const qty = Number(data.quantity) || 0;
-  const status = computeInventoryStatus(qty, expiryDate, data.status);
+  const classified = classifyInventoryRecord(data);
+  const { qty, rawStatus, screeningStatus, expiryDate, isExpired, isQuarantinedOrUnscreened, effectiveStatus: status, bucket } = classified;
 
   return {
     id: docId,
@@ -100,11 +188,15 @@ const formatInventory = (docId, data, bankInfo = null) => {
     batchNumber: data.batchNumber || null,
     ttiStatus: data.ttiStatus || null,
     screeningNotes: data.screeningNotes || null,
-    screeningStatus: data.screeningStatus || (status === 'QUARANTINE' ? 'PENDING_SCREENING' : 'CLEARED'),
+    screeningStatus,
     collectedDate: collectedDate ? collectedDate.toISOString().split('T')[0] : null,
     collection_date: collectedDate ? collectedDate.toISOString().split('T')[0] : null,
     expiryDate: expiryDate ? expiryDate.toISOString().split('T')[0] : null,
     expiry_date: expiryDate ? expiryDate.toISOString().split('T')[0] : null,
+    rawStatus,
+    isExpired,
+    isQuarantinedOrUnscreened,
+    inventoryBucket: bucket,
     status,
     blood_bank_name: bankInfo ? bankInfo.name : null,
     blood_bank_city: bankInfo ? bankInfo.city : null,
@@ -159,9 +251,9 @@ const getAllInventory = async (filters = {}) => {
       if (formatted.componentType !== normFilterComp) return;
     }
 
-    // Strict public availability filter: exclude expired, quarantined, discarded, used, and unverified/inactive bank stock
+    // Strict public availability filter: exclude expired, quarantined, unscreened, discarded, used, and unverified/inactive bank stock
     if (filters.publicOnly) {
-      if (formatted.status !== 'AVAILABLE' || formatted.screeningStatus === 'PENDING_SCREENING') {
+      if (formatted.status !== 'AVAILABLE' || formatted.screeningStatus !== 'CLEARED') {
         return;
       }
       if (!bank || bank.isActive === false || bank.isVerified !== true) {
@@ -172,7 +264,8 @@ const getAllInventory = async (filters = {}) => {
         formatted.status === 'EXPIRED' ||
         formatted.status === 'QUARANTINE' ||
         formatted.status === 'PENDING_SCREENING' ||
-        formatted.status === 'DISCARDED'
+        formatted.status === 'DISCARDED' ||
+        formatted.screeningStatus !== 'CLEARED'
       ) {
         return;
       }
@@ -555,5 +648,7 @@ module.exports = {
   deleteInventory,
   computeInventoryStatus,
   normalizeComponentType,
+  classifyInventoryRecord,
+  summarizeInventoryRecords,
   formatInventory
 };

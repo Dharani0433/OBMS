@@ -16,7 +16,7 @@ const {
   assertDatabaseAvailable
 } = require('./config/firebase');
 const { notFoundHandler, errorHandler } = require('./middleware/errorMiddleware');
-const { securityHeaders, apiRateLimiter } = require('./middleware/rateLimitMiddleware');
+const { securityHeaders, apiRateLimiter, bootstrapRateLimiter } = require('./middleware/rateLimitMiddleware');
 
 // Import route modules
 const authRoutes = require('./routes/authRoutes');
@@ -35,16 +35,28 @@ const app = express();
 app.disable('x-powered-by');
 app.use(securityHeaders);
 
-// Middleware: CORS Configuration
-const allowedOrigin = process.env.FRONTEND_URL || 'http://localhost:5500';
+// Middleware: CORS Configuration (supports comma-separated FRONTEND_URL origins in production)
+const rawFrontendUrl = process.env.FRONTEND_URL || 'http://localhost:5500';
+const productionAllowedOrigins = rawFrontendUrl
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter((o) => o && o !== '*');
+
 const corsOptions = {
   origin: process.env.NODE_ENV === 'production'
-    ? allowedOrigin
+    ? (origin, callback) => {
+        if (!origin) return callback(null, true);
+        const norm = String(origin).trim().replace(/\/+$/, '');
+        if (productionAllowedOrigins.includes(norm)) {
+          return callback(null, true);
+        }
+        return callback(new Error('Blocked by CORS policy'));
+      }
     : (origin, callback) => {
         if (
           !origin ||
           origin === 'null' ||
-          origin === allowedOrigin ||
+          productionAllowedOrigins.includes(String(origin).trim().replace(/\/+$/, '')) ||
           origin.startsWith('http://localhost') ||
           origin.startsWith('http://127.0.0.1')
         ) {
@@ -55,7 +67,8 @@ const corsOptions = {
       },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  exposedHeaders: ['Retry-After', 'X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-RateLimit-Reset']
 };
 
 app.use(cors(corsOptions));
@@ -64,11 +77,11 @@ app.use(cors(corsOptions));
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
-// General API rate limit
+// General API rate limit (excludes OPTIONS and bootstrap read endpoints handled by bootstrapRateLimiter)
 app.use('/api', apiRateLimiter);
 
 // Health Check Endpoint (accurately reports mode and connectivity; fails with 503 when cloud/emulator DB is unavailable)
-app.get('/api/health', async (req, res) => {
+app.get('/api/health', bootstrapRateLimiter, async (req, res) => {
   const databaseMode = getDatabaseMode();
   const firestoreStatus = await getFirestoreConnectionStatus();
   const isHealthy =
@@ -116,7 +129,7 @@ app.get('/api/public/stats', async (req, res, next) => {
     let availableBloodUnits = 0;
     invSnap.forEach((doc) => {
       const inv = doc.data();
-      if (inv.screeningStatus === 'PENDING_SCREENING') return;
+      if (inv.screeningStatus !== 'CLEARED') return;
       if (!verifiedBankIds.has(inv.bloodBankId)) return;
       const exp =
         inv.expiryDate && typeof inv.expiryDate.toDate === 'function'

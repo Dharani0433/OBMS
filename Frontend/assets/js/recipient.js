@@ -14,13 +14,14 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 async function loadRecipientData() {
+  const prevScrollY = window.scrollY;
   const currentReqContainer = document.getElementById('recipientCurrentRequests');
   const historyContainer = document.getElementById('recipientRequestHistory');
   const inventorySnapshot = document.getElementById('recipientBloodAvailability');
 
-  if (currentReqContainer) window.OBMS_UI.UIState.renderLoading(currentReqContainer, 'Loading active requests...');
-  if (historyContainer) window.OBMS_UI.UIState.renderLoading(historyContainer, 'Loading request history...');
-  if (inventorySnapshot) window.OBMS_UI.UIState.renderLoading(inventorySnapshot, 'Loading verified stock...');
+  if (currentReqContainer && !currentReqContainer.innerHTML.trim()) window.OBMS_UI.UIState.renderLoading(currentReqContainer, 'Loading active requests...');
+  if (historyContainer && !historyContainer.innerHTML.trim()) window.OBMS_UI.UIState.renderLoading(historyContainer, 'Loading request history...');
+  if (inventorySnapshot && !inventorySnapshot.innerHTML.trim()) window.OBMS_UI.UIState.renderLoading(inventorySnapshot, 'Loading verified stock...');
 
   try {
     const [profile, requests, inventory] = await Promise.all([
@@ -61,6 +62,9 @@ async function loadRecipientData() {
     if (window.OBMS_UI.refreshNotifications) {
       window.OBMS_UI.refreshNotifications();
     }
+    if (prevScrollY > 0) {
+      requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
+    }
   } catch (error) {
     if (currentReqContainer) {
       window.OBMS_UI.UIState.renderError(currentReqContainer, 'Unable to load requests', error.message, loadRecipientData);
@@ -93,17 +97,17 @@ function renderActiveRequests(requests) {
       const st = String(r.requestStatus || r.status || 'PENDING').toUpperCase();
       return `
         <tr>
-          <td><strong>${esc(r.id)}</strong></td>
-          <td>${window.OBMS_UI.renderBloodBadge(r.bloodGroup)}</td>
-          <td>${esc(r.componentType || r.component || 'Whole Blood')}</td>
-          <td><span class="badge bg-light text-dark border">${esc(r.requiredQuantity || r.units || 1)} Unit(s)</span></td>
-          <td>${esc(r.hospital || '—')}</td>
-          <td>${esc(r.bloodBankName || r.bloodBankId || 'Any Verified Bank')}</td>
-          <td>${window.OBMS_UI.renderUrgencyBadge(r.urgency)}</td>
-          <td>${window.OBMS_UI.renderStatusBadge(st)}</td>
+          <td class="font-monospace small"><span class="d-inline-block text-truncate fw-semibold" style="max-width:96px;" title="${esc(r.id)}">${esc(r.id)}</span></td>
+          <td class="text-nowrap">${window.OBMS_UI.renderBloodBadge(r.bloodGroup)}</td>
+          <td class="small text-nowrap">${esc(r.componentType || r.component || 'Whole Blood')}</td>
+          <td class="text-nowrap"><span class="badge bg-light text-dark border">${esc(r.requiredQuantity || r.units || 1)} Unit(s)</span></td>
+          <td class="small">${esc(r.hospital || '—')}</td>
+          <td class="small">${esc(r.bloodBankName || r.bloodBankId || 'Any Verified Bank')}</td>
+          <td class="text-nowrap">${window.OBMS_UI.renderUrgencyBadge(r.urgency)}</td>
+          <td class="text-nowrap">${window.OBMS_UI.renderStatusBadge(st)}</td>
           <td style="text-align:right;white-space:nowrap;">
-            <button type="button" class="btn-blood-ghost btn-sm recip-detail-btn" data-id="${esc(r.id)}">Details</button>
-            <button type="button" class="btn-blood-ghost btn-sm text-danger recip-cancel-btn" data-id="${esc(r.id)}">Cancel</button>
+            <button type="button" class="btn btn-table-action btn-outline-secondary recip-detail-btn" data-id="${esc(r.id)}">Details</button>
+            <button type="button" class="btn btn-table-action btn-outline-danger recip-cancel-btn" data-id="${esc(r.id)}">Cancel</button>
           </td>
         </tr>
       `;
@@ -112,7 +116,7 @@ function renderActiveRequests(requests) {
 
   container.innerHTML = `
     <div class="table-responsive">
-      <table class="obms-table">
+      <table class="obms-table obms-table-compact">
         <thead>
           <tr>
             <th>Request ID</th>
@@ -153,15 +157,15 @@ function renderRequestHistory(requests) {
       const st = String(r.requestStatus || r.status || '').toUpperCase();
       return `
         <tr>
-          <td>${esc(r.required_date || (r.requestedAt ? r.requestedAt.split('T')[0] : '—'))}</td>
-          <td><strong>${esc(r.id)}</strong></td>
-          <td>${window.OBMS_UI.renderBloodBadge(r.bloodGroup)}</td>
-          <td>${esc(r.componentType || r.component || 'Whole Blood')}</td>
-          <td>${esc(r.requiredQuantity || r.units || 1)} Unit(s)</td>
-          <td>${esc(r.hospital || '—')}</td>
-          <td>${window.OBMS_UI.renderStatusBadge(st)}</td>
-          <td style="text-align:right;">
-            <button type="button" class="btn-blood-ghost btn-sm recip-detail-btn" data-id="${esc(r.id)}">Details</button>
+          <td class="text-nowrap small">${esc(r.required_date || (r.requestedAt ? r.requestedAt.split('T')[0] : '—'))}</td>
+          <td class="font-monospace small"><span class="d-inline-block text-truncate fw-semibold" style="max-width:96px;" title="${esc(r.id)}">${esc(r.id)}</span></td>
+          <td class="text-nowrap">${window.OBMS_UI.renderBloodBadge(r.bloodGroup)}</td>
+          <td class="small text-nowrap">${esc(r.componentType || r.component || 'Whole Blood')}</td>
+          <td class="text-nowrap">${esc(r.requiredQuantity || r.units || 1)} Unit(s)</td>
+          <td class="small">${esc(r.hospital || '—')}</td>
+          <td class="text-nowrap">${window.OBMS_UI.renderStatusBadge(st)}</td>
+          <td style="text-align:right;" class="text-nowrap">
+            <button type="button" class="btn btn-table-action btn-outline-secondary recip-detail-btn" data-id="${esc(r.id)}">Details</button>
           </td>
         </tr>
       `;
@@ -170,7 +174,7 @@ function renderRequestHistory(requests) {
 
   container.innerHTML = `
     <div class="table-responsive">
-      <table class="obms-table">
+      <table class="obms-table obms-table-compact">
         <thead>
           <tr>
             <th>Date</th>
@@ -255,26 +259,36 @@ function renderInventorySnapshot(inventory) {
   }
 
   const cardsHtml = inventory
-    .slice(0, 6)
+    .filter((item) => String(item.status || '').toUpperCase() === 'AVAILABLE' && Number(item.availableUnits) > 0 && !/^(test|demo|sample|dummy)[_-]?bank/i.test(String(item.bloodBankId || '')))
+    .slice(0, 8)
     .map(
       (item) => `
-      <div style="background:#ffffff;border:1px solid var(--border-color);border-radius:var(--radius-sm);padding:0.75rem 1rem;display:flex;align-items:center;justify-content:space-between;">
-        <div>
+      <div style="background:#ffffff;border:1px solid var(--border-color);border-radius:var(--radius-sm);padding:0.7rem 0.9rem;display:flex;align-items:center;justify-content:space-between;gap:0.6rem;">
+        <div style="min-width:0;flex:1;">
           ${window.OBMS_UI.renderBloodBadge(item.bloodGroup)}
-          <div style="font-size:0.75rem;color:var(--text-muted);margin-top:2px;">${esc(item.componentType || item.component)}</div>
-          <div style="font-size:0.72rem;color:var(--text-light);">${esc(item.blood_bank_name || item.bloodBankId)}</div>
+          <div class="text-truncate" style="font-size:0.76rem;color:var(--text-secondary);font-weight:600;margin-top:3px;" title="${esc(item.componentType || item.component)}">${esc(item.componentType || item.component)}</div>
+          <div class="text-truncate" style="font-size:0.72rem;color:var(--text-muted);" title="${esc(item.blood_bank_name || item.bloodBankId)}">${esc(item.blood_bank_name || item.bloodBankId)}</div>
         </div>
-        <div style="text-align:right;">
+        <div style="text-align:right;flex-shrink:0;">
           <span style="font-weight:700;font-size:1.05rem;color:var(--text-primary);">${esc(item.availableUnits)}</span> <span style="font-size:0.75rem;color:var(--text-muted);">Units</span>
-          <div>${window.OBMS_UI.renderStatusBadge(item.status)}</div>
+          <div class="mt-1">${window.OBMS_UI.renderStatusBadge(item.status)}</div>
         </div>
       </div>
     `
     )
     .join('');
 
+  if (!cardsHtml) {
+    window.OBMS_UI.UIState.renderEmpty(
+      container,
+      'No Verified Stock Listed',
+      'No cleared units from verified blood banks are currently listed. Confirm availability directly with a blood bank.'
+    );
+    return;
+  }
+
   container.innerHTML = `
-    <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(230px, 1fr));gap:0.75rem;">
+    <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(220px, 1fr));gap:0.75rem;">
       ${cardsHtml}
     </div>
   `;

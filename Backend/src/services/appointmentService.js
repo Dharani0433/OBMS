@@ -2,6 +2,7 @@ const { admin, db, assertDatabaseAvailable } = require('../config/firebase');
 const { toIsoString } = require('./authService');
 const { recordAuditLog } = require('./auditService');
 const { isAuthorizedForBloodBank, ROLES } = require('../middleware/roleMiddleware');
+const { isKnownTestFacility } = require('../utils/facilityUtils');
 
 const APPOINTMENTS_COLLECTION = 'appointments';
 const USERS_COLLECTION = 'users';
@@ -27,15 +28,22 @@ const formatAppointment = (docId, data, donorInfo = null, bankInfo = null) => {
       ? new Date(data.appointmentDate)
       : null;
 
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const validDate = appointmentDate && !Number.isNaN(appointmentDate.getTime()) ? appointmentDate : null;
+  const st = String(data.appointmentStatus || data.status || 'BOOKED').toUpperCase();
+  const isOverdue = Boolean(validDate && validDate < today && ['BOOKED', 'SCHEDULED', 'CONFIRMED'].includes(st));
+
   return {
     id: docId,
     appointmentId: docId,
     donorId: data.donorId,
     bloodBankId: data.bloodBankId,
-    appointmentDate: appointmentDate ? appointmentDate.toISOString().split('T')[0] : null,
+    appointmentDate: validDate ? validDate.toISOString().split('T')[0] : null,
     appointmentTime: data.appointmentTime || '',
-    appointmentStatus: data.appointmentStatus || 'BOOKED',
-    status: data.appointmentStatus || 'BOOKED',
+    appointmentStatus: st,
+    status: st,
+    isOverdue,
     notes: data.notes || '',
     donorName: donorInfo ? donorInfo.name : null,
     donorPhone: donorInfo ? donorInfo.phone : null,
@@ -81,21 +89,44 @@ const createAppointment = async (
     throw error;
   }
 
-  // Validate blood bank existence & open/active status
+  // Validate blood bank existence, verification, non-test eligibility & open/active status
   const bankDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(chosenBankId).get();
   if (!bankDoc.exists || bankDoc.data().isActive === false) {
     const error = new Error(`Blood bank with ID ${chosenBankId} not found or inactive`);
     error.statusCode = 404;
     throw error;
   }
-  if (String(bankDoc.data().operatingStatus || '').toUpperCase() === 'CLOSED') {
-    const error = new Error(`Blood bank '${bankDoc.data().name}' is currently CLOSED for bookings`);
+  const bankData = bankDoc.data();
+  if (isKnownTestFacility(chosenBankId, bankData)) {
+    const error = new Error('Appointments cannot be scheduled at test fixture facilities.');
+    error.statusCode = 400;
+    throw error;
+  }
+  if (bankData.isVerified !== true) {
+    const error = new Error(`Blood bank '${bankData.name || chosenBankId}' is pending verification and cannot accept appointments.`);
+    error.statusCode = 400;
+    throw error;
+  }
+  if (String(bankData.operatingStatus || '').toUpperCase() === 'CLOSED') {
+    const error = new Error(`Blood bank '${bankData.name}' is currently CLOSED for bookings`);
     error.statusCode = 400;
     throw error;
   }
 
-  // Prevent duplicate active booking for same donor + bank + date + time
+  // Prevent booking appointments in the past or duplicate active booking for same donor + bank + date + time
   const apptDateObj = new Date(appointmentDate);
+  if (Number.isNaN(apptDateObj.getTime())) {
+    const error = new Error('Invalid appointmentDate format');
+    error.statusCode = 400;
+    throw error;
+  }
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  if (apptDateObj < today) {
+    const error = new Error('Appointment date cannot be in the past.');
+    error.statusCode = 400;
+    throw error;
+  }
   const dateKey = apptDateObj.toISOString().split('T')[0];
 
   const existingSnap = await db
@@ -297,6 +328,23 @@ const updateAppointment = async (id, updateData, actingUser = { id: 'SYSTEM', ro
       `Only authorized blood bank personnel may transition an appointment to '${targetStatus}'.`
     );
     error.statusCode = 403;
+    throw error;
+  }
+
+  // Prevent confirming a past appointment unless rescheduled to a valid future/current date
+  const effectiveApptDate = updateData.appointmentDate
+    ? new Date(updateData.appointmentDate)
+    : current.appointmentDate && typeof current.appointmentDate.toDate === 'function'
+    ? current.appointmentDate.toDate()
+    : current.appointmentDate
+    ? new Date(current.appointmentDate)
+    : null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  if (targetStatus === 'CONFIRMED' && effectiveApptDate && effectiveApptDate < today) {
+    const error = new Error('Cannot confirm a past appointment. Please reschedule or cancel it.');
+    error.statusCode = 400;
     throw error;
   }
 

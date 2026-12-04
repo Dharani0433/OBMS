@@ -27,11 +27,19 @@ async function loadInventory() {
       window.OBMS_API.getBloodBanks({ verifiedOnly: 'true' }).catch(() => [])
     ]);
 
-    inventoryItems = (data || []).filter(
-      (i) => String(i.status || '').toUpperCase() === 'AVAILABLE' && Number(i.availableUnits) > 0
+    const eligibleBanks = (banks || []).filter(
+      (b) => b.isActive !== false && b.isVerified === true && b.isTestFacility !== true && !/^(test|demo|sample|dummy)[_-]?bank/i.test(String(b.id || ''))
     );
+    const eligibleBankIds = new Set(eligibleBanks.map((b) => String(b.id)));
 
-    populateBankFilter(banks || [], inventoryItems);
+    inventoryItems = (data || []).filter((i) => {
+      if (String(i.status || '').toUpperCase() !== 'AVAILABLE' || Number(i.availableUnits) <= 0) return false;
+      if (/^(test|demo|sample|dummy)[_-]?bank/i.test(String(i.bloodBankId || ''))) return false;
+      if (eligibleBanks.length > 0 && !eligibleBankIds.has(String(i.bloodBankId || ''))) return false;
+      return true;
+    });
+
+    populateBankFilter(eligibleBanks, inventoryItems);
     renderInventoryCards(inventoryItems);
     applyInventoryFilters();
   } catch (error) {

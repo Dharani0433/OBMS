@@ -1,6 +1,6 @@
 const { admin, db, assertDatabaseAvailable } = require('../config/firebase');
-const { sendSuccess, sendCreated, sendNotFound, sendBadRequest } = require('../utils/response');
-const { getAllInventory } = require('../services/inventoryService');
+const { sendSuccess, sendCreated, sendNotFound, sendBadRequest, sendForbidden } = require('../utils/response');
+const { getAllInventory, summarizeInventoryRecords } = require('../services/inventoryService');
 const { getDonations } = require('../services/donationService');
 const { getBloodRequests } = require('../services/bloodRequestService');
 const { toIsoString, createUserAccount, sanitizeUserOutput } = require('../services/authService');
@@ -32,34 +32,37 @@ const getDashboardStats = async (req, res, next) => {
 
     const banksSnap = await db.collection(BLOOD_BANKS_COLLECTION).get();
     let totalBloodBanks = 0;
+    let verifiedBloodBanks = 0;
+    let verifiedOperationalBanks = 0;
+    let unverifiedBloodBanks = 0;
     banksSnap.forEach((doc) => {
-      if (doc.data().isActive !== false) totalBloodBanks++;
-    });
-
-    // Only AVAILABLE, cleared, unexpired blood units count toward available blood units
-    let totalBloodUnits = 0;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const invSnap = await db
-      .collection(BLOOD_INVENTORY_COLLECTION)
-      .where('status', '==', 'AVAILABLE')
-      .get();
-
-    invSnap.forEach((doc) => {
-      const data = doc.data();
-      if (data.screeningStatus === 'PENDING_SCREENING') return;
-      const expiry =
-        data.expiryDate && typeof data.expiryDate.toDate === 'function'
-          ? data.expiryDate.toDate()
-          : data.expiryDate
-          ? new Date(data.expiryDate)
-          : null;
-
-      if (!expiry || expiry >= today) {
-        totalBloodUnits += Number(data.quantity) || 0;
+      const b = doc.data();
+      if (b.isActive !== false) {
+        totalBloodBanks++;
+        if (b.isVerified === true) {
+          verifiedBloodBanks++;
+          if (String(b.operatingStatus || 'OPEN').toUpperCase() === 'OPEN') {
+            verifiedOperationalBanks++;
+          }
+        } else {
+          unverifiedBloodBanks++;
+        }
       }
     });
+
+    const invSnap = await db.collection(BLOOD_INVENTORY_COLLECTION).get();
+    const invSummary = summarizeInventoryRecords(invSnap.docs);
+    const totalBloodUnits = invSummary.clearedAvailableUnits;
+    const activeQuarantinedUnits = invSummary.activeQuarantinedUnits;
+    const activeQuarantinedBatches = invSummary.activeQuarantinedBatches;
+    const expiredQuarantinedUnits = invSummary.expiredQuarantinedUnits;
+    const expiredQuarantinedBatches = invSummary.expiredQuarantinedBatches;
+    const expiredClearedUnits = invSummary.expiredClearedUnits;
+    const expiredClearedBatches = invSummary.expiredClearedBatches;
+    const quarantinedBloodUnits = activeQuarantinedUnits;
+    const quarantinedBatches = activeQuarantinedBatches;
+    const expiredBloodUnits = invSummary.expiredBloodUnits;
+    const expiredBatches = invSummary.expiredBatches;
 
     const requestsSnap = await db
       .collection(BLOOD_REQUESTS_COLLECTION)
@@ -81,17 +84,42 @@ const getDashboardStats = async (req, res, next) => {
       .get();
     const completedDonations = donationsSnap.size;
 
+    const apptsSnap = await db.collection('appointments').get();
+    const totalAppointments = apptsSnap.size;
+    let scheduledAppointments = 0;
+    apptsSnap.forEach((doc) => {
+      const s = String(doc.data().appointmentStatus || doc.data().status || '').toUpperCase();
+      if (s === 'SCHEDULED' || s === 'CONFIRMED' || s === 'BOOKED') scheduledAppointments++;
+    });
+
     const stats = {
       totalUsers,
       totalDonors,
       totalRecipients,
       totalBloodBanks,
+      registeredBloodBanks: totalBloodBanks,
+      verifiedBloodBanks,
+      verifiedOperationalBanks,
+      unverifiedBloodBanks,
       bloodBanks: totalBloodBanks,
       totalBloodUnits,
+      clearedAvailableUnits: totalBloodUnits,
       bloodUnits: totalBloodUnits,
+      quarantinedBloodUnits,
+      quarantinedBatches,
+      activeQuarantinedUnits,
+      activeQuarantinedBatches,
+      expiredQuarantinedUnits,
+      expiredQuarantinedBatches,
+      expiredClearedUnits,
+      expiredClearedBatches,
+      expiredBloodUnits,
+      expiredBatches,
       pendingRequests,
       emergencyRequests,
-      completedDonations
+      completedDonations,
+      totalAppointments,
+      scheduledAppointments
     };
 
     return sendSuccess(res, 'Admin dashboard statistics retrieved successfully', stats);
@@ -217,13 +245,43 @@ const updateUserByAdmin = async (req, res, next) => {
       return sendNotFound(res, `User with ID ${id} not found`);
     }
 
+    const currentUserData = doc.data();
+    const currentRole = String(currentUserData.role || 'DONOR').toUpperCase();
+    const currentIsActive = currentUserData.isActive !== false;
+    const targetRole = role !== undefined ? String(role).toUpperCase() : currentRole;
+    const targetIsActive = isActive !== undefined ? Boolean(isActive) : currentIsActive;
+
+    if (role !== undefined && !ALL_ROLES.includes(targetRole)) {
+      return sendBadRequest(res, `Invalid role: ${role}`);
+    }
+
+    const isSelf = String(id) === String(req.user.id);
+    if (isSelf && isActive === false) {
+      return sendForbidden(res, 'Administrators cannot suspend or deactivate their own active account.');
+    }
+    if (isSelf && role !== undefined && targetRole !== ROLES.ADMIN) {
+      return sendForbidden(res, 'Administrators cannot demote their own role.');
+    }
+
+    if (currentRole === ROLES.ADMIN && currentIsActive && (!targetIsActive || targetRole !== ROLES.ADMIN)) {
+      const adminSnap = await db.collection(USERS_COLLECTION).where('role', '==', ROLES.ADMIN).get();
+      let activeAdminCount = 0;
+      adminSnap.forEach((adminDoc) => {
+        if (adminDoc.data().isActive !== false) {
+          activeAdminCount++;
+        }
+      });
+      if (activeAdminCount <= 1) {
+        return res.status(409).json({
+          success: false,
+          message: 'Cannot suspend or demote the last active administrator account.'
+        });
+      }
+    }
+
     const updates = { updatedAt: admin.firestore.Timestamp.now() };
     if (role !== undefined) {
-      const normRole = String(role).toUpperCase();
-      if (!ALL_ROLES.includes(normRole)) {
-        return sendBadRequest(res, `Invalid role: ${role}`);
-      }
-      updates.role = normRole;
+      updates.role = targetRole;
     }
     if (isActive !== undefined) {
       updates.isActive = Boolean(isActive);

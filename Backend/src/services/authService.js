@@ -364,13 +364,24 @@ const loginUser = async (email, password) => {
 /**
  * Revoke existing application JWTs for a user on logout by incrementing tokenVersion
  */
-const logoutUser = async (userId) => {
-  if (!db || !userId) return { loggedOut: true, tokenRevoked: false };
+const logoutUser = async (userId, { firebaseRevoked = false } = {}) => {
+  if (!db || !userId) return { loggedOut: true, tokenRevoked: Boolean(firebaseRevoked), firebaseTokensRevoked: Boolean(firebaseRevoked) };
   try {
-    const userRef = db.collection(USERS_COLLECTION).doc(String(userId));
-    const userDoc = await userRef.get();
+    let userRef = db.collection(USERS_COLLECTION).doc(String(userId));
+    let userDoc = await userRef.get();
     if (!userDoc.exists) {
-      return { loggedOut: true, tokenRevoked: false };
+      const linkedSnap = await db
+        .collection(USERS_COLLECTION)
+        .where('firebaseUid', '==', String(userId))
+        .limit(1)
+        .get();
+      if (!linkedSnap.empty) {
+        userDoc = linkedSnap.docs[0];
+        userRef = userDoc.ref;
+      }
+    }
+    if (!userDoc.exists) {
+      return { loggedOut: true, tokenRevoked: Boolean(firebaseRevoked), firebaseTokensRevoked: Boolean(firebaseRevoked) };
     }
     const nextVersion = (Number(userDoc.data().tokenVersion) || 0) + 1;
     await userRef.update({
@@ -378,15 +389,15 @@ const logoutUser = async (userId) => {
       updatedAt: admin.firestore.Timestamp.now()
     });
     await recordAuditLog({
-      userId: String(userId),
+      userId: userDoc.id,
       action: 'USER_LOGOUT',
       entity: 'users',
-      entityId: String(userId),
-      metadata: {}
+      entityId: userDoc.id,
+      metadata: { firebaseTokensRevoked: Boolean(firebaseRevoked) }
     });
-    return { loggedOut: true, tokenRevoked: true };
+    return { loggedOut: true, tokenRevoked: true, firebaseTokensRevoked: Boolean(firebaseRevoked) };
   } catch (_) {
-    return { loggedOut: true, tokenRevoked: false };
+    return { loggedOut: true, tokenRevoked: Boolean(firebaseRevoked), firebaseTokensRevoked: Boolean(firebaseRevoked) };
   }
 };
 
@@ -470,6 +481,7 @@ const syncFirebaseAuthUser = async ({
   state = null,
   pincode = null
 }) => {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
   assertDatabaseAvailable();
   const userRef = db.collection(USERS_COLLECTION).doc(String(uid));
   const existingDoc = await userRef.get();
@@ -481,13 +493,82 @@ const syncFirebaseAuthUser = async ({
       error.statusCode = 403;
       throw error;
     }
+    if (!emailVerified && !existingData.isVerified) {
+      const error = new Error(
+        'Email address is not verified. Please check your inbox and verify your email before signing in.'
+      );
+      error.statusCode = 403;
+      throw error;
+    }
+    let mergedData = existingData;
     if (emailVerified && !existingData.isVerified) {
+      const updatedAt = admin.firestore.Timestamp.now();
       await userRef.update({
         isVerified: true,
-        updatedAt: admin.firestore.Timestamp.now()
+        updatedAt
       });
+      mergedData = { ...existingData, isVerified: true, updatedAt };
     }
-    return await getUserProfile(uid);
+    let bloodGroup = null;
+    if (mergedData.role === ROLES.DONOR) {
+      const donorDoc = await db.collection(DONORS_COLLECTION).doc(existingDoc.id).get();
+      if (donorDoc.exists) {
+        bloodGroup = donorDoc.data().bloodGroup || null;
+      }
+    }
+    return sanitizeUserOutput(existingDoc.id, mergedData, bloodGroup);
+  }
+
+  // Safely handle pre-existing legacy Firestore user accounts with matching email
+  if (normalizedEmail) {
+    const emailMatches = await db
+      .collection(USERS_COLLECTION)
+      .where('email', '==', normalizedEmail)
+      .limit(1)
+      .get();
+    if (!emailMatches.empty) {
+      const legacyDoc = emailMatches.docs[0];
+      const legacyData = legacyDoc.data();
+      if (legacyData.isActive === false) {
+        const error = new Error('Your account is inactive or suspended. Please contact an administrator.');
+        error.statusCode = 403;
+        throw error;
+      }
+      const legacyRole = String(legacyData.role || ROLES.DONOR).toUpperCase();
+      if (!PUBLIC_REGISTER_ROLES.includes(legacyRole)) {
+        const error = new Error(
+          `Privileged legacy accounts (${legacyRole}) cannot be linked automatically via matching email address. An administrator must migrate or link this account explicitly via Admin SDK.`
+        );
+        error.statusCode = 403;
+        throw error;
+      }
+      if (!emailVerified) {
+        const error = new Error(
+          'A legacy account with this email already exists. Please verify your email address before linking.'
+        );
+        error.statusCode = 409;
+        error.code = 'LEGACY_EMAIL_VERIFICATION_REQUIRED';
+        throw error;
+      }
+      if (!legacyData.firebaseUid || legacyData.firebaseUid === String(uid)) {
+        await legacyDoc.ref.update({
+          firebaseUid: String(uid),
+          isVerified: true,
+          updatedAt: admin.firestore.Timestamp.now()
+        });
+        await recordAuditLog({
+          userId: legacyDoc.id,
+          action: 'LEGACY_USER_LINKED_FIREBASE',
+          entity: 'users',
+          entityId: legacyDoc.id,
+          metadata: { firebaseUid: String(uid), role: legacyRole }
+        });
+        return await getUserProfile(legacyDoc.id);
+      }
+      const error = new Error('Email is already bound to another Firebase identity.');
+      error.statusCode = 409;
+      throw error;
+    }
   }
 
   const normalizedRole = String(role || ROLES.DONOR).trim().toUpperCase();

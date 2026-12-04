@@ -5,6 +5,22 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "bloodBankId", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "bloodInventory",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "bloodBankId", "order": "ASCENDING" },
+        { "fieldPath": "bloodGroup", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "bloodInventory",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "bloodBankId", "order": "ASCENDING" },
         { "fieldPath": "bloodGroup", "order": "ASCENDING" },
         { "fieldPath": "status", "order": "ASCENDING" }
       ]

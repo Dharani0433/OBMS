@@ -155,3 +155,155 @@ describe('Authentication & System APIs', () => {
   });
 
 });
+
+describe('Frontend returnUrl Open-Redirect Security Validation', () => {
+  const obmsAuth = require('../../Frontend/assets/js/auth');
+  const ORIGIN = 'http://localhost:5500';
+
+  it('accepts valid internal OBMS URLs and preserves query parameters and fragments as absolute same-origin URLs', () => {
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl('/', 'DONOR', ORIGIN),
+      `${ORIGIN}/`
+    );
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl('/index.html?from=hero#stats', 'DONOR', ORIGIN),
+      `${ORIGIN}/index.html?from=hero#stats`
+    );
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl('/pages/donor.html', 'DONOR', ORIGIN),
+      `${ORIGIN}/pages/donor.html`
+    );
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl('/pages/donor.html?tab=appointments&blood=O%2B#upcoming', 'DONOR', ORIGIN),
+      `${ORIGIN}/pages/donor.html?tab=appointments&blood=O%2B#upcoming`
+    );
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl(`${ORIGIN}/pages/inventory.html?city=Mumbai#results`, 'RECIPIENT', ORIGIN),
+      `${ORIGIN}/pages/inventory.html?city=Mumbai#results`
+    );
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl('/pages/admin.html?view=audit-logs#latest', 'ADMIN', ORIGIN),
+      `${ORIGIN}/pages/admin.html?view=audit-logs#latest`
+    );
+  });
+
+  it('rejects external URLs and protocol-relative URLs', () => {
+    const vectors = [
+      'https://evil.com/pages/donor.html',
+      'http://evil.com/',
+      'https://localhost:5500@evil.com/pages/donor.html',
+      'javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'vbscript:msgbox(1)',
+      '//evil.com',
+      '//evil.com/pages/donor.html',
+      '//localhost:5500/pages/donor.html',
+      '///evil.com',
+      '////evil.com/pages/donor.html'
+    ];
+    for (const v of vectors) {
+      assert.strictEqual(obmsAuth.validateReturnUrl(v, 'ADMIN', ORIGIN), null, `Expected rejection for ${v}`);
+      assert.strictEqual(
+        obmsAuth.resolveRedirectDestination('ADMIN', v, ORIGIN),
+        `${ORIGIN}/pages/admin.html`
+      );
+    }
+  });
+
+  it('rejects backslash, ASCII control-character, and whitespace-based bypasses', () => {
+    const vectors = [
+      '/\\evil.com',
+      '/\\\\evil.com',
+      '\\/evil.com',
+      '\\evil.com',
+      '\\\\evil.com',
+      '/pages\\donor.html',
+      '/\t/evil.com',
+      '/\n/evil.com',
+      '/\r/evil.com',
+      '/\t\\evil.com',
+      '/\x00/evil.com',
+      '/pages/donor.html?tab=\t1',
+      '/pages/donor.html?tab=%09',
+      '/pages/donor.html?tab=%0a',
+      '/pages/donor.html?tab=%0d%0a',
+      ' /pages/donor.html',
+      '/pages/donor.html ',
+      '\t/pages/donor.html',
+      '/pages/\u00a0donor.html'
+    ];
+    for (const v of vectors) {
+      assert.strictEqual(obmsAuth.validateReturnUrl(v, 'ADMIN', ORIGIN), null, `Expected rejection for ${JSON.stringify(v)}`);
+    }
+  });
+
+  it('rejects percent-encoded path tricks, repeatedly encoded malicious inputs, and malformed URLs', () => {
+    const vectors = [
+      '%2Fpages%2Fdonor.html',
+      '%2F%2Fevil.com',
+      '%252F%252Fevil.com',
+      '/%252F%252Fevil.com',
+      '/pages/%2fdonor.html',
+      '/pages/%64onor.html',
+      '/pages/donor.html?next=%252F%252Fevil.com',
+      '/pages/donor.html?next=%255cevil.com',
+      '/pages/donor.html#%2509%252Fevil.com',
+      '/pages/donor.html?bad=%ZZ',
+      '/pages/donor.html?bad=%E0%A4%A',
+      '/pages/donor.html?bad=\ufffd',
+      'donor.html',
+      'pages/donor.html',
+      'http://[::1/pages/donor.html'
+    ];
+    for (const v of vectors) {
+      assert.strictEqual(obmsAuth.validateReturnUrl(v, 'ADMIN', ORIGIN), null, `Expected rejection for ${v}`);
+    }
+  });
+
+  it('rejects same-origin URLs containing unsafe double-slash paths, dot-segments, auth loops, or unknown routes', () => {
+    const vectors = [
+      `${ORIGIN}/pages//donor.html`,
+      `${ORIGIN}//pages/donor.html`,
+      `${ORIGIN}///pages/donor.html`,
+      '/pages//donor.html',
+      '/pages///donor.html',
+      '/pages/../index.html',
+      '/pages/./donor.html',
+      '/pages/login.html',
+      '/pages/register.html',
+      '/pages/forgot-password.html',
+      '/pages/index.html',
+      '/assets/js/auth.js',
+      '/api/admin/dashboard',
+      '/unknown-page.html'
+    ];
+    for (const v of vectors) {
+      assert.strictEqual(obmsAuth.validateReturnUrl(v, 'ADMIN', ORIGIN), null, `Expected rejection for ${v}`);
+    }
+  });
+
+  it('enforces role authorization on returnUrl and falls back to the appropriate role dashboard', () => {
+    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/admin.html', 'DONOR', ORIGIN), null);
+    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/admin.html', 'STAFF', ORIGIN), null);
+    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/staff.html', 'RECIPIENT', ORIGIN), null);
+    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/donor.html', 'RECIPIENT', ORIGIN), null);
+    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/donor.html', null, ORIGIN), null);
+
+    // Public destinations remain accessible across authenticated roles
+    assert.strictEqual(
+      obmsAuth.resolveRedirectDestination('RECIPIENT', '/pages/blood-banks.html?city=Pune', ORIGIN),
+      `${ORIGIN}/pages/blood-banks.html?city=Pune`
+    );
+
+    // Missing/empty/unauthorized returnUrl falls back to each role's canonical dashboard
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('DONOR', '', ORIGIN), `${ORIGIN}/pages/donor.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('DONOR', null, ORIGIN), `${ORIGIN}/pages/donor.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('DONOR', '/pages/admin.html', ORIGIN), `${ORIGIN}/pages/donor.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('ADMIN', null, ORIGIN), `${ORIGIN}/pages/admin.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('STAFF', 'https://evil.com', ORIGIN), `${ORIGIN}/pages/staff.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('BLOOD_BANK', '//evil.com', ORIGIN), `${ORIGIN}/pages/staff.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('RECIPIENT', '/pages/staff.html', ORIGIN), `${ORIGIN}/pages/recipient.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('HOSPITAL', '/\\evil.com', ORIGIN), `${ORIGIN}/pages/recipient.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('UNKNOWN_ROLE', null, ORIGIN), `${ORIGIN}/pages/dashboard.html`);
+  });
+});

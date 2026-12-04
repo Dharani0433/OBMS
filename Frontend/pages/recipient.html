@@ -11,18 +11,18 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-  <link rel="stylesheet" href="../assets/css/style.css">
-  <link rel="stylesheet" href="../assets/css/dashboard.css">
-  <link rel="stylesheet" href="../assets/css/responsive.css">
+  <link rel="stylesheet" href="../assets/css/style.css?v=20261207">
+  <link rel="stylesheet" href="../assets/css/dashboard.css?v=20261207">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261207">
 </head>
-<body>
+<body class="portal-shell">
 
   <div class="sidebar-backdrop"></div>
 
   <div class="dashboard-layout">
     <aside class="dashboard-sidebar">
       <div class="sidebar-brand">
-        <a href="index.html" class="brand-logo">
+        <a href="../index.html" class="brand-logo">
           <div class="brand-icon"><i class="fa-solid fa-droplet"></i></div>
           <div>
             <span>OBMS<span class="text-crimson">.</span></span>
@@ -57,12 +57,17 @@
       </div>
 
       <div class="sidebar-footer">
-        <div class="sidebar-user-card">
-          <div class="sidebar-user-avatar user-display-avatar">R</div>
-          <div class="sidebar-user-info">
-            <h5 class="sidebar-user-name user-display-name">Recipient</h5>
-            <p class="sidebar-user-role user-display-role">RECIPIENT</p>
+        <div class="sidebar-footer-row">
+          <div class="sidebar-user-card" style="min-width:0;flex:1;">
+            <div class="sidebar-user-avatar user-display-avatar">R</div>
+            <div class="sidebar-user-info">
+              <h5 class="sidebar-user-name user-display-name">Recipient</h5>
+              <p class="sidebar-user-role user-display-role">RECIPIENT</p>
+            </div>
           </div>
+          <button type="button" class="sidebar-footer-logout" onclick="if (confirm('Sign out of your OBMS account?')) window.OBMS_AUTH.logout();" title="Sign Out" aria-label="Sign Out">
+            <i class="fa-solid fa-arrow-right-from-bracket"></i>
+          </button>
         </div>
       </div>
     </aside>
@@ -70,23 +75,26 @@
     <div class="dashboard-main">
       <header class="dashboard-topbar">
         <div class="topbar-left">
-          <button class="btn btn-sm btn-outline-secondary d-lg-none" id="sidebarToggle" aria-label="Toggle navigation drawer">
+          <button type="button" class="topbar-icon-btn d-lg-none" id="sidebarToggle" aria-label="Toggle navigation drawer">
             <i class="fa-solid fa-bars"></i>
           </button>
-          <h4 class="mb-0 fw-bold d-none d-sm-block">Recipient Requests &amp; Tracking</h4>
+          <div class="topbar-title-group">
+            <h4 class="topbar-title">Recipient Portal</h4>
+            <p class="topbar-subtitle mb-0 text-muted">Blood availability, requests &amp; tracking</p>
+          </div>
         </div>
         <div class="topbar-right d-flex gap-2">
-          <button type="button" class="btn-blood-outline btn-sm" onclick="window.OBMS_UI.openModal('editRecipientProfileModal')">
+          <button type="button" class="btn-blood-outline btn-sm btn-topbar-action" onclick="window.OBMS_UI.openModal('editRecipientProfileModal')">
             <i class="fa-regular fa-pen-to-square"></i> Profile
           </button>
-          <a href="blood-request.html" class="btn-blood-danger btn-sm">
+          <a href="blood-request.html" class="btn-blood-danger btn-sm btn-topbar-action">
             <i class="fa-solid fa-truck-medical"></i> Request Blood
           </a>
         </div>
       </header>
 
       <main class="dashboard-content">
-        <div style="background:#ffffff;border:1px solid var(--border-color);border-radius:var(--radius-md);padding:1.5rem;margin-bottom:1.5rem;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem;">
+        <div class="welcome-banner-card">
           <div>
             <h2 style="font-size:1.35rem;font-weight:800;margin-bottom:0.25rem;">Welcome, <span id="recipientProfileName">Recipient</span></h2>
             <p class="text-secondary small mb-0" id="recipientProfileMeta">Loading profile...</p>
@@ -109,7 +117,9 @@
         <div class="dashboard-panel">
           <div class="panel-header">
             <h3><i class="fa-solid fa-hourglass-half text-warning"></i> Active Blood Requests (PENDING / APPROVED)</h3>
-            <a href="blood-request.html" class="btn-blood-danger btn-sm"><i class="fa-solid fa-plus"></i> New Request</a>
+            <button type="button" class="btn-blood-ghost btn-sm" onclick="loadRecipientData()">
+              <i class="fa-solid fa-rotate"></i> Refresh
+            </button>
           </div>
           <div class="panel-body no-padding" id="recipientCurrentRequests"></div>
         </div>
@@ -177,9 +187,10 @@
     </div>
   </div>
 
-  <script src="../assets/js/api.js"></script>
-  <script src="../assets/js/auth.js"></script>
-  <script src="../assets/js/main.js"></script>
-  <script src="../assets/js/recipient.js"></script>
+  <script src="../assets/js/config.js"></script>
+  <script src="../assets/js/api.js?v=20261207"></script>
+  <script src="../assets/js/auth.js?v=20261207"></script>
+  <script src="../assets/js/main.js?v=20261207"></script>
+  <script src="../assets/js/recipient.js?v=20261207"></script>
 </body>
 </html>

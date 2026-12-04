@@ -11,19 +11,18 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-  <link rel="stylesheet" href="../assets/css/style.css">
-  <link rel="stylesheet" href="../assets/css/auth.css">
-  <link rel="stylesheet" href="../assets/css/dashboard.css">
-  <link rel="stylesheet" href="../assets/css/responsive.css">
+  <link rel="stylesheet" href="../assets/css/style.css?v=20261207">
+  <link rel="stylesheet" href="../assets/css/dashboard.css?v=20261207">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261207">
 </head>
-<body>
+<body class="portal-shell">
 
   <div class="sidebar-backdrop"></div>
 
   <div class="dashboard-layout">
     <aside class="dashboard-sidebar">
       <div class="sidebar-brand">
-        <a href="index.html" class="brand-logo">
+        <a href="../index.html" class="brand-logo">
           <div class="brand-icon"><i class="fa-solid fa-droplet"></i></div>
           <div>
             <span>OBMS<span class="text-crimson">.</span></span>
@@ -53,12 +52,17 @@
       </div>
 
       <div class="sidebar-footer">
-        <div class="sidebar-user-card">
-          <div class="sidebar-user-avatar user-display-avatar">D</div>
-          <div class="sidebar-user-info">
-            <h5 class="sidebar-user-name user-display-name">Donor</h5>
-            <p class="sidebar-user-role user-display-role">DONOR</p>
+        <div class="sidebar-footer-row">
+          <div class="sidebar-user-card" style="min-width:0;flex:1;">
+            <div class="sidebar-user-avatar user-display-avatar">D</div>
+            <div class="sidebar-user-info">
+              <h5 class="sidebar-user-name user-display-name">Donor</h5>
+              <p class="sidebar-user-role user-display-role">DONOR</p>
+            </div>
           </div>
+          <button type="button" class="sidebar-footer-logout" onclick="if (confirm('Sign out of your OBMS account?')) window.OBMS_AUTH.logout();" title="Sign Out" aria-label="Sign Out">
+            <i class="fa-solid fa-arrow-right-from-bracket"></i>
+          </button>
         </div>
       </div>
     </aside>
@@ -66,10 +70,10 @@
     <div class="dashboard-main">
       <header class="dashboard-topbar">
         <div class="topbar-left">
-          <button class="btn btn-sm btn-outline-secondary d-lg-none" id="sidebarToggle" aria-label="Toggle navigation drawer">
+          <button type="button" class="topbar-icon-btn d-lg-none" id="sidebarToggle" aria-label="Toggle navigation drawer">
             <i class="fa-solid fa-bars"></i>
           </button>
-          <h4 class="mb-0 fw-bold">Donation Appointment Scheduling</h4>
+          <h4 class="topbar-title">Donation Appointment Scheduling</h4>
         </div>
         <div class="topbar-right">
           <a href="donor.html" class="btn-blood-ghost btn-sm">Donor Portal</a>
@@ -114,7 +118,7 @@
 
         <!-- Appointment Booking Form + Live Upcoming Appointments -->
         <div class="row g-4 mb-4">
-          <div class="col-lg-6">
+          <div class="col-lg-5">
             <div class="dashboard-panel h-100 mb-0">
               <div class="panel-header">
                 <h3><i class="fa-solid fa-calendar-plus text-primary"></i> 2. Book Donation Appointment</h3>
@@ -168,7 +172,7 @@
             </div>
           </div>
 
-          <div class="col-lg-6">
+          <div class="col-lg-7">
             <div class="dashboard-panel h-100 mb-0">
               <div class="panel-header">
                 <h3><i class="fa-solid fa-calendar-days text-primary"></i> Scheduled Appointments</h3>
@@ -189,9 +193,10 @@
     </div>
   </div>
 
-  <script src="../assets/js/api.js"></script>
-  <script src="../assets/js/auth.js"></script>
-  <script src="../assets/js/main.js"></script>
-  <script src="../assets/js/donation.js"></script>
+  <script src="../assets/js/config.js"></script>
+  <script src="../assets/js/api.js?v=20261207"></script>
+  <script src="../assets/js/auth.js?v=20261207"></script>
+  <script src="../assets/js/main.js?v=20261207"></script>
+  <script src="../assets/js/donation.js?v=20261207"></script>
 </body>
 </html>
