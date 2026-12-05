@@ -15,6 +15,10 @@ async function loadPublicLandingStats() {
   const donationsEl = document.getElementById('statSuccessfulDonations');
   const statusNoteEl = document.getElementById('landingStatsStatus');
 
+  if (statusNoteEl) {
+    statusNoteEl.textContent = 'Connecting to live Cloud Firestore metrics (initial wake-up may take up to 50s)...';
+  }
+
   try {
     const stats = await window.OBMS_API.getPublicStats();
     if (donorsEl) donorsEl.textContent = Number(stats.registeredDonors || 0).toLocaleString();
@@ -33,7 +37,9 @@ async function loadPublicLandingStats() {
     if (unitsEl) unitsEl.textContent = 'Unavailable';
     if (donationsEl) donationsEl.textContent = 'Unavailable';
     if (statusNoteEl) {
-      statusNoteEl.textContent = 'Live platform statistics are currently unavailable (API offline or unconfigured).';
+      statusNoteEl.textContent =
+        (err && err.message) ||
+        'Live platform statistics are temporarily unavailable while the backend wakes up. Please refresh in a moment.';
     }
   }
 }

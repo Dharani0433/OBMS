@@ -9,25 +9,68 @@
 
 const isLocalDevHost = () => {
   if (typeof window === 'undefined' || !window.location) return false;
-  const host = window.location.hostname;
+  const host = String(window.location.hostname || '').toLowerCase();
   return host === 'localhost' || host === '127.0.0.1' || host === '';
 };
 
+const normalizeApiBaseUrl = (rawUrl) => {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  return trimmed.replace(/(?:\/api)+$/i, '/api');
+};
+
+const buildApiUrl = (baseUrl, endpoint) => {
+  const cleanBase = normalizeApiBaseUrl(baseUrl) || (isLocalDevHost() ? 'http://localhost:5000/api' : '/api');
+  let cleanEndpoint = String(endpoint || '');
+  cleanEndpoint = cleanEndpoint.startsWith('/') ? cleanEndpoint : `/${cleanEndpoint}`;
+  if (/\/api$/i.test(cleanBase) && /^\/api(\/|$)/i.test(cleanEndpoint)) {
+    cleanEndpoint = cleanEndpoint.slice(4) || '/';
+  }
+  return `${cleanBase}${cleanEndpoint}`;
+};
+
+const isRemoteBackendUrl = (baseUrl) => {
+  return (
+    /^https?:\/\//i.test(String(baseUrl || '')) &&
+    !/\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(String(baseUrl || ''))
+  );
+};
+
+const isIdempotentReadMethod = (method) => {
+  const norm = String(method || 'GET').trim().toUpperCase();
+  return norm === 'GET' || norm === 'HEAD';
+};
+
+const resolvedInitialBase =
+  normalizeApiBaseUrl(typeof window !== 'undefined' ? window.OBMS_API_BASE_URL : '') ||
+  (isLocalDevHost() ? 'http://localhost:5000/api' : '/api');
+
 const API_CONFIG = {
-  BASE_URL:
-    (typeof window !== 'undefined' && window.OBMS_API_BASE_URL) ||
-    (isLocalDevHost() ? 'http://localhost:5000/api' : '/api'),
-  TIMEOUT_MS: 12000
+  BASE_URL: resolvedInitialBase,
+  TIMEOUT_MS: isRemoteBackendUrl(resolvedInitialBase) ? 55000 : 12000,
+  COLD_START_RETRY_DELAY_MS: 1500
 };
 
 /**
  * Core HTTP Request Wrapper
  * @param {string} endpoint - API path (e.g. '/auth/login')
- * @param {object} options - Fetch options (method, headers, body, skipAuthRedirect)
+ * @param {object} options - Fetch options (method, headers, body, skipAuthRedirect, timeoutMs, retryOnColdStart)
  * @returns {Promise<any>}
  */
 async function apiRequest(endpoint, options = {}) {
-  const url = `${API_CONFIG.BASE_URL}${endpoint.startsWith('/') ? endpoint : '/' + endpoint}`;
+  const effectiveBase =
+    normalizeApiBaseUrl(typeof window !== 'undefined' && window.OBMS_API_BASE_URL ? window.OBMS_API_BASE_URL : '') ||
+    API_CONFIG.BASE_URL;
+  const url = buildApiUrl(effectiveBase, endpoint);
+  const method = String(options.method || 'GET').trim().toUpperCase();
+  const isRemote = isRemoteBackendUrl(effectiveBase);
+  const requestTimeoutMs =
+    typeof options.timeoutMs === 'number' && options.timeoutMs > 0
+      ? options.timeoutMs
+      : isRemote
+      ? 55000
+      : API_CONFIG.TIMEOUT_MS;
 
   const headers = {
     'Content-Type': 'application/json',
@@ -56,7 +99,7 @@ async function apiRequest(endpoint, options = {}) {
   }
 
   const fetchConfig = {
-    method: options.method || 'GET',
+    method,
     headers
   };
 
@@ -66,36 +109,74 @@ async function apiRequest(endpoint, options = {}) {
     fetchConfig.body = options.body;
   }
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), API_CONFIG.TIMEOUT_MS);
-  fetchConfig.signal = controller.signal;
+  // Strictly permit at most one automatic retry ONLY for idempotent GET/HEAD reads on remote cold-start edge glitches.
+  // Never automatically retry non-idempotent POST/PUT/PATCH/DELETE writes.
+  const canRetryColdStart =
+    isRemote &&
+    isIdempotentReadMethod(method) &&
+    options.retryOnColdStart !== false;
+  const maxAttempts = canRetryColdStart ? 2 : 1;
 
   let response;
-  try {
-    response = await fetch(url, fetchConfig);
-  } catch (netErr) {
-    clearTimeout(timeoutId);
-    if (netErr.name === 'AbortError') {
-      const timeoutError = new Error(
-        `Request timed out after ${API_CONFIG.TIMEOUT_MS / 1000}s. Please try again.`
+  let data = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), requestTimeoutMs);
+
+    try {
+      response = await fetch(url, { ...fetchConfig, signal: controller.signal });
+    } catch (netErr) {
+      clearTimeout(timeoutId);
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, API_CONFIG.COLD_START_RETRY_DELAY_MS));
+        continue;
+      }
+
+      if (netErr && netErr.name === 'AbortError') {
+        const timeoutError = new Error(
+          isRemote
+            ? 'The OBMS API service is waking up or taking longer than expected. Please wait a moment and try again.'
+            : `Request timed out after ${Math.ceil(requestTimeoutMs / 1000)}s. Please try again.`
+        );
+        timeoutError.isTimeout = true;
+        throw timeoutError;
+      }
+
+      const connError = new Error(
+        isRemote
+          ? 'Unable to reach the OBMS API service right now (free-tier instances can take up to 50s to wake from inactivity). Please wait a moment and retry.'
+          : `Unable to reach OBMS API server (${effectiveBase}). Please check your connection or ensure the backend service is running.`
       );
-      timeoutError.isTimeout = true;
-      throw timeoutError;
+      connError.isNetworkError = true;
+      throw connError;
+    } finally {
+      clearTimeout(timeoutId);
     }
-    const connError = new Error(
-      `Unable to reach OBMS API server (${API_CONFIG.BASE_URL}). Please check your connection or ensure the backend service is running.`
-    );
-    connError.isNetworkError = true;
-    throw connError;
-  } finally {
-    clearTimeout(timeoutId);
+
+    data = await response.json().catch(() => null);
+
+    // Retry once ONLY on transient proxy wake-up HTTP 502/503/504 without structured Express JSON error body
+    const isTransientProxyWakeup =
+      !response.ok &&
+      (response.status === 502 || response.status === 503 || response.status === 504) &&
+      (!data || !data.message);
+
+    if (isTransientProxyWakeup && attempt < maxAttempts) {
+      await new Promise((r) => setTimeout(r, API_CONFIG.COLD_START_RETRY_DELAY_MS));
+      continue;
+    }
+
+    break;
   }
 
-  const data = await response.json().catch(() => null);
-
   if (!response.ok) {
-    let errorMsg =
-      (data && data.message) || `Request failed (${response.status} ${response.statusText})`;
+    const isGatewayWakeup =
+      (response.status === 502 || response.status === 503 || response.status === 504) &&
+      (!data || !data.message);
+    let errorMsg = isGatewayWakeup
+      ? 'The OBMS API service is waking up from inactivity. Please wait a moment and retry.'
+      : (data && data.message) || `Request failed (${response.status} ${response.statusText})`;
 
     if (data && Array.isArray(data.errors) && data.errors.length > 0 && typeof data.errors[0] === 'object') {
       const firstErr = data.errors[0];
@@ -458,8 +539,12 @@ async function getAdminAuditLogs(params = {}) {
   return await apiRequest(`/admin/audit-logs${query ? '?' + query : ''}`);
 }
 
-window.OBMS_API = {
+const obmsApiExport = {
   CONFIG: API_CONFIG,
+  normalizeApiBaseUrl,
+  buildApiUrl,
+  isRemoteBackendUrl,
+  isIdempotentReadMethod,
   apiRequest,
   getHealth,
   getPublicStats,
@@ -509,3 +594,11 @@ window.OBMS_API = {
   getAdminInventory,
   getAdminAuditLogs
 };
+
+if (typeof window !== 'undefined') {
+  window.OBMS_API = obmsApiExport;
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = obmsApiExport;
+}

@@ -307,3 +307,145 @@ describe('Frontend returnUrl Open-Redirect Security Validation', () => {
     assert.strictEqual(obmsAuth.resolveRedirectDestination('UNKNOWN_ROLE', null, ORIGIN), `${ORIGIN}/pages/dashboard.html`);
   });
 });
+
+describe('Frontend Environment Config, Script Ordering & Cold-Start Resilience', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const feConfig = require('../../Frontend/assets/js/config');
+  const feApi = require('../../Frontend/assets/js/api');
+
+  it('resolves environment API base URLs safely and preserves explicit overrides without duplicate /api', () => {
+    assert.strictEqual(
+      feConfig.resolveApiBaseUrl({ location: { hostname: 'localhost' } }),
+      'http://localhost:5000/api'
+    );
+    assert.strictEqual(
+      feConfig.resolveApiBaseUrl({ location: { hostname: '127.0.0.1' } }),
+      'http://localhost:5000/api'
+    );
+    assert.strictEqual(
+      feConfig.resolveApiBaseUrl({ location: { hostname: 'obms-d42fd.web.app' } }),
+      'https://obms-backend-0k6j.onrender.com/api'
+    );
+    assert.strictEqual(
+      feConfig.resolveApiBaseUrl({ location: { hostname: 'obms-d42fd.firebaseapp.com' } }),
+      'https://obms-backend-0k6j.onrender.com/api'
+    );
+    assert.strictEqual(
+      feConfig.resolveApiBaseUrl({ location: { hostname: 'custom.example.org' } }),
+      '/api'
+    );
+
+    // Explicit runtime overrides (e.g., E2E or emulator ports) are preserved and deduplicated
+    assert.strictEqual(
+      feConfig.resolveApiBaseUrl({
+        OBMS_API_BASE_URL: 'http://127.0.0.1:49123/api',
+        location: { hostname: 'obms-d42fd.web.app' }
+      }),
+      'http://127.0.0.1:49123/api'
+    );
+    assert.strictEqual(
+      feConfig.resolveApiBaseUrl({
+        OBMS_API_BASE_URL: 'https://obms-backend-0k6j.onrender.com/api/api/',
+        location: { hostname: 'obms-d42fd.web.app' }
+      }),
+      'https://obms-backend-0k6j.onrender.com/api'
+    );
+  });
+
+  it('prevents duplicate /api segments in buildApiUrl across all endpoint forms', () => {
+    assert.strictEqual(
+      feApi.buildApiUrl('https://obms-backend-0k6j.onrender.com/api', '/api/health'),
+      'https://obms-backend-0k6j.onrender.com/api/health'
+    );
+    assert.strictEqual(
+      feApi.buildApiUrl('https://obms-backend-0k6j.onrender.com/api/', 'public/stats'),
+      'https://obms-backend-0k6j.onrender.com/api/public/stats'
+    );
+    assert.strictEqual(
+      feApi.buildApiUrl('https://obms-backend-0k6j.onrender.com/api/api', '/auth/config'),
+      'https://obms-backend-0k6j.onrender.com/api/auth/config'
+    );
+    assert.strictEqual(feApi.isIdempotentReadMethod('GET'), true);
+    assert.strictEqual(feApi.isIdempotentReadMethod('HEAD'), true);
+    assert.strictEqual(feApi.isIdempotentReadMethod('POST'), false);
+    assert.strictEqual(feApi.isIdempotentReadMethod('PUT'), false);
+    assert.strictEqual(feApi.isIdempotentReadMethod('DELETE'), false);
+  });
+
+  it('loads Frontend/assets/js/config.js before api.js and auth.js in every HTML entry point', () => {
+    const frontendDir = path.resolve(__dirname, '..', '..', 'Frontend');
+    const htmlFiles = [
+      path.join(frontendDir, 'index.html'),
+      ...fs.readdirSync(path.join(frontendDir, 'pages')).map((f) => path.join(frontendDir, 'pages', f))
+    ];
+
+    for (const file of htmlFiles) {
+      const html = fs.readFileSync(file, 'utf8');
+      const srcs = [...html.matchAll(/<script[^>]*src=["']([^"']+)["'][^>]*>/gi)].map((m) => m[1]);
+      const cfgIdx = srcs.findIndex((s) => /assets\/js\/config\.js(\?|$)/.test(s));
+      const apiIdx = srcs.findIndex((s) => /assets\/js\/api\.js(\?|$)/.test(s));
+      const authIdx = srcs.findIndex((s) => /assets\/js\/auth\.js(\?|$)/.test(s));
+      assert.ok(cfgIdx !== -1, `Expected config.js script in ${file}`);
+      assert.ok(apiIdx > cfgIdx, `Expected config.js before api.js in ${file}`);
+      assert.ok(authIdx > cfgIdx, `Expected config.js before auth.js in ${file}`);
+    }
+  });
+
+  it('retries remote idempotent GET on gateway 502 wake-up but never retries non-idempotent writes', async () => {
+    const origFetch = global.fetch;
+    const origWindow = global.window;
+    const origLocalStorage = global.localStorage;
+    feApi.CONFIG.COLD_START_RETRY_DELAY_MS = 10;
+
+    try {
+      global.localStorage = { getItem: () => null };
+      global.window = { OBMS_API_BASE_URL: 'https://obms-backend-0k6j.onrender.com/api' };
+
+      // 1. Remote GET retries once on non-JSON 502 wake-up and succeeds
+      let getCalls = 0;
+      global.fetch = async () => {
+        getCalls += 1;
+        if (getCalls === 1) {
+          return {
+            ok: false,
+            status: 502,
+            statusText: 'Bad Gateway',
+            headers: { get: () => null },
+            json: async () => {
+              throw new Error('non-json gateway page');
+            }
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({ success: true, data: { registeredDonors: 2 } })
+        };
+      };
+
+      const stats = await feApi.getPublicStats();
+      assert.strictEqual(getCalls, 2);
+      assert.strictEqual(stats.registeredDonors, 2);
+
+      // 2. Non-idempotent POST must NEVER be automatically retried even on transient failure
+      let postCalls = 0;
+      global.fetch = async () => {
+        postCalls += 1;
+        throw new Error('socket hang up');
+      };
+
+      await assert.rejects(
+        () => feApi.apiRequest('/blood-requests', { method: 'POST', body: { unitsRequired: 1 }, skipAuth: true }),
+        /wake from inactivity|Unable to reach/i
+      );
+      assert.strictEqual(postCalls, 1, 'Non-idempotent POST write must never retry automatically');
+    } finally {
+      global.fetch = origFetch;
+      global.window = origWindow;
+      global.localStorage = origLocalStorage;
+      feApi.CONFIG.COLD_START_RETRY_DELAY_MS = 1500;
+    }
+  });
+});

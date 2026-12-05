@@ -401,6 +401,21 @@ describe('OBMS Browser E2E Suite (Edge Headless + Mock Backend)', () => {
     // Unauthenticated direct access to protected portal redirects to /pages/login.html?returnUrl=...
     await browser.navigate(`http://127.0.0.1:${fePort}/pages/donor.html`);
     await browser.waitForUrlIncludes('/pages/login.html?returnUrl=');
+
+    // Verify environment config & URL builder in browser context
+    const configCheck = JSON.parse(await browser.eval(`JSON.stringify({
+      activeBase: window.OBMS_API_BASE_URL,
+      webAppBase: window.OBMS_CONFIG.resolveApiBaseUrl({ location: { hostname: 'obms-d42fd.web.app' } }),
+      firebaseAppBase: window.OBMS_CONFIG.resolveApiBaseUrl({ location: { hostname: 'obms-d42fd.firebaseapp.com' } }),
+      localhostBase: window.OBMS_CONFIG.resolveApiBaseUrl({ location: { hostname: 'localhost' } }),
+      dedupUrl: window.OBMS_API.buildApiUrl('https://obms-backend-0k6j.onrender.com/api', '/api/health')
+    })`));
+    assert.strictEqual(configCheck.activeBase, `http://127.0.0.1:${apiPort}/api`);
+    assert.strictEqual(configCheck.webAppBase, 'https://obms-backend-0k6j.onrender.com/api');
+    assert.strictEqual(configCheck.firebaseAppBase, 'https://obms-backend-0k6j.onrender.com/api');
+    assert.strictEqual(configCheck.localhostBase, 'http://localhost:5000/api');
+    assert.strictEqual(configCheck.dedupUrl, 'https://obms-backend-0k6j.onrender.com/api/health');
+
     assert.strictEqual(browser.exceptions.length, 0);
     const feFailures = browser.failedResponses.filter((r) => r.url.includes(`127.0.0.1:${fePort}`));
     assert.deepStrictEqual(feFailures, [], `Unexpected HTTP 4xx/5xx from frontend static server: ${JSON.stringify(feFailures)}`);
