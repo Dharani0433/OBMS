@@ -1191,4 +1191,123 @@ describe('Deployment Security: TRUST_PROXY, Client IP Extraction & Render Config
     assert.match(yaml, /key:\s*FIREBASE_SERVICE_ACCOUNT_KEY\s*\r?\n\s*sync:\s*false/);
     assert.strictEqual(/BEGIN PRIVATE KEY|AIza[0-9A-Za-z_-]{20,}/.test(yaml), false);
   });
+
+  test('NODE_ENV=production allows initial Firebase DONOR/RECIPIENT sync, blocks missing profiles elsewhere, and enforces RBAC & suspension', async () => {
+    const firebaseModPath = require.resolve('../src/config/firebase');
+    const authMwPath = require.resolve('../src/middleware/authMiddleware');
+    const authCtrlPath = require.resolve('../src/controllers/authController');
+    const authSvcPath = require.resolve('../src/services/authService');
+    const origFbExport = require.cache[firebaseModPath].exports;
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevFbAuth = process.env.FIREBASE_AUTH_ENABLED;
+    const prevVerify = process.env.FIREBASE_REQUIRE_EMAIL_VERIFICATION;
+
+    const uidMap = new Map([
+      ['tok-donor-new', { uid: 'fb_prod_donor_1', email: 'prod.donor1@obms.test', email_verified: false, name: 'Prod Donor' }],
+      ['tok-donor-verified', { uid: 'fb_prod_donor_1', email: 'prod.donor1@obms.test', email_verified: true, name: 'Prod Donor' }],
+      ['tok-recip-new', { uid: 'fb_prod_recip_1', email: 'prod.recip1@obms.test', email_verified: false, name: 'Prod Recip' }],
+      ['tok-admin-esc', { uid: 'fb_prod_esc_1', email: 'prod.esc1@obms.test', email_verified: false, name: 'Prod Esc', role: 'ADMIN' }],
+      ['tok-orphan-profile', { uid: 'fb_prod_orphan_99', email: 'prod.orphan@obms.test', email_verified: true, name: 'Orphan User' }]
+    ]);
+
+    try {
+      process.env.NODE_ENV = 'production';
+      process.env.FIREBASE_AUTH_ENABLED = 'true';
+      process.env.FIREBASE_REQUIRE_EMAIL_VERIFICATION = 'true';
+
+      require.cache[firebaseModPath].exports = {
+        ...origFbExport,
+        hasConfiguredCredentials: () => true,
+        auth: {
+          verifyIdToken: async (tok) => {
+            const decoded = uidMap.get(tok);
+            if (!decoded) throw new Error('invalid token');
+            return decoded;
+          },
+          setCustomUserClaims: async () => {}
+        }
+      };
+
+      delete require.cache[authSvcPath];
+      delete require.cache[authCtrlPath];
+      delete require.cache[authMwPath];
+
+      const prodAuthMw = require('../src/middleware/authMiddleware');
+      const prodAuthCtrl = require('../src/controllers/authController');
+      const prodRouter = express.Router();
+      prodRouter.post('/firebase-sync', prodAuthMw, prodAuthCtrl.firebaseSync);
+      prodRouter.get('/profile', prodAuthMw, prodAuthCtrl.getProfile);
+
+      const testApp = express();
+      testApp.use(express.json());
+      testApp.use('/api/auth', prodRouter);
+      testApp.use((err, req, res, _next) => {
+        res.status(err.statusCode || 500).json({ success: false, message: err.message });
+      });
+
+      // 1. Initial unverified DONOR registration sync succeeds under NODE_ENV=production
+      const donorSync = await request(testApp)
+        .post('/api/auth/firebase-sync')
+        .set('Authorization', 'Bearer tok-donor-new')
+        .send({ name: 'Prod Donor', phone: '9800001001', role: 'DONOR', bloodGroup: 'O+' });
+      assert.strictEqual(donorSync.status, 200);
+      assert.strictEqual(donorSync.body.data.role, 'DONOR');
+      assert.strictEqual(donorSync.body.data.isVerified, false);
+
+      // 2. Initial unverified RECIPIENT registration sync succeeds under NODE_ENV=production
+      const recipSync = await request(testApp)
+        .post('/api/auth/firebase-sync')
+        .set('Authorization', 'Bearer tok-recip-new')
+        .send({ name: 'Prod Recip', phone: '9800001002', role: 'RECIPIENT' });
+      assert.strictEqual(recipSync.status, 200);
+      assert.strictEqual(recipSync.body.data.role, 'RECIPIENT');
+
+      // 3. Privilege escalation via firebase-sync (even with ADMIN claim) is blocked with 403
+      const escSync = await request(testApp)
+        .post('/api/auth/firebase-sync')
+        .set('Authorization', 'Bearer tok-admin-esc')
+        .send({ name: 'Prod Esc', phone: '9800001003', role: 'ADMIN' });
+      assert.strictEqual(escSync.status, 403);
+
+      // 4. Unverified registered user is still blocked on protected endpoints (403)
+      const unverifiedProf = await request(testApp)
+        .get('/api/auth/profile')
+        .set('Authorization', 'Bearer tok-donor-new');
+      assert.strictEqual(unverifiedProf.status, 403);
+
+      // 5. Missing Firestore user on non-sync endpoint still fails closed with 401
+      const orphanProf = await request(testApp)
+        .get('/api/auth/profile')
+        .set('Authorization', 'Bearer tok-orphan-profile');
+      assert.strictEqual(orphanProf.status, 401);
+      assert.match(orphanProf.body.message, /User account does not exist or is no longer active/i);
+
+      // 6. Retry / verified re-sync updates isVerified cleanly without duplicate or role escalation
+      const verifiedRetry = await request(testApp)
+        .post('/api/auth/firebase-sync')
+        .set('Authorization', 'Bearer tok-donor-verified')
+        .send({ email: 'prod.donor1@obms.test', role: 'ADMIN' });
+      assert.strictEqual(verifiedRetry.status, 200);
+      assert.strictEqual(verifiedRetry.body.data.isVerified, true);
+      assert.strictEqual(verifiedRetry.body.data.role, 'DONOR');
+
+      // 7. Suspended Firestore user cannot bypass suspension via firebase-sync
+      await db.collection('users').doc('fb_prod_donor_1').update({ isActive: false });
+      const suspendedSync = await request(testApp)
+        .post('/api/auth/firebase-sync')
+        .set('Authorization', 'Bearer tok-donor-verified')
+        .send({ email: 'prod.donor1@obms.test' });
+      assert.strictEqual(suspendedSync.status, 403);
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+      process.env.FIREBASE_AUTH_ENABLED = prevFbAuth;
+      if (prevVerify === undefined) delete process.env.FIREBASE_REQUIRE_EMAIL_VERIFICATION;
+      else process.env.FIREBASE_REQUIRE_EMAIL_VERIFICATION = prevVerify;
+      require.cache[firebaseModPath].exports = origFbExport;
+      delete require.cache[authSvcPath];
+      delete require.cache[authCtrlPath];
+      delete require.cache[authMwPath];
+      require('../src/middleware/authMiddleware');
+    }
+  });
 });

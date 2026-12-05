@@ -18,6 +18,26 @@ const isFirebaseAuthPrimary = () => {
   return isProd || isFirebaseAuthRuntimeReady();
 };
 
+const isFirebaseSyncRequest = (req) => {
+  const reqPath = String(req.originalUrl || req.url || req.path || '').split('?')[0].replace(/\/+$/, '');
+  const subPath = String(req.path || '').replace(/\/+$/, '');
+  return (
+    String(req.method || '').toUpperCase() === 'POST' &&
+    (reqPath === '/api/auth/firebase-sync' ||
+      (req.baseUrl === '/api/auth' && subPath === '/firebase-sync'))
+  );
+};
+
+const isLogoutRequest = (req) => {
+  const reqPath = String(req.originalUrl || req.url || req.path || '').split('?')[0].replace(/\/+$/, '');
+  const subPath = String(req.path || '').replace(/\/+$/, '');
+  return (
+    String(req.method || '').toUpperCase() === 'POST' &&
+    (reqPath === '/api/auth/logout' ||
+      (req.baseUrl === '/api/auth' && subPath === '/logout'))
+  );
+};
+
 /**
  * Authenticate requests using:
  * 1. Firebase Authentication ID Token (primary and sole mechanism when FIREBASE_AUTH_ENABLED=true in cloud/emulator/production)
@@ -121,17 +141,7 @@ const authMiddleware = async (req, res, next) => {
     String(process.env.FIREBASE_REQUIRE_EMAIL_VERIFICATION ?? 'true').toLowerCase() !== 'false';
 
   if (enforceEmailVerification && !authenticatedPrincipal.emailVerified) {
-    const reqPath = String(req.originalUrl || req.url || req.path || '').split('?')[0];
-    const isInitialSyncRoute =
-      req.method === 'POST' &&
-      (reqPath === '/api/auth/firebase-sync' ||
-        (req.baseUrl === '/api/auth' && req.path === '/firebase-sync'));
-    const isLogoutRoute =
-      req.method === 'POST' &&
-      (reqPath === '/api/auth/logout' ||
-        (req.baseUrl === '/api/auth' && req.path === '/logout'));
-
-    if (!isInitialSyncRoute && !isLogoutRoute) {
+    if (!isFirebaseSyncRequest(req) && !isLogoutRequest(req)) {
       return sendForbidden(
         res,
         'Email address is not verified. Please verify your email address before accessing OBMS.'
@@ -191,6 +201,24 @@ const authMiddleware = async (req, res, next) => {
     } catch (dbErr) {
       return sendUnauthorized(res, 'Unable to verify user session against database.');
     }
+  }
+
+  // Allow first-time Firebase profile synchronization ONLY on POST /api/auth/firebase-sync with a verified Firebase ID token
+  if (authenticatedPrincipal.authProvider === 'firebase' && isFirebaseSyncRequest(req)) {
+    req.user = {
+      id: authenticatedPrincipal.id,
+      uid: authenticatedPrincipal.uid,
+      email: authenticatedPrincipal.email,
+      emailVerified: Boolean(authenticatedPrincipal.emailVerified),
+      role: null,
+      name: authenticatedPrincipal.name,
+      isActive: true,
+      isVerified: Boolean(authenticatedPrincipal.emailVerified),
+      isPendingSync: true,
+      bloodBankId: null,
+      authProvider: 'firebase'
+    };
+    return next();
   }
 
   // In production, do not authenticate users without an active user record in Firestore

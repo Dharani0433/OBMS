@@ -289,4 +289,90 @@ describe('OBMS Real Firebase Emulator Integration Suite (demo-obms-local)', () =
       fs.rmSync(tmpBackupDir, { recursive: true, force: true });
     }
   });
+
+  test('NODE_ENV=production allows initial Firebase Auth DONOR & RECIPIENT registration sync while blocking missing non-sync profiles', async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevRequireVerify = process.env.FIREBASE_REQUIRE_EMAIL_VERIFICATION;
+    process.env.NODE_ENV = 'production';
+    process.env.FIREBASE_REQUIRE_EMAIL_VERIFICATION = 'true';
+
+    try {
+      // 1. Fresh DONOR signup (no Firestore profile yet) -> POST /api/auth/firebase-sync succeeds under NODE_ENV=production
+      const donorEmail = `emu.prod.donor.${Date.now()}@obms.test`;
+      const donorSignup = await emulatorSignUp(donorEmail, 'Password@123');
+      const donorUid = donorSignup.localId;
+
+      const donorSync = await request(app)
+        .post('/api/auth/firebase-sync')
+        .set('Authorization', `Bearer ${donorSignup.idToken}`)
+        .send({ name: 'Prod Emu Donor', phone: '9800002211', role: 'DONOR', bloodGroup: 'A+' });
+      assert.strictEqual(donorSync.status, 200, `Expected 200 for production donor sync, got ${donorSync.status}: ${JSON.stringify(donorSync.body)}`);
+      assert.strictEqual(donorSync.body.data.role, 'DONOR');
+      assert.strictEqual(donorSync.body.data.isVerified, false);
+
+      // Verify both users/{uid} and donors/{uid} were created in Firestore Emulator
+      const [uDoc, dDoc] = await Promise.all([
+        db.collection('users').doc(donorUid).get(),
+        db.collection('donors').doc(donorUid).get()
+      ]);
+      assert.strictEqual(uDoc.exists, true);
+      assert.strictEqual(dDoc.exists, true);
+      assert.strictEqual(dDoc.data().bloodGroup, 'A+');
+
+      // 2. Fresh RECIPIENT signup (no Firestore profile yet) -> POST /api/auth/firebase-sync succeeds under NODE_ENV=production
+      const recipEmail = `emu.prod.recip.${Date.now()}@obms.test`;
+      const recipSignup = await emulatorSignUp(recipEmail, 'Password@123');
+      const recipUid = recipSignup.localId;
+
+      const recipSync = await request(app)
+        .post('/api/auth/firebase-sync')
+        .set('Authorization', `Bearer ${recipSignup.idToken}`)
+        .send({ name: 'Prod Emu Recipient', phone: '9800002222', role: 'RECIPIENT' });
+      assert.strictEqual(recipSync.status, 200);
+      assert.strictEqual(recipSync.body.data.role, 'RECIPIENT');
+
+      const recipDoc = await db.collection('users').doc(recipUid).get();
+      assert.strictEqual(recipDoc.exists, true);
+
+      // 3. Unsynced verified Firebase user calling non-sync protected route under NODE_ENV=production is STILL blocked (401)
+      const orphanEmail = `emu.prod.orphan.${Date.now()}@obms.test`;
+      const orphanSignup = await emulatorSignUp(orphanEmail, 'Password@123');
+      await auth.updateUser(orphanSignup.localId, { emailVerified: true });
+      const signInRes = await fetch(
+        `http://${AUTH_EMU_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake-key`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: orphanEmail, password: 'Password@123', returnSecureToken: true })
+        }
+      );
+      const signInData = await signInRes.json();
+
+      const profileRes = await request(app)
+        .get('/api/users/profile')
+        .set('Authorization', `Bearer ${signInData.idToken}`);
+      assert.strictEqual(profileRes.status, 401);
+      assert.match(profileRes.body.message, /User account does not exist or is no longer active/i);
+
+      // 4. Retrying sync after email verification (partial registration recovery) creates profile once cleanly
+      const recoverySync = await request(app)
+        .post('/api/auth/firebase-sync')
+        .set('Authorization', `Bearer ${signInData.idToken}`)
+        .send({ name: 'Recovered Donor', email: orphanEmail, role: 'ADMIN' });
+      // Explicitly requesting ADMIN is still rejected with 403
+      assert.strictEqual(recoverySync.status, 403);
+
+      const legitRecoverySync = await request(app)
+        .post('/api/auth/firebase-sync')
+        .set('Authorization', `Bearer ${signInData.idToken}`)
+        .send({ name: 'Recovered Donor', email: orphanEmail });
+      assert.strictEqual(legitRecoverySync.status, 200);
+      assert.strictEqual(legitRecoverySync.body.data.role, 'DONOR');
+      assert.strictEqual(legitRecoverySync.body.data.isVerified, true);
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+      if (prevRequireVerify === undefined) delete process.env.FIREBASE_REQUIRE_EMAIL_VERIFICATION;
+      else process.env.FIREBASE_REQUIRE_EMAIL_VERIFICATION = prevRequireVerify;
+    }
+  });
 });
