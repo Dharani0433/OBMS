@@ -4,13 +4,15 @@
 [![Express.js](https://img.shields.io/badge/Express-4.21%20(%204.22.3%20)-000000?style=flat-square&logo=express&logoColor=white)](https://expressjs.com/)
 [![Firebase Auth](https://img.shields.io/badge/Firebase-Auth%20%26%20Hosting-FFCA28?style=flat-square&logo=firebase&logoColor=black)](https://firebase.google.com/)
 [![Cloud Firestore](https://img.shields.io/badge/Database-Cloud%20Firestore-4285F4?style=flat-square&logo=googlecloud&logoColor=white)](https://cloud.google.com/firestore)
-[![Automated Tests](https://img.shields.io/badge/Tests-129%20Passed%20(110%20API%20%7C%208%20E2E%20%7C%2011%20Emulator)-16A34A?style=flat-square)](#automated-testing-results)
+[![Automated Tests](https://img.shields.io/badge/Tests-129%20Passed-16A34A?style=flat-square)](#automated-testing-results)
 [![Release Audit](https://img.shields.io/badge/Release-v3.3.0-C1121F?style=flat-square)](#production-deployment-architecture)
 
 A full-stack blood coordination platform built for controlled production deployment, supporting voluntary donors, patients, administrators, and prospective blood bank and hospital organizations through role-scoped portals, atomic inventory allocation, and audited organizational governance.
 
 - **Live Web Application (Firebase Hosting):** [https://obms-d42fd.web.app](https://obms-d42fd.web.app)
 - **Production Backend Health API (Render):** [https://obms-backend-0k6j.onrender.com/api/health](https://obms-backend-0k6j.onrender.com/api/health)
+
+![OBMS Public Landing Page](docs/screenshots/landing-hero.png)
 
 ---
 
@@ -112,15 +114,15 @@ All browser clients are denied direct Cloud Firestore access (`allow read, write
 
 All screenshots below use synthetic demonstration accounts and test data; zero personal user records or credentials are shown.
 
-### Public Landing & Unified Member Portal
-| Public Landing Hero | Unified Member Dashboard |
+### Public Member Portal & Organization Onboarding
+| Unified Member Dashboard | Organization Onboarding |
 | :---: | :---: |
-| ![Public Landing Hero](docs/screenshots/landing-hero.png) | ![Unified Member Dashboard](docs/screenshots/member-dashboard.png) |
+| ![Unified Member Dashboard](docs/screenshots/member-dashboard.png) | ![Organization Onboarding](docs/screenshots/organization-onboarding.png) |
 
-### Organization Onboarding, Staff & Hospital Portals
-| Organization Onboarding | Blood Bank Staff Portal | Hospital Coordination Portal |
-| :---: | :---: | :---: |
-| ![Organization Onboarding](docs/screenshots/organization-onboarding.png) | ![Staff Portal](docs/screenshots/staff-portal.png) | ![Hospital Portal](docs/screenshots/hospital-portal.png) |
+### Blood Bank Staff & Hospital Coordination Portals
+| Blood Bank Staff Portal | Hospital Coordination Portal |
+| :---: | :---: |
+| ![Staff Portal](docs/screenshots/staff-portal.png) | ![Hospital Portal](docs/screenshots/hospital-portal.png) |
 
 ### Administrator Console & Organization Operations Oversight
 | Admin Console Overview | Admin Organization Operations |
