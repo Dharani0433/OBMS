@@ -119,12 +119,44 @@ const updateBloodRequestValidator = [
     .optional()
     .trim()
     .isLength({ max: 500 })
-    .withMessage('Notes cannot exceed 500 characters')
+    .withMessage('Notes cannot exceed 500 characters'),
+
+  body('rejectionReason')
+    .optional()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('Rejection reason cannot exceed 500 characters')
+];
+
+const respondBloodRequestValidator = [
+  param('id').trim().notEmpty().withMessage('Request ID is required'),
+  body('action')
+    .trim()
+    .notEmpty()
+    .toUpperCase()
+    .isIn(['ACKNOWLEDGE', 'WAITING_FOR_STOCK', 'REFER', 'READY_FOR_COLLECTION', 'NOTE'])
+    .withMessage('action must be ACKNOWLEDGE, WAITING_FOR_STOCK, REFER, READY_FOR_COLLECTION, or NOTE'),
+  body('message').optional().trim().isLength({ max: 1000 }),
+  body('referToBankId').optional({ checkFalsy: true }).trim().isLength({ max: 128 }),
+  body('assignedBankId').optional({ checkFalsy: true }).trim().isLength({ max: 128 })
+];
+
+const postRequestMessageValidator = [
+  param('id').trim().notEmpty().withMessage('Request ID is required'),
+  body('message')
+    .trim()
+    .notEmpty()
+    .withMessage('Message body is required')
+    .isLength({ max: 1000 })
+    .withMessage('Message cannot exceed 1000 characters'),
+  body('messageType').optional({ checkFalsy: true }).trim().toUpperCase().isLength({ max: 60 })
 ];
 
 module.exports = {
   URGENCIES,
   REQUEST_STATUSES,
   createBloodRequestValidator,
-  updateBloodRequestValidator
+  updateBloodRequestValidator,
+  respondBloodRequestValidator,
+  postRequestMessageValidator
 };

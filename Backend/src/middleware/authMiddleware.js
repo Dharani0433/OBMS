@@ -38,6 +38,18 @@ const isLogoutRequest = (req) => {
   );
 };
 
+const isOtpRequest = (req) => {
+  const reqPath = String(req.originalUrl || req.url || req.path || '').split('?')[0].replace(/\/+$/, '');
+  const subPath = String(req.path || '').replace(/\/+$/, '');
+  return (
+    String(req.method || '').toUpperCase() === 'POST' &&
+    (reqPath === '/api/auth/otp/send' ||
+      reqPath === '/api/auth/otp/verify' ||
+      reqPath === '/api/auth/otp/sync' ||
+      (req.baseUrl === '/api/auth' && (subPath === '/otp/send' || subPath === '/otp/verify' || subPath === '/otp/sync')))
+  );
+};
+
 /**
  * Authenticate requests using:
  * 1. Firebase Authentication ID Token (primary and sole mechanism when FIREBASE_AUTH_ENABLED=true in cloud/emulator/production)
@@ -141,7 +153,7 @@ const authMiddleware = async (req, res, next) => {
     String(process.env.FIREBASE_REQUIRE_EMAIL_VERIFICATION ?? 'true').toLowerCase() !== 'false';
 
   if (enforceEmailVerification && !authenticatedPrincipal.emailVerified) {
-    if (!isFirebaseSyncRequest(req) && !isLogoutRequest(req)) {
+    if (!isFirebaseSyncRequest(req) && !isLogoutRequest(req) && !isOtpRequest(req)) {
       return sendForbidden(
         res,
         'Email address is not verified. Please verify your email address before accessing OBMS.'
@@ -184,16 +196,38 @@ const authMiddleware = async (req, res, next) => {
           }
         }
 
+        const resolvedRole = String(userData.role || authenticatedPrincipal.role || 'USER').toUpperCase();
+        let resolvedVerified = Boolean(userData.isVerified);
+        let organizationStatus = null;
+
+        if (
+          userData.organizationId &&
+          ['STAFF', 'BLOOD_BANK', 'HOSPITAL'].includes(resolvedRole)
+        ) {
+          const orgDoc = await db.collection('organizations').doc(String(userData.organizationId)).get();
+          if (orgDoc.exists) {
+            const orgData = orgDoc.data();
+            organizationStatus = String(orgData.status || 'PENDING_VERIFICATION').toUpperCase();
+            if (organizationStatus !== 'VERIFIED' || orgData.isActive === false) {
+              resolvedVerified = false;
+            }
+          }
+        }
+
         req.user = {
           id: userDoc.id,
           uid: authenticatedPrincipal.uid,
           email: userData.email || authenticatedPrincipal.email,
           emailVerified: authenticatedPrincipal.emailVerified ?? Boolean(userData.isVerified),
-          role: String(userData.role || authenticatedPrincipal.role || 'DONOR').toUpperCase(),
+          role: resolvedRole,
           name: userData.name || authenticatedPrincipal.name,
           isActive: userData.isActive !== false,
-          isVerified: Boolean(userData.isVerified),
+          isVerified: resolvedVerified,
           bloodBankId: userData.bloodBankId || userData.assignedBloodBankId || null,
+          organizationId: userData.organizationId || null,
+          organizationType: userData.organizationType || null,
+          organizationName: userData.organizationName || null,
+          organizationStatus,
           authProvider: authenticatedPrincipal.authProvider
         };
         return next();
@@ -231,7 +265,7 @@ const authMiddleware = async (req, res, next) => {
     id: authenticatedPrincipal.id,
     uid: authenticatedPrincipal.uid,
     email: authenticatedPrincipal.email,
-    role: String(authenticatedPrincipal.role || 'DONOR').toUpperCase(),
+    role: String(authenticatedPrincipal.role || 'USER').toUpperCase(),
     name: authenticatedPrincipal.name,
     isActive: true,
     isVerified: Boolean(authenticatedPrincipal.role !== 'HOSPITAL'),

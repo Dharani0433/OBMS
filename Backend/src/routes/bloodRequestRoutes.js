@@ -6,19 +6,22 @@ const {
   requireRole,
   requireVerifiedPrivilege,
   ROLES,
+  PUBLIC_ROLES,
   BLOOD_BANK_OPERATORS
 } = require('../middleware/roleMiddleware');
 const validate = require('../middleware/validationMiddleware');
 const {
   createBloodRequestValidator,
-  updateBloodRequestValidator
+  updateBloodRequestValidator,
+  respondBloodRequestValidator,
+  postRequestMessageValidator
 } = require('../validators/bloodRequestValidator');
 
 router.use(authMiddleware);
 
 router.post(
   '/',
-  requireRole([ROLES.RECIPIENT, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
   requireVerifiedPrivilege,
   createBloodRequestValidator,
   validate,
@@ -27,19 +30,50 @@ router.post(
 
 router.get(
   '/',
-  requireRole([ROLES.RECIPIENT, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
   bloodRequestController.getBloodRequests
 );
 
 router.get(
+  '/:id/details',
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
+  bloodRequestController.getBloodRequestDetails
+);
+
+router.post(
+  '/:id/respond',
+  requireRole([...BLOOD_BANK_OPERATORS]),
+  requireVerifiedPrivilege,
+  respondBloodRequestValidator,
+  validate,
+  bloodRequestController.respondToBloodRequest
+);
+
+router.post(
+  '/:id/messages',
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
+  requireVerifiedPrivilege,
+  postRequestMessageValidator,
+  validate,
+  bloodRequestController.postBloodRequestMessage
+);
+
+router.post(
+  '/:id/confirm-receipt',
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ROLES.ADMIN]),
+  requireVerifiedPrivilege,
+  bloodRequestController.confirmHospitalReceipt
+);
+
+router.get(
   '/:id',
-  requireRole([ROLES.RECIPIENT, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
   bloodRequestController.getBloodRequestById
 );
 
 router.put(
   '/:id',
-  requireRole([ROLES.RECIPIENT, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
   requireVerifiedPrivilege,
   updateBloodRequestValidator,
   validate,
@@ -48,7 +82,7 @@ router.put(
 
 router.delete(
   '/:id',
-  requireRole([ROLES.RECIPIENT, ROLES.HOSPITAL, ROLES.ADMIN]),
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ROLES.ADMIN]),
   requireVerifiedPrivilege,
   bloodRequestController.deleteBloodRequest
 );

@@ -109,7 +109,39 @@ function initUserSessionBadges() {
         </button>
       `;
       const btn = document.getElementById('navLogoutBtn');
-      if (btn) btn.addEventListener('click', () => window.OBMS_AUTH.logout());
+      if (btn) btn.addEventListener('click', () => openSignOutModal());
+    }
+
+    // Rewrite mobile drawer auth items when signed in so mobile users see direct My Portal & Sign Out
+    const mobileNavLinks = document.getElementById('navLinksPublic');
+    if (mobileNavLinks) {
+      const isPages = window.location.pathname.includes('/pages/');
+      const portalFile = window.OBMS_AUTH.getDefaultPortalForRole
+        ? window.OBMS_AUTH.getDefaultPortalForRole(user.role)
+        : 'dashboard.html';
+      const dashUrl = isPages ? portalFile : `pages/${portalFile}`;
+      const loginLi = mobileNavLinks.querySelector('a[href*="login.html"]')?.closest('li');
+      const regLi = mobileNavLinks.querySelector('a[href*="register.html"]')?.closest('li');
+      if (loginLi) {
+        loginLi.innerHTML = `<a href="${escapeHtml(dashUrl)}"><i class="fa-solid fa-gauge me-1" aria-hidden="true"></i> My Portal</a>`;
+      }
+      if (regLi) {
+        regLi.innerHTML = `<button type="button" id="mobileNavLogoutBtn" class="btn btn-link text-start p-0 text-danger fw-semibold" style="text-decoration:none;"><i class="fa-solid fa-arrow-right-from-bracket me-1" aria-hidden="true"></i> Sign Out</button>`;
+        document.getElementById('mobileNavLogoutBtn')?.addEventListener('click', () => openSignOutModal());
+      }
+    }
+
+    // Align non-sidebar portal/dashboard back buttons with the authenticated user's default portal
+    const portalFile = window.OBMS_AUTH.getDefaultPortalForRole
+      ? window.OBMS_AUTH.getDefaultPortalForRole(user.role)
+      : 'dashboard.html';
+    if (portalFile !== 'dashboard.html') {
+      document.querySelectorAll('.dashboard-main a[href="dashboard.html"]').forEach((a) => {
+        a.setAttribute('href', portalFile);
+        if (/dashboard/i.test(a.textContent || '')) {
+          a.textContent = 'My Portal';
+        }
+      });
     }
   } else {
     userNameElements.forEach((el) => {
@@ -131,7 +163,7 @@ function initUserSessionBadges() {
 }
 
 /**
- * Hide sidebar links that do not apply to the signed-in user's role
+ * Hide sidebar links that do not apply to the signed-in user's role or unauthenticated guests
  */
 function initRoleScopedSidebar() {
   const user = window.OBMS_AUTH ? window.OBMS_AUTH.getCurrentUser() : null;
@@ -139,23 +171,29 @@ function initRoleScopedSidebar() {
   const links = document.querySelectorAll('.dashboard-sidebar .sidebar-link[href]');
   if (!links.length) return;
 
+  const currentFile = String(window.location.pathname || '').split('/').pop();
   const allowedByRole = {
-    DONOR: ['dashboard.html', 'donor.html', 'donation.html', 'inventory.html', 'blood-banks.html'],
-    RECIPIENT: ['dashboard.html', 'recipient.html', 'blood-request.html', 'inventory.html', 'blood-banks.html'],
-    HOSPITAL: ['dashboard.html', 'recipient.html', 'blood-request.html', 'inventory.html', 'blood-banks.html'],
-    STAFF: ['staff.html', 'inventory.html', 'blood-banks.html', 'dashboard.html'],
-    BLOOD_BANK: ['staff.html', 'inventory.html', 'blood-banks.html', 'dashboard.html'],
-    ADMIN: ['admin.html', 'inventory.html', 'blood-banks.html']
+    USER: ['dashboard.html', 'donation.html', 'blood-request.html', 'inventory.html', 'blood-banks.html', 'organization-onboarding.html'],
+    DONOR: ['dashboard.html', 'donation.html', 'blood-request.html', 'inventory.html', 'blood-banks.html', 'organization-onboarding.html'],
+    RECIPIENT: ['dashboard.html', 'donation.html', 'blood-request.html', 'inventory.html', 'blood-banks.html', 'organization-onboarding.html'],
+    HOSPITAL: ['hospital.html', 'blood-request.html', 'inventory.html', 'blood-banks.html'],
+    STAFF: ['staff.html', 'inventory.html', 'blood-banks.html'],
+    BLOOD_BANK: ['staff.html', 'inventory.html', 'blood-banks.html'],
+    ADMIN: ['admin.html', 'hospital.html', 'staff.html', 'inventory.html', 'blood-banks.html', 'organization-onboarding.html']
   };
 
-  const allowedList = role ? allowedByRole[role] : ['inventory.html', 'blood-banks.html', 'login.html', 'register.html', 'index.html'];
+  const allowedList = role
+    ? (allowedByRole[role] || allowedByRole.USER)
+    : ['inventory.html', 'blood-banks.html', 'organization-onboarding.html', 'login.html', 'register.html', 'index.html'];
 
   links.forEach((link) => {
     const href = link.getAttribute('href') || '';
     if (href.startsWith('#')) return;
     const fileName = href.split('?')[0].split('/').pop();
     if (fileName === 'index.html') return;
-    if (allowedList && !allowedList.includes(fileName)) {
+    // Keep active legacy sub-page highlighted if user explicitly opened donor.html/recipient.html directly
+    const allowSelfAlias = (fileName === 'donor.html' || fileName === 'recipient.html') && fileName === currentFile;
+    if (allowedList && !allowedList.includes(fileName) && !allowSelfAlias) {
       const li = link.closest('li');
       if (li) li.style.display = 'none';
     }
@@ -206,7 +244,7 @@ function renderNotificationsList(container, notifications) {
       (n) => `
       <div class="d-flex justify-content-between align-items-start gap-2 p-3 border-bottom ${n.read ? 'opacity-75' : 'bg-light'}">
         <div>
-          <div class="fw-semibold small">${escapeHtml(n.title)} ${!n.read ? '<span class="badge bg-danger ms-1">New</span>' : ''}</div>
+          <div class="fw-semibold small">${escapeHtml(n.title)} ${!n.read ? '<span class="badge ms-1" style="background:#C1121F;color:#ffffff;">New</span>' : ''}</div>
           <div class="text-secondary small">${escapeHtml(n.message)}</div>
           <div class="text-muted" style="font-size:0.75rem;">${escapeHtml(n.createdAt ? n.createdAt.split('T')[0] : '')}</div>
         </div>
@@ -236,9 +274,32 @@ function renderNotificationsList(container, notifications) {
 }
 
 /**
+ * Accessible ARIA live-region announcement helper
+ */
+function announceStatus(message, priority = 'polite') {
+  if (!message) return;
+  const regionId = priority === 'assertive' ? 'obmsLiveRegionAssertive' : 'obmsLiveRegionPolite';
+  let region = document.getElementById(regionId);
+  if (!region) {
+    region = document.createElement('div');
+    region.id = regionId;
+    region.className = 'sr-only';
+    region.setAttribute('aria-live', priority === 'assertive' ? 'assertive' : 'polite');
+    region.setAttribute('aria-atomic', 'true');
+    region.style.cssText = 'position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;';
+    document.body.appendChild(region);
+  }
+  region.textContent = '';
+  requestAnimationFrame(() => {
+    region.textContent = String(message);
+  });
+}
+
+/**
  * XSS-safe Toast Notification System
  */
 function showToast(message, type = 'info') {
+  announceStatus(message, type === 'error' ? 'assertive' : 'polite');
   let container = document.getElementById('obmsToastContainer');
   if (!container) {
     container = document.createElement('div');
@@ -255,9 +316,11 @@ function showToast(message, type = 'info') {
 
   const toast = document.createElement('div');
   toast.className = `obms-toast toast-${type}`;
+  toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
 
   const icon = document.createElement('i');
   icon.className = `fa-solid ${iconClass}`;
+  icon.setAttribute('aria-hidden', 'true');
 
   const msgDiv = document.createElement('div');
   msgDiv.style.flex = '1';
@@ -265,8 +328,9 @@ function showToast(message, type = 'info') {
 
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
-  closeBtn.style.cssText = 'background:none;border:none;color:#94a3b8;cursor:pointer;';
-  closeBtn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
+  closeBtn.setAttribute('aria-label', 'Dismiss notification');
+  closeBtn.style.cssText = 'background:none;border:none;color:#64748b;cursor:pointer;';
+  closeBtn.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
   closeBtn.addEventListener('click', () => toast.remove());
 
   toast.appendChild(icon);
@@ -394,16 +458,16 @@ function renderBloodBadge(group) {
 
 function renderStatusBadge(status) {
   const s = String(status || '').toUpperCase();
-  if (['AVAILABLE', 'APPROVED', 'FULFILLED', 'COMPLETED', 'ACTIVE', 'CONFIRMED', 'VERIFIED', 'CLEARED'].includes(s)) {
-    return `<span class="badge-blood badge-status-available"><i class="fa-solid fa-circle-check"></i> ${escapeHtml(s)}</span>`;
+  if (['AVAILABLE', 'APPROVED', 'FULFILLED', 'COMPLETED', 'ACTIVE', 'CONFIRMED', 'VERIFIED', 'CLEARED', 'ACCEPTED', 'ALLOCATED', 'READY_FOR_COLLECTION'].includes(s)) {
+    return `<span class="badge-blood badge-status-available"><i class="fa-solid fa-circle-check"></i> ${escapeHtml(s.replace(/_/g, ' '))}</span>`;
   }
-  if (['LOW', 'QUARANTINE', 'PENDING_SCREENING', 'RESERVED', 'BOOKED', 'SCHEDULED', 'COLLECTED', 'IN PROGRESS'].includes(s)) {
-    return `<span class="badge-blood badge-status-low"><i class="fa-solid fa-clock"></i> ${escapeHtml(s)}</span>`;
+  if (['LOW', 'QUARANTINE', 'PENDING_SCREENING', 'RESERVED', 'BOOKED', 'SCHEDULED', 'COLLECTED', 'IN PROGRESS', 'ACKNOWLEDGED', 'WAITING_FOR_STOCK', 'REFERRED', 'PENDING_VERIFICATION', 'CORRECTION_REQUESTED'].includes(s)) {
+    return `<span class="badge-blood badge-status-low"><i class="fa-solid fa-clock"></i> ${escapeHtml(s.replace(/_/g, ' '))}</span>`;
   }
-  if (['OUT OF STOCK', 'REJECTED', 'CANCELLED', 'EXPIRED', 'DISCARDED', 'DEFERRED', 'NO_SHOW', 'INACTIVE', 'UNVERIFIED', 'USED'].includes(s)) {
-    return `<span class="badge-blood badge-status-out"><i class="fa-solid fa-circle-xmark"></i> ${escapeHtml(s)}</span>`;
+  if (['OUT OF STOCK', 'REJECTED', 'CANCELLED', 'EXPIRED', 'DISCARDED', 'DEFERRED', 'NO_SHOW', 'INACTIVE', 'UNVERIFIED', 'USED', 'SUSPENDED', 'REVOKED'].includes(s)) {
+    return `<span class="badge-blood badge-status-out"><i class="fa-solid fa-circle-xmark"></i> ${escapeHtml(s.replace(/_/g, ' '))}</span>`;
   }
-  return `<span class="badge-blood badge-status-pending"><i class="fa-solid fa-hourglass-half"></i> ${escapeHtml(s || 'PENDING')}</span>`;
+  return `<span class="badge-blood badge-status-pending"><i class="fa-solid fa-hourglass-half"></i> ${escapeHtml((s || 'PENDING').replace(/_/g, ' '))}</span>`;
 }
 
 function renderUrgencyBadge(urgency) {
@@ -417,11 +481,26 @@ function renderUrgencyBadge(urgency) {
   return `<span class="badge-blood badge-urgency-normal">${escapeHtml(u)}</span>`;
 }
 
+let lastFocusedBeforeModal = null;
+
+function getModalFocusableElements(modal) {
+  return Array.from(
+    modal.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
+  ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+}
+
 function openModal(modalId) {
   const modal = document.getElementById(modalId);
   if (modal) {
+    lastFocusedBeforeModal = document.activeElement;
     modal.classList.add('show');
+    modal.setAttribute('aria-hidden', 'false');
     document.body.style.overflow = 'hidden';
+    const focusables = getModalFocusableElements(modal);
+    const focusTarget = focusables[0] || modal.querySelector('.obms-modal-dialog, .obms-modal');
+    if (focusTarget) {
+      requestAnimationFrame(() => focusTarget.focus({ preventScroll: true }));
+    }
   }
 }
 
@@ -429,12 +508,111 @@ function closeModal(modalId) {
   const modal = document.getElementById(modalId);
   if (modal) {
     modal.classList.remove('show');
-    document.body.style.overflow = '';
+    modal.setAttribute('aria-hidden', 'true');
+    const anyStillOpen = document.querySelector('.obms-modal-backdrop.show');
+    if (!anyStillOpen) {
+      document.body.style.overflow = '';
+    }
+    if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') {
+      lastFocusedBeforeModal.focus({ preventScroll: true });
+      lastFocusedBeforeModal = null;
+    }
   }
 }
 
+function ensureSharedSignOutModal() {
+  if (document.getElementById('obmsSignOutModal')) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'obms-modal-backdrop';
+  wrap.id = 'obmsSignOutModal';
+  wrap.setAttribute('role', 'dialog');
+  wrap.setAttribute('aria-modal', 'true');
+  wrap.setAttribute('aria-labelledby', 'obmsSignOutModalTitle');
+  wrap.setAttribute('aria-hidden', 'true');
+  wrap.innerHTML = `
+    <div class="obms-modal-dialog" style="max-width:440px;">
+      <div class="obms-modal-header">
+        <h3 id="obmsSignOutModalTitle"><i class="fa-solid fa-arrow-right-from-bracket me-2" style="color:var(--brand-crimson);" aria-hidden="true"></i>Confirm Sign Out</h3>
+        <button type="button" class="modal-close-btn" id="closeObmsSignOutModalBtn" aria-label="Close sign-out dialog">&times;</button>
+      </div>
+      <div class="obms-modal-body">
+        <p class="mb-0" style="color:var(--text-secondary);">Are you sure you want to sign out of your OBMS session and revoke active access tokens on this device?</p>
+      </div>
+      <div class="obms-modal-footer">
+        <button type="button" class="btn-blood-outline btn-sm" id="cancelObmsSignOutBtn">Cancel</button>
+        <button type="button" class="btn-blood-primary btn-sm" id="confirmObmsSignOutBtn">
+          <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i> Sign Out Now
+        </button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(wrap);
+  document.getElementById('closeObmsSignOutModalBtn')?.addEventListener('click', () => closeModal('obmsSignOutModal'));
+  document.getElementById('cancelObmsSignOutBtn')?.addEventListener('click', () => closeModal('obmsSignOutModal'));
+  document.getElementById('confirmObmsSignOutBtn')?.addEventListener('click', async () => {
+    const btn = document.getElementById('confirmObmsSignOutBtn');
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Signing out...';
+    }
+    if (window.OBMS_AUTH && typeof window.OBMS_AUTH.logout === 'function') {
+      await window.OBMS_AUTH.logout();
+    }
+  });
+}
+
+function openSignOutModal() {
+  if (document.getElementById('adminLogoutModal')) {
+    openModal('adminLogoutModal');
+    return;
+  }
+  ensureSharedSignOutModal();
+  openModal('obmsSignOutModal');
+}
+
+document.addEventListener('click', (event) => {
+  const trigger = event.target.closest('[data-obms-signout], .sidebar-footer-logout');
+  if (trigger && trigger.id !== 'confirmAdminLogoutBtn' && trigger.id !== 'confirmObmsSignOutBtn') {
+    event.preventDefault();
+    event.stopPropagation();
+    openSignOutModal();
+    return;
+  }
+  if (event.target.classList && event.target.classList.contains('obms-modal-backdrop') && event.target.classList.contains('show')) {
+    if (event.target.id) closeModal(event.target.id);
+  }
+});
+
+document.addEventListener('keydown', (event) => {
+  const openModals = document.querySelectorAll('.obms-modal-backdrop.show');
+  if (!openModals.length) return;
+  const topModal = openModals[openModals.length - 1];
+
+  if (event.key === 'Escape') {
+    if (topModal.id) closeModal(topModal.id);
+    return;
+  }
+
+  if (event.key === 'Tab') {
+    const focusables = getModalFocusableElements(topModal);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (event.shiftKey) {
+      if (document.activeElement === first || !topModal.contains(document.activeElement)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (document.activeElement === last || !topModal.contains(document.activeElement)) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+});
+
 window.OBMS_UI = {
   escapeHtml,
+  announceStatus,
   showToast,
   ValidationUtils,
   UIState,
@@ -443,5 +621,6 @@ window.OBMS_UI = {
   renderUrgencyBadge,
   openModal,
   closeModal,
+  openSignOutModal,
   refreshNotifications: initNotificationWidgets
 };

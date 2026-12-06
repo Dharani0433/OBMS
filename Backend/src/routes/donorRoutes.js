@@ -5,7 +5,7 @@ const authMiddleware = require('../middleware/authMiddleware');
 const {
   requireRole,
   requireVerifiedPrivilege,
-  ROLES,
+  PUBLIC_ROLES,
   BLOOD_BANK_OPERATORS
 } = require('../middleware/roleMiddleware');
 const validate = require('../middleware/validationMiddleware');
@@ -15,13 +15,13 @@ router.use(authMiddleware);
 
 router.get(
   '/profile',
-  requireRole([ROLES.DONOR, ...BLOOD_BANK_OPERATORS]),
+  requireRole([...PUBLIC_ROLES, ...BLOOD_BANK_OPERATORS]),
   donorController.getDonorProfile
 );
 
 router.put(
   '/profile',
-  requireRole([ROLES.DONOR, ...BLOOD_BANK_OPERATORS]),
+  requireRole([...PUBLIC_ROLES, ...BLOOD_BANK_OPERATORS]),
   requireVerifiedPrivilege,
   updateDonorProfileValidator,
   validate,
@@ -30,13 +30,13 @@ router.put(
 
 router.get(
   '/donations',
-  requireRole([ROLES.DONOR, ...BLOOD_BANK_OPERATORS]),
+  requireRole([...PUBLIC_ROLES, ...BLOOD_BANK_OPERATORS]),
   donorController.getDonorDonations
 );
 
 router.get(
   '/eligibility',
-  requireRole([ROLES.DONOR, ...BLOOD_BANK_OPERATORS]),
+  requireRole([...PUBLIC_ROLES, ...BLOOD_BANK_OPERATORS]),
   donorController.getDonorEligibility
 );
 

@@ -3,7 +3,7 @@ const { body } = require('express-validator');
 const router = express.Router();
 const recipientController = require('../controllers/recipientController');
 const authMiddleware = require('../middleware/authMiddleware');
-const { requireRole, ROLES, BLOOD_BANK_OPERATORS } = require('../middleware/roleMiddleware');
+const { requireRole, ROLES, PUBLIC_ROLES, BLOOD_BANK_OPERATORS } = require('../middleware/roleMiddleware');
 const validate = require('../middleware/validationMiddleware');
 
 const updateRecipientValidator = [
@@ -32,13 +32,13 @@ router.use(authMiddleware);
 
 router.get(
   '/profile',
-  requireRole([ROLES.RECIPIENT, ROLES.HOSPITAL, ROLES.ADMIN]),
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ROLES.ADMIN]),
   recipientController.getRecipientProfile
 );
 
 router.put(
   '/profile',
-  requireRole([ROLES.RECIPIENT, ROLES.HOSPITAL, ROLES.ADMIN]),
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ROLES.ADMIN]),
   updateRecipientValidator,
   validate,
   recipientController.updateRecipientProfile
@@ -46,7 +46,7 @@ router.put(
 
 router.get(
   '/requests',
-  requireRole([ROLES.RECIPIENT, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
   recipientController.getRecipientRequests
 );
 

@@ -3,29 +3,38 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>OBMS - Online Blood Management System</title>
-  <meta name="description" content="OBMS connects voluntary blood donors, recipients, and blood banks to coordinate blood donations, inventory tracking, and requisitions.">
-  <link rel="canonical" href="/">
+  <title>OBMS — Donate Blood, Request Blood, Save Lives</title>
+  <meta name="description" content="Connect with verified blood banks, schedule blood donations, check blood availability, and submit blood requests through one simple platform.">
+  <link rel="canonical" href="index.html">
 
+  <link rel="icon" type="image/x-icon" href="favicon.ico">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-  <link rel="stylesheet" href="assets/css/style.css?v=20261207">
-  <link rel="stylesheet" href="assets/css/responsive.css?v=20261207">
+  <link rel="stylesheet" href="assets/css/style.css?v=20261211">
+  <link rel="stylesheet" href="assets/css/responsive.css?v=20261211">
 </head>
 <body>
+  <a href="#mainContent" class="skip-link">Skip to main content</a>
 
-  <aside class="obms-notice-bar">
-    <i class="fa-solid fa-circle-info me-1"></i> Notice: Always confirm blood availability and medical eligibility directly with a licensed blood bank before clinical use.
+  <aside class="obms-notice-bar" role="note" aria-label="Clinical safety notice">
+    <i class="fa-solid fa-shield-heart me-1" aria-hidden="true"></i>
+    Safety Notice: Always confirm blood availability, compatibility testing, and medical eligibility directly with a licensed blood bank before care.
+    <a href="#about" class="ms-1">Read Safety Guidance</a>
   </aside>
 
-  <header class="obms-navbar">
+  <header class="obms-navbar" id="landingNavbar">
     <div class="obms-container">
       <div class="nav-wrapper">
         <a href="index.html" class="brand-logo" id="brandLogo">
-          <div class="brand-icon"><i class="fa-solid fa-droplet"></i></div>
+          <span class="brand-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2.5C12 2.5 5 10.2 5 14.8C5 18.8 8.1 22 12 22C15.9 22 19 18.8 19 14.8C19 10.2 12 2.5 12 2.5Z" fill="white"/>
+              <path d="M12 10.5V16.5M9 13.5H15" stroke="#C1121F" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </span>
           <div>
             <span>OBMS<span class="text-crimson">.</span></span>
             <span class="brand-tagline">Blood Management</span>
@@ -34,226 +43,556 @@
 
         <ul class="nav-links-public" id="navLinksPublic">
           <li><a href="index.html" class="active">Home</a></li>
-          <li><a href="#about">About</a></li>
+          <li><a href="pages/donation.html">Donate Blood</a></li>
+          <li><a href="pages/blood-request.html">Request Blood</a></li>
           <li><a href="pages/inventory.html">Blood Availability</a></li>
           <li><a href="pages/blood-banks.html">Blood Banks</a></li>
-          <li><a href="pages/donation.html">Donate Blood</a></li>
-          <li class="d-lg-none"><a href="pages/login.html"><i class="fa-solid fa-right-to-bracket me-1"></i> Login</a></li>
-          <li class="d-lg-none"><a href="pages/register.html"><i class="fa-solid fa-user-plus me-1"></i> Create Account</a></li>
+          <li><a href="#how-it-works">How It Works</a></li>
+          <li><a href="#about">About</a></li>
+          <li class="d-lg-none"><a href="pages/login.html"><i class="fa-solid fa-right-to-bracket me-1" aria-hidden="true"></i> Login</a></li>
+          <li class="d-lg-none"><a href="pages/register.html"><i class="fa-solid fa-user-plus me-1" aria-hidden="true"></i> Create Account</a></li>
         </ul>
 
         <div class="nav-actions nav-actions-auth">
           <a href="pages/login.html" class="btn-blood-ghost btn-sm" id="navLoginBtn">
-            <i class="fa-solid fa-right-to-bracket"></i> Login
+            <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> Login
           </a>
           <a href="pages/register.html" class="btn-blood-primary btn-sm" id="navRegisterBtn">
-            <i class="fa-solid fa-user-plus"></i> Register
+            <i class="fa-solid fa-user-plus" aria-hidden="true"></i> Create Account
           </a>
         </div>
 
-        <button class="mobile-toggle-btn" aria-label="Toggle navigation menu">
-          <i class="fa-solid fa-bars"></i>
+        <button type="button" class="mobile-toggle-btn" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="navLinksPublic">
+          <i class="fa-solid fa-bars" aria-hidden="true"></i>
         </button>
       </div>
     </div>
   </header>
 
-  <main>
-    <section class="hero-section" id="home">
+  <main id="mainContent">
+    <!-- 2. Spacious Two-Column Hero -->
+    <section class="hero-section">
       <div class="obms-container">
         <div class="hero-grid">
           <div class="hero-content">
-            <div class="hero-pill">
-              <i class="fa-solid fa-heart-pulse"></i> Blood Donation &amp; Inventory Coordination
+            <div class="hero-pill hero-anim-item hero-anim-delay-1">
+              <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+              <span>Verified Blood Banks &bull; One Coordinated Platform</span>
             </div>
-            <h1 class="hero-title">
-              Online Blood <span class="crimson">Management</span> System
+
+            <h1 class="hero-title hero-anim-item hero-anim-delay-2">
+              Donate Blood.<br>
+              Request Blood.<br>
+              <span class="hero-emphasis">Save Lives.</span>
             </h1>
-            <p class="hero-subtitle">
-              OBMS connects voluntary donors, patients, and blood banks for appointment scheduling, blood stock visibility, and structured requisition tracking.
+
+            <p class="hero-subtitle hero-anim-item hero-anim-delay-3">
+              Connect with verified blood banks, schedule blood donations, check blood availability and submit blood requests &mdash; all through one simple platform.
             </p>
-            <div class="hero-actions">
-              <a href="pages/inventory.html" class="btn-blood-primary btn-lg" id="heroFindBloodBtn">
-                <i class="fa-solid fa-magnifying-glass"></i> Check Availability
+
+            <div class="hero-actions hero-anim-item hero-anim-delay-4">
+              <a href="pages/donation.html" class="btn-blood-primary" id="heroDonateBloodBtn" style="padding: 0.78rem 1.45rem;">
+                <i class="fa-solid fa-hand-holding-heart" aria-hidden="true"></i>
+                <span>Donate Blood</span>
+                <i class="fa-solid fa-arrow-right btn-arrow-icon" aria-hidden="true"></i>
               </a>
-              <a href="pages/register.html" class="btn-blood-outline btn-lg" id="heroBecomeDonorBtn">
-                <i class="fa-solid fa-hand-holding-droplet"></i> Become a Donor
+              <a href="pages/blood-request.html" class="btn-blood-outline" id="heroRequestBloodBtn" style="padding: 0.78rem 1.4rem;">
+                <i class="fa-solid fa-file-medical" aria-hidden="true"></i>
+                <span>Request Blood</span>
+                <i class="fa-solid fa-arrow-right btn-arrow-icon" aria-hidden="true"></i>
               </a>
+              <a href="pages/inventory.html" class="btn-neutral-secondary" id="heroFindBloodBtn" style="padding: 0.78rem 1.35rem;">
+                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                <span>Check Availability</span>
+              </a>
+            </div>
+
+            <div class="hero-trust-notes hero-anim-item hero-anim-delay-4">
+              <span><i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i> Approved Blood Banks Only</span>
+              <span><i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i> Screened Stock Visibility</span>
+              <span><i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i> Single Public Account</span>
             </div>
           </div>
 
-          <div class="hero-visual-card">
-            <div class="blood-drop-avatar">
-              <i class="fa-solid fa-droplet"></i>
-            </div>
-            <h3 style="font-weight: 700; margin-bottom: 0.5rem;">Need Blood Units?</h3>
-            <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 1.25rem;">
-              Review live cleared inventory at verified blood banks or submit a requisition for review by authorized blood bank personnel.
-            </p>
-            <div class="d-grid gap-2">
-              <a href="pages/blood-request.html" class="btn-blood-danger" style="justify-content: center;">
-                <i class="fa-solid fa-truck-medical"></i> Submit Blood Request
-              </a>
-              <a href="pages/blood-banks.html" class="btn-blood-ghost" style="justify-content: center;">
-                <i class="fa-solid fa-hospital"></i> Browse Blood Banks
-              </a>
-            </div>
+          <div class="hero-visual-stage hero-anim-item hero-anim-delay-3">
+            <!-- Polished Original Medical Coordination SVG Artwork (No invented stock numbers or counts) -->
+            <svg class="hero-svg-artwork hero-visual-float" viewBox="0 0 500 410" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Medical coordination illustration showing a blood donation bag, heartbeat ECG line, verified healthcare facility emblem, and blood group compatibility tags">
+              <defs>
+                <linearGradient id="heroDropGrad" x1="215" y1="88" x2="215" y2="275" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#DC2626"/>
+                  <stop offset="100%" stop-color="#9B111E"/>
+                </linearGradient>
+                <linearGradient id="heroGlowRing" x1="60" y1="40" x2="440" y2="370" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#FEE2E2" stop-opacity="0.85"/>
+                  <stop offset="100%" stop-color="#FEF2F2" stop-opacity="0.35"/>
+                </linearGradient>
+                <linearGradient id="bagFluidGrad" x1="115" y1="165" x2="115" y2="262" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#DC2626"/>
+                  <stop offset="100%" stop-color="#9B111E"/>
+                </linearGradient>
+              </defs>
+
+              <!-- Soft Ambient Backdrop -->
+              <circle cx="250" cy="205" r="184" fill="url(#heroGlowRing)"/>
+              <circle cx="250" cy="205" r="154" fill="#FFFFFF" stroke="#FECACA" stroke-width="1.5" stroke-dasharray="7 7"/>
+
+              <!-- Main Clinical Coordination Frame -->
+              <rect x="44" y="42" width="412" height="326" rx="28" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+
+              <!-- Subtle Header Strip -->
+              <rect x="72" y="64" width="356" height="36" rx="12" fill="#FEF2F2" stroke="#FECACA" stroke-width="1"/>
+              <circle cx="94" cy="82" r="6" fill="#C1121F"/>
+              <text x="110" y="86" fill="#9B111E" font-family="Plus Jakarta Sans, sans-serif" font-size="11.5" font-weight="700">OBMS Clinical Coordination Network</text>
+              <rect x="332" y="72" width="84" height="20" rx="10" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1"/>
+              <path d="M342 82L345 85L350 79" stroke="#059669" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <text x="355" y="85.5" fill="#065F46" font-family="Plus Jakarta Sans, sans-serif" font-size="10" font-weight="700">Verified</text>
+
+              <!-- Left Element: Blood Donation Bag + Tubing -->
+              <g class="hero-float-secondary">
+                <rect x="76" y="128" width="96" height="142" rx="18" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.8"/>
+                <!-- Bag Top Loop -->
+                <rect x="108" y="114" width="32" height="16" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.6"/>
+                <circle cx="124" cy="122" r="3" fill="#94A3B8"/>
+                <!-- Bag Blood Fluid Fill -->
+                <path d="M84 186C102 178 144 192 164 182V252C164 257.5 159.5 262 154 262H94C88.5 262 84 257.5 84 252V186Z" fill="url(#bagFluidGrad)"/>
+                <!-- Blood Group Label on Bag -->
+                <rect x="98" y="204" width="52" height="32" rx="8" fill="#FFFFFF"/>
+                <text x="124" y="225" text-anchor="middle" fill="#C1121F" font-family="Plus Jakarta Sans, sans-serif" font-size="15" font-weight="800">O+</text>
+                <!-- Bag Calibration Lines -->
+                <line x1="92" y1="150" x2="108" y2="150" stroke="#CBD5E1" stroke-width="2" stroke-linecap="round"/>
+                <line x1="92" y1="164" x2="104" y2="164" stroke="#CBD5E1" stroke-width="2" stroke-linecap="round"/>
+                <!-- Tubing Connector -->
+                <path d="M124 270V296C124 302 128 306 134 306H194" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round" fill="none"/>
+              </g>
+
+              <!-- Centerpiece: Blood Droplet + Continuous ECG Pulse -->
+              <path d="M250 116C250 116 196 178 196 218C196 247.823 220.177 272 250 272C279.823 272 304 247.823 304 218C304 178 250 116 250 116Z" fill="url(#heroDropGrad)"/>
+              <path d="M218 216C218 196 232 170 243 152" stroke="#FFFFFF" stroke-opacity="0.34" stroke-width="5.5" stroke-linecap="round"/>
+
+              <!-- Animated ECG Waveform Bridging Donor Bag & Facility -->
+              <path d="M172 216H204" stroke="#FECACA" stroke-width="2.5" stroke-linecap="round"/>
+              <path d="M296 216H332" stroke="#FECACA" stroke-width="2.5" stroke-linecap="round"/>
+              <path class="hero-ecg-animated" d="M188 216H214L225 196L238 238L252 186L266 228L276 216H318" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+
+              <!-- Right Element: Verified Blood Bank & Hospital Cross Emblem -->
+              <g class="hero-float-secondary">
+                <rect x="334" y="128" width="94" height="142" rx="18" fill="#FEF2F2" stroke="#FECACA" stroke-width="1.6"/>
+                <!-- Facility Roof / Shield Emblem -->
+                <path d="M381 150L407 161V182C407 199 396 213 381 219C366 213 355 199 355 182V161L381 150Z" fill="#FFFFFF" stroke="#C1121F" stroke-width="2"/>
+                <path d="M381 172V194M370 183H392" stroke="#C1121F" stroke-width="3.6" stroke-linecap="round"/>
+                <text x="381" y="238" text-anchor="middle" fill="#111827" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="700">Blood Bank</text>
+                <text x="381" y="253" text-anchor="middle" fill="#475569" font-family="Plus Jakarta Sans, sans-serif" font-size="9.5" font-weight="600">&amp; Hospital Link</text>
+                <!-- Facility Routing Connector -->
+                <path d="M381 270V296C381 302 377 306 371 306H306" stroke="#94A3B8" stroke-width="2.5" stroke-dasharray="4 4" stroke-linecap="round" fill="none"/>
+              </g>
+
+              <!-- Bottom Row: Blood Group Indicator Pills (Type Badges Only - No Invented Counts) -->
+              <g>
+                <rect x="82" y="314" width="74" height="32" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+                <circle cx="99" cy="330" r="5" fill="#C1121F"/>
+                <text x="114" y="334" fill="#111827" font-family="Plus Jakarta Sans, sans-serif" font-size="11.5" font-weight="700">A+ / A-</text>
+
+                <rect x="170" y="314" width="74" height="32" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+                <circle cx="187" cy="330" r="5" fill="#DC2626"/>
+                <text x="202" y="334" fill="#111827" font-family="Plus Jakarta Sans, sans-serif" font-size="11.5" font-weight="700">B+ / B-</text>
+
+                <rect x="258" y="314" width="74" height="32" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+                <circle cx="275" cy="330" r="5" fill="#9B111E"/>
+                <text x="290" y="334" fill="#111827" font-family="Plus Jakarta Sans, sans-serif" font-size="11.5" font-weight="700">O+ / O-</text>
+
+                <rect x="346" y="314" width="74" height="32" rx="10" fill="#FEF2F2" stroke="#FECACA" stroke-width="1"/>
+                <text x="383" y="334" text-anchor="middle" fill="#9B111E" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="700">AB+ / AB-</text>
+              </g>
+            </svg>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="stats-section">
+    <!-- 3. Platform Statistics Immediately Below Hero -->
+    <section class="stats-section" id="platform-stats" aria-label="Platform Statistics">
       <div class="obms-container">
+        <div class="stats-header-bar" data-reveal>
+          <div>
+            <span class="section-subtitle-tag mb-1">Live Platform Snapshot</span>
+            <h2 class="h4 fw-bold mb-1" style="color:var(--text-primary);">Real Activity Across Verified Blood Banks</h2>
+            <p class="small mb-0" id="landingStatsStatus" style="color:var(--text-muted);">Loading live platform metrics...</p>
+          </div>
+          <a href="pages/inventory.html" class="btn-blood-ghost btn-sm">
+            View Full Stock Registry <i class="fa-solid fa-arrow-right ms-1" aria-hidden="true"></i>
+          </a>
+        </div>
+
         <div class="stats-grid">
-          <div class="stat-box">
-            <div class="stat-icon"><i class="fa-solid fa-users"></i></div>
-            <div class="stat-value" id="statRegisteredDonors">...</div>
-            <div class="stat-label">Registered Donors</div>
+          <div class="stat-box" data-reveal style="--reveal-delay: 0ms;">
+            <div class="stat-icon" aria-hidden="true"><i class="fa-solid fa-user-check"></i></div>
+            <div class="stat-value" id="statRegisteredDonors">&mdash;</div>
+            <div class="stat-label">Donor Profiles</div>
+            <p class="stat-caption">Registered members with completed donor profiles</p>
           </div>
-          <div class="stat-box">
-            <div class="stat-icon"><i class="fa-solid fa-hospital"></i></div>
-            <div class="stat-value" id="statBloodBanks">...</div>
+
+          <div class="stat-box" data-reveal style="--reveal-delay: 70ms;">
+            <div class="stat-icon" aria-hidden="true"><i class="fa-solid fa-hospital"></i></div>
+            <div class="stat-value" id="statBloodBanks">&mdash;</div>
             <div class="stat-label">Verified Blood Banks</div>
+            <p class="stat-caption">Accredited centres approved for collections &amp; stock</p>
           </div>
-          <div class="stat-box">
-            <div class="stat-icon"><i class="fa-solid fa-vial"></i></div>
-            <div class="stat-value" id="statBloodUnits">...</div>
-            <div class="stat-label">Cleared Available Units</div>
+
+          <div class="stat-box" data-reveal style="--reveal-delay: 140ms;">
+            <div class="stat-icon" aria-hidden="true"><i class="fa-solid fa-vial-circle-check"></i></div>
+            <div class="stat-value" id="statBloodUnits">&mdash;</div>
+            <div class="stat-label">Cleared Blood Units</div>
+            <p class="stat-caption">Screening-cleared, unexpired blood units available</p>
           </div>
-          <div class="stat-box">
-            <div class="stat-icon"><i class="fa-solid fa-heart-circle-check"></i></div>
-            <div class="stat-value" id="statSuccessfulDonations">...</div>
+
+          <div class="stat-box" data-reveal style="--reveal-delay: 210ms;">
+            <div class="stat-icon" aria-hidden="true"><i class="fa-solid fa-heart-circle-check"></i></div>
+            <div class="stat-value" id="statSuccessfulDonations">&mdash;</div>
             <div class="stat-label">Recorded Donations</div>
+            <p class="stat-caption">Completed donations verified by blood bank teams</p>
           </div>
         </div>
-        <p id="landingStatsStatus" class="text-center text-muted small mt-3 mb-0">Loading platform metrics...</p>
       </div>
     </section>
 
-    <section class="section-padding" id="features">
+    <!-- 4. Donate Blood & Request Blood Pathways -->
+    <section class="section-padding" id="pathways">
       <div class="obms-container">
-        <div class="section-head">
-          <span class="section-subtitle-tag">Platform Capabilities</span>
-          <h2>Core Blood Management Workflows</h2>
-          <p>Structured digital coordination for donors, recipients, and authorized blood bank staff.</p>
+        <div class="section-head" data-reveal>
+          <span class="section-subtitle-tag">Two Clear Journeys</span>
+          <h2>Whether You Are Donating or Seeking Blood</h2>
+          <p class="mb-0">One OBMS account lets you schedule voluntary blood donations and submit urgent or planned blood requests whenever needed.</p>
         </div>
 
-        <div class="features-grid">
-          <article class="feature-card">
-            <div class="feature-icon-wrapper"><i class="fa-solid fa-magnifying-glass"></i></div>
-            <h3>Search Blood Availability</h3>
-            <p>Filter cleared, unexpired blood units by blood group, component type, and verified blood bank.</p>
-            <a href="pages/inventory.html" class="feature-link">View Availability <i class="fa-solid fa-arrow-right"></i></a>
+        <div class="pathways-grid">
+          <article class="pathway-card" data-reveal style="--reveal-delay: 0ms;">
+            <div>
+              <div class="d-flex align-items-center gap-3 mb-4">
+                <span class="feature-icon-wrapper mb-0" aria-hidden="true"><i class="fa-solid fa-hand-holding-heart"></i></span>
+                <div>
+                  <span class="small fw-bold text-uppercase" style="color:var(--primary-color);letter-spacing:0.06em;">Voluntary Donor Pathway</span>
+                  <h3 class="h4 fw-bold mb-0">Donate Blood</h3>
+                </div>
+              </div>
+              <ul class="pathway-step-list">
+                <li class="pathway-step-item"><span class="pathway-step-dot">1</span><span><strong>Find a verified blood bank</strong> near your city using our public directory.</span></li>
+                <li class="pathway-step-item"><span class="pathway-step-dot">2</span><span><strong>Complete preliminary eligibility checks</strong> for age, weight, and general wellness.</span></li>
+                <li class="pathway-step-item"><span class="pathway-step-dot">3</span><span><strong>Schedule a donation slot</strong> with an instant booking reference.</span></li>
+                <li class="pathway-step-item"><span class="pathway-step-dot">4</span><span><strong>Attend your appointment</strong> for in-person clinical screening and safe donation.</span></li>
+              </ul>
+            </div>
+            <div>
+              <a href="pages/donation.html" class="btn-blood-primary">
+                <span>Schedule a Donation</span>
+                <i class="fa-solid fa-arrow-right btn-arrow-icon" aria-hidden="true"></i>
+              </a>
+            </div>
           </article>
 
-          <article class="feature-card">
-            <div class="feature-icon-wrapper"><i class="fa-solid fa-calendar-check"></i></div>
-            <h3>Donation Appointments</h3>
-            <p>Book voluntary donation appointments at verified blood banks and track your donation history.</p>
-            <a href="pages/donation.html" class="feature-link">Book Appointment <i class="fa-solid fa-arrow-right"></i></a>
-          </article>
-
-          <article class="feature-card">
-            <div class="feature-icon-wrapper"><i class="fa-solid fa-hospital"></i></div>
-            <h3>Blood Bank Directory</h3>
-            <p>Locate blood banks with operating hours, contact details, and verification status.</p>
-            <a href="pages/blood-banks.html" class="feature-link">Locate Centres <i class="fa-solid fa-arrow-right"></i></a>
-          </article>
-
-          <article class="feature-card">
-            <div class="feature-icon-wrapper"><i class="fa-solid fa-truck-medical"></i></div>
-            <h3>Blood Requisitions</h3>
-            <p>Submit blood requests with hospital details and track approval or fulfillment status.</p>
-            <a href="pages/blood-request.html" class="feature-link">Create Request <i class="fa-solid fa-arrow-right"></i></a>
-          </article>
-
-          <article class="feature-card">
-            <div class="feature-icon-wrapper"><i class="fa-solid fa-vial-circle-check"></i></div>
-            <h3>Quarantine &amp; Screening Gate</h3>
-            <p>Newly collected donations enter quarantine until authorized blood bank personnel record screening clearance.</p>
-            <a href="pages/login.html" class="feature-link">Staff Sign In <i class="fa-solid fa-arrow-right"></i></a>
-          </article>
-
-          <article class="feature-card">
-            <div class="feature-icon-wrapper"><i class="fa-solid fa-route"></i></div>
-            <h3>Request Tracking</h3>
-            <p>Follow pending, approved, fulfilled, and cancelled blood requests in your recipient portal.</p>
-            <a href="pages/recipient.html" class="feature-link">Recipient Portal <i class="fa-solid fa-arrow-right"></i></a>
+          <article class="pathway-card" data-reveal style="--reveal-delay: 90ms;">
+            <div>
+              <div class="d-flex align-items-center gap-3 mb-4">
+                <span class="feature-icon-wrapper mb-0" style="background:#F1F5F9;color:#111827;" aria-hidden="true"><i class="fa-solid fa-file-medical"></i></span>
+                <div>
+                  <span class="small fw-bold text-uppercase" style="color:var(--text-secondary);letter-spacing:0.06em;">Patient &amp; Hospital Pathway</span>
+                  <h3 class="h4 fw-bold mb-0">Request Blood</h3>
+                </div>
+              </div>
+              <ul class="pathway-step-list">
+                <li class="pathway-step-item"><span class="pathway-step-dot">1</span><span><strong>Check blood availability</strong> across verified regional banks before submitting.</span></li>
+                <li class="pathway-step-item"><span class="pathway-step-dot">2</span><span><strong>Submit a blood request</strong> with blood group, component type, hospital, and urgency.</span></li>
+                <li class="pathway-step-item"><span class="pathway-step-dot">3</span><span><strong>Receive real-time updates</strong> as responsible blood bank staff review your request.</span></li>
+                <li class="pathway-step-item"><span class="pathway-step-dot">4</span><span><strong>Coordinate directly with the blood bank</strong> for cross-matching and unit release.</span></li>
+              </ul>
+            </div>
+            <div>
+              <a href="pages/blood-request.html" class="btn-blood-outline">
+                <span>Submit a Blood Request</span>
+                <i class="fa-solid fa-arrow-right btn-arrow-icon" aria-hidden="true"></i>
+              </a>
+            </div>
           </article>
         </div>
       </div>
     </section>
 
-    <section class="section-padding" id="about">
+    <!-- 5. How OBMS Works -->
+    <section class="section-padding how-it-works-section" id="how-it-works">
       <div class="obms-container">
-        <div style="background:#ffffff;border:1px solid var(--border-color);border-radius:var(--radius-lg);padding:2.5rem;box-shadow:var(--shadow-sm);">
-          <div class="row align-items-center">
-            <div class="col-lg-8">
-              <span class="section-subtitle-tag">About OBMS</span>
-              <h2 style="font-size:1.75rem;margin-bottom:1rem;">Transparent Coordination &amp; Clinical Oversight</h2>
-              <p style="color:var(--text-secondary);line-height:1.7;margin-bottom:0;">
-                OBMS helps coordinate donor appointments, blood bank stock ledgers, and hospital/patient requisitions. All medical eligibility screening, laboratory infectious-disease testing, and clinical compatibility cross-matching must be performed in person by licensed healthcare professionals.
+        <div class="section-head" data-reveal>
+          <span class="section-subtitle-tag">How OBMS Works</span>
+          <h2>From Registration to Safe Coordination</h2>
+          <p class="mb-0">Designed to keep public discovery straightforward while safeguarding verified donation and stock workflows.</p>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card" data-reveal style="--reveal-delay: 0ms;">
+            <div class="step-number">1</div>
+            <h3>Create One Account</h3>
+            <p>Sign up once with your contact details &mdash; no separate accounts needed to donate or request blood.</p>
+          </div>
+          <div class="step-card" data-reveal style="--reveal-delay: 70ms;">
+            <div class="step-number">2</div>
+            <h3>Verify Your Email</h3>
+            <p>Confirm your email address so blood banks can reach you reliably about appointments or requests.</p>
+          </div>
+          <div class="step-card" data-reveal style="--reveal-delay: 140ms;">
+            <div class="step-number">3</div>
+            <h3>Choose Your Action</h3>
+            <p>Browse verified blood stock, book a voluntary donation appointment, or submit a patient blood request.</p>
+          </div>
+          <div class="step-card" data-reveal style="--reveal-delay: 210ms;">
+            <div class="step-number">4</div>
+            <h3>Follow Live Updates</h3>
+            <p>Track appointment confirmations, request statuses, and recorded donations together in one dashboard.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Blood Availability & Verified Blood Bank Access -->
+    <section class="section-padding" style="background:var(--bg-body);padding-bottom:var(--space-12);">
+      <div class="obms-container">
+        <div class="obms-card p-4 p-lg-5" data-reveal style="border-color:var(--border-subtle);background:#ffffff;">
+          <div class="row align-items-center g-4">
+            <div class="col-12 col-lg-7">
+              <span class="section-subtitle-tag mb-1">Public Search &amp; Directory</span>
+              <h2 class="h3 fw-bold mb-2">Check Verified Blood Availability Before You Travel</h2>
+              <p class="mb-0" style="color:var(--text-secondary);">
+                Inspect blood groups, component types, and verified blood bank contact details cleanly before visiting a centre or placing a request.
               </p>
             </div>
-            <div class="col-lg-4 text-center mt-3 mt-lg-0">
-              <a href="pages/register.html" class="btn-blood-primary btn-lg">
-                <i class="fa-solid fa-user-plus"></i> Create Account
+            <div class="col-12 col-lg-5 d-flex flex-wrap gap-3 justify-content-lg-end">
+              <a href="pages/inventory.html" class="btn-blood-primary">
+                <i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i>
+                <span>Browse Blood Availability</span>
               </a>
+              <a href="pages/blood-banks.html" class="btn-neutral-secondary">
+                <i class="fa-solid fa-hospital" aria-hidden="true"></i>
+                <span>View Blood Banks</span>
+              </a>
+            </div>
+          </div>
+          <hr class="my-4" style="border-color:var(--border-subtle);">
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+            <div>
+              <h3 class="h6 fw-bold mb-1" style="color:var(--text-primary);">Representing a Licensed Blood Bank or Hospital?</h3>
+              <p class="small mb-0" style="color:var(--text-secondary);">Submit an official onboarding application for independent administrator verification, staff invitations, and blood coordination tools.</p>
+            </div>
+            <a href="pages/organization-onboarding.html" class="btn-blood-outline btn-sm" id="landingOrgRegisterBtn">
+              <i class="fa-solid fa-building-shield" aria-hidden="true"></i>
+              <span>Register Your Organization</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. Platform Benefits, Safety Principles & 8. FAQ -->
+    <section class="section-padding pt-0" id="about">
+      <div class="obms-container">
+        <div class="section-head" data-reveal>
+          <span class="section-subtitle-tag">Safety &amp; Transparency</span>
+          <h2>Built Around Real Healthcare Safeguards</h2>
+          <p class="mb-0">Clear verification rules help ensure every visible blood unit and participating bank meets safety standards.</p>
+        </div>
+
+        <div class="features-grid mb-5">
+          <div class="feature-card" data-reveal style="--reveal-delay: 0ms;">
+            <div class="feature-icon-wrapper" aria-hidden="true"><i class="fa-solid fa-flask-vial"></i></div>
+            <h3>Checked Before Release</h3>
+            <p>Collected blood stays in quarantine until authorized blood bank staff confirm screening clearance before listing it as available.</p>
+          </div>
+          <div class="feature-card" data-reveal style="--reveal-delay: 80ms;">
+            <div class="feature-icon-wrapper" aria-hidden="true"><i class="fa-solid fa-shield-halved"></i></div>
+            <h3>Verified Institutions Only</h3>
+            <p>Public availability reflects only administrator-verified blood banks, keeping unapproved registrations out of active supply views.</p>
+          </div>
+          <div class="feature-card" data-reveal style="--reveal-delay: 160ms;">
+            <div class="feature-icon-wrapper" aria-hidden="true"><i class="fa-solid fa-user-lock"></i></div>
+            <h3>Clear Privacy &amp; Guidance</h3>
+            <p>Personal donation and request records remain private to your account and the licensed blood bank handling your care.</p>
+          </div>
+        </div>
+
+        <div class="row g-4 align-items-stretch" id="faq">
+          <div class="col-12 col-lg-5" data-reveal>
+            <div class="obms-card h-100 p-4" style="background:var(--primary-light);border-color:var(--primary-border);">
+              <span class="badge-blood badge-blood-type mb-3">Important Clinical Note</span>
+              <h3 class="h5 fw-bold mb-2">No Online System Replaces Medical Testing</h3>
+              <p class="small mb-3" style="color:var(--brand-crimson-dark);line-height:1.6;">
+                OBMS helps coordinate donor scheduling, blood availability discovery, and patient request tracking. Availability shown online never replaces mandatory in-person donor screening, laboratory compatibility cross-matching, or emergency medical services.
+              </p>
+              <a href="pages/blood-banks.html" class="text-brand-link small">Contact a Verified Blood Bank &rarr;</a>
+            </div>
+          </div>
+
+          <div class="col-12 col-lg-7" data-reveal style="--reveal-delay: 80ms;">
+            <div class="faq-item">
+              <button type="button" class="faq-trigger" aria-expanded="true" aria-controls="faqPanel1" id="faqBtn1">
+                <span>Do I need separate accounts to donate blood and request blood?</span>
+                <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+              </button>
+              <div class="faq-panel" id="faqPanel1">
+                No. Every public OBMS account lets you both submit blood requests right away and schedule donation appointments after adding your blood group during quick donor onboarding.
+              </div>
+            </div>
+            <div class="faq-item">
+              <button type="button" class="faq-trigger" aria-expanded="false" aria-controls="faqPanel2" id="faqBtn2">
+                <span>Why must I verify my email before booking or requesting blood?</span>
+                <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+              </button>
+              <div class="faq-panel" id="faqPanel2" hidden>
+                Email verification protects appointments and blood requests against unauthorized submissions and helps blood banks reach you promptly with status updates.
+              </div>
+            </div>
+            <div class="faq-item mb-0">
+              <button type="button" class="faq-trigger" aria-expanded="false" aria-controls="faqPanel3" id="faqBtn3">
+                <span>Does submitting a blood request guarantee immediate availability?</span>
+                <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+              </button>
+              <div class="faq-panel" id="faqPanel3" hidden>
+                No. Responsible blood bank personnel review every requisition, verify live physical stock, and perform compatibility testing before unit approval or release.
+              </div>
             </div>
           </div>
         </div>
       </div>
     </section>
+
+    <!-- 9. Final Call-to-Action Band -->
+    <div class="obms-container">
+      <div class="emergency-banner" data-reveal>
+        <div class="inner-wrap">
+          <div class="emergency-content">
+            <h2>Ready to Donate Blood or Coordinate a Request?</h2>
+            <p>Create one free OBMS account or check verified blood availability across approved centres right now.</p>
+          </div>
+          <div class="d-flex gap-3 flex-wrap">
+            <a href="pages/register.html" class="btn-emergency">
+              <i class="fa-solid fa-user-plus" aria-hidden="true"></i> Create Account
+            </a>
+            <a href="pages/inventory.html" class="btn-blood-ghost" style="color:#FFFFFF;border-color:rgba(255,255,255,0.5);">
+              <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Check Availability
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
   </main>
 
+  <!-- 10. Professional Footer -->
   <footer class="obms-footer">
     <div class="obms-container">
       <div class="footer-grid">
         <div class="footer-brand">
-          <a href="index.html" class="brand-logo">
-            <div class="brand-icon"><i class="fa-solid fa-droplet"></i></div>
-            <span>OBMS<span class="text-crimson">.</span></span>
+          <a href="index.html" class="brand-logo" style="color:#ffffff;">
+            <span class="brand-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <path d="M12 2.5C12 2.5 5 10.2 5 14.8C5 18.8 8.1 22 12 22C15.9 22 19 18.8 19 14.8C19 10.2 12 2.5 12 2.5Z" fill="white"/>
+              </svg>
+            </span>
+            <div>
+              <span>OBMS<span style="color:#DC2626;">.</span></span>
+              <span class="brand-tagline" style="color:#94a3b8;">Blood Management</span>
+            </div>
           </a>
-          <p>Online Blood Management System for donor scheduling, inventory visibility, and blood request tracking.</p>
+          <p>Online Blood Management System helping voluntary donors, patients, and verified blood banks coordinate blood availability, appointments, and requests safely.</p>
         </div>
-        <div>
-          <h4 class="footer-title">Quick Links</h4>
-          <ul class="footer-links">
-            <li><a href="index.html">Home</a></li>
-            <li><a href="pages/inventory.html">Blood Availability</a></li>
-            <li><a href="pages/blood-banks.html">Blood Banks</a></li>
-            <li><a href="pages/donation.html">Book Donation</a></li>
+
+        <div class="footer-col">
+          <h4>Platform</h4>
+          <ul>
+            <li><a href="pages/donation.html">Donate Blood</a></li>
             <li><a href="pages/blood-request.html">Request Blood</a></li>
+            <li><a href="pages/inventory.html">Blood Availability</a></li>
+            <li><a href="pages/blood-banks.html">Verified Blood Banks</a></li>
+            <li><a href="pages/organization-onboarding.html">Register Your Organization</a></li>
           </ul>
         </div>
-        <div>
-          <h4 class="footer-title">Portals</h4>
-          <ul class="footer-links">
-            <li><a href="pages/donor.html">Donor Portal</a></li>
-            <li><a href="pages/recipient.html">Recipient Portal</a></li>
-            <li><a href="pages/staff.html">Staff Portal</a></li>
-            <li><a href="pages/admin.html">Admin Console</a></li>
-            <li><a href="pages/login.html">Sign In</a></li>
+
+        <div class="footer-col">
+          <h4>Account</h4>
+          <ul>
+            <li><a href="pages/login.html">Login</a></li>
+            <li><a href="pages/register.html">Create Account</a></li>
+            <li><a href="pages/forgot-password.html">Password Recovery</a></li>
+            <li><a href="#how-it-works">How It Works</a></li>
           </ul>
         </div>
-        <div>
-          <h4 class="footer-title">Clinical Notice</h4>
-          <ul class="footer-links">
-            <li class="footer-note">In life-threatening emergencies, contact local emergency medical services or your nearest licensed hospital blood bank directly.</li>
+
+        <div class="footer-col">
+          <h4>Policies &amp; Guidance</h4>
+          <ul>
+            <li><button type="button" class="btn btn-link p-0 text-start text-decoration-none" style="color:#cbd5e1;font-size:0.9rem;" id="openPrivacyPolicyBtn">Privacy Policy</button></li>
+            <li><button type="button" class="btn btn-link p-0 text-start text-decoration-none" style="color:#cbd5e1;font-size:0.9rem;" id="openTermsBtn">Terms of Service</button></li>
+            <li><a href="#about">Clinical Safety Notice</a></li>
           </ul>
         </div>
       </div>
+
       <div class="footer-bottom">
-        <div>&copy; 2026 OBMS (Online Blood Management System).</div>
+        <span>OBMS Blood Donation &amp; Coordination Platform</span>
+        <span>&copy; 2026 Online Blood Management System</span>
       </div>
     </div>
   </footer>
 
-  <script src="assets/js/config.js"></script>
-  <script src="assets/js/api.js?v=20261207"></script>
-  <script src="assets/js/auth.js?v=20261207"></script>
-  <script src="assets/js/main.js?v=20261207"></script>
-  <script src="assets/js/landing.js?v=20261207"></script>
+  <!-- Privacy & Terms Information Modal -->
+  <div class="obms-modal-backdrop" id="legalInfoModal" role="dialog" aria-modal="true" aria-labelledby="legalModalTitle" aria-hidden="true">
+    <div class="obms-modal-dialog" style="max-width:560px;">
+      <div class="obms-modal-header">
+        <h3 id="legalModalTitle" class="h5 mb-0">Platform Policy</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('legalInfoModal')" aria-label="Close policy dialog">
+          &times;
+        </button>
+      </div>
+      <div class="obms-modal-body" id="legalModalBody" style="font-size:0.92rem;color:var(--text-secondary);"></div>
+      <div class="obms-modal-footer">
+        <button type="button" class="btn-blood-primary btn-sm" onclick="window.OBMS_UI.closeModal('legalInfoModal')">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/js/config.js?v=20261211"></script>
+  <script src="assets/js/api.js?v=20261211"></script>
+  <script src="assets/js/auth.js?v=20261211"></script>
+  <script src="assets/js/main.js?v=20261211"></script>
+  <script src="assets/js/landing.js?v=20261211"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      document.querySelectorAll('.faq-trigger').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const expanded = btn.getAttribute('aria-expanded') === 'true';
+          const targetId = btn.getAttribute('aria-controls');
+          const panel = targetId ? document.getElementById(targetId) : null;
+          btn.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+          if (panel) panel.hidden = expanded;
+        });
+      });
+
+      const showLegal = (title, html) => {
+        const titleEl = document.getElementById('legalModalTitle');
+        const bodyEl = document.getElementById('legalModalBody');
+        if (titleEl) titleEl.textContent = title;
+        if (bodyEl) bodyEl.innerHTML = html;
+        if (window.OBMS_UI) window.OBMS_UI.openModal('legalInfoModal');
+      };
+
+      document.getElementById('openPrivacyPolicyBtn')?.addEventListener('click', () => {
+        showLegal(
+          'OBMS Privacy Policy',
+          '<p>OBMS stores only the identity, contact, donation, and request records required to coordinate blood donations and hospital requests.</p><p class="mb-0">Personal records remain private to your account and authorized medical facility personnel.</p>'
+        );
+      });
+
+      document.getElementById('openTermsBtn')?.addEventListener('click', () => {
+        showLegal(
+          'OBMS Terms of Service',
+          '<p>OBMS provides coordination tools for donors, patients, hospitals, and verified blood banks. It does not substitute for certified clinical screening or laboratory compatibility testing.</p><p class="mb-0">Users agree to submit accurate contact and health details and follow licensed blood bank instructions.</p>'
+        );
+      });
+    });
+  </script>
 </body>
 </html>

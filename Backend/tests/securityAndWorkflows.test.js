@@ -414,12 +414,19 @@ describe('Milestone 1 Security, RBAC, Config & Workflow Regression Suite', () =>
   // -------------------------------------------------------------------------
   // 5. Blood Requests: Ownership, Transitions, FEFO & Cancellation Restoration
   // -------------------------------------------------------------------------
-  it('Blood Requests - blocks cross-role leaks, IDOR edits, invalid transitions, and restores inventory on cancel', async () => {
-    // Donor cannot list recipient blood requests
+  it('Blood Requests - blocks cross-user leaks while supporting unified public requesters, IDOR edits, invalid transitions, and inventory restore', async () => {
+    // Donor can only list their own requests (0 initially; NEVER another user's req-101)
     const donorList = await request(app)
       .get('/api/blood-requests')
       .set('Authorization', `Bearer ${donorToken}`);
-    assert.strictEqual(donorList.statusCode, 403);
+    assert.strictEqual(donorList.statusCode, 200);
+    assert.strictEqual((donorList.body.data || []).some((r) => r.id === 'req-101'), false);
+
+    // Donor cannot read Recipient 1's request by ID (req-101)
+    const donorIdorRead = await request(app)
+      .get('/api/blood-requests/req-101')
+      .set('Authorization', `Bearer ${donorToken}`);
+    assert.strictEqual(donorIdorRead.statusCode, 403);
 
     // Recipient 2 cannot read or modify Recipient 1's request (req-101)
     const recip2Read = await request(app)
@@ -491,14 +498,26 @@ describe('Milestone 1 Security, RBAC, Config & Workflow Regression Suite', () =>
   // -------------------------------------------------------------------------
   // 6. Appointments & Notification Ownership
   // -------------------------------------------------------------------------
-  it('Appointments - enforces donor ownership, prevents recipient access, and restricts staff transitions', async () => {
+  it('Appointments - enforces unified self-ownership, requires donor onboarding before booking, blocks HOSPITAL role, and restricts staff transitions', async () => {
     const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
 
-    // Recipient cannot access appointments
+    // Recipient can list their own empty appointments (200) without seeing other donors
     const recipAppt = await request(app)
       .get('/api/appointments')
       .set('Authorization', `Bearer ${recipToken}`);
-    assert.strictEqual(recipAppt.statusCode, 403);
+    assert.strictEqual(recipAppt.statusCode, 200);
+    assert.strictEqual((recipAppt.body.data || []).length, 0);
+
+    // Recipient without completed donor onboarding cannot bypass directly into appointment booking
+    const unboardedBook = await request(app)
+      .post('/api/appointments')
+      .set('Authorization', `Bearer ${recipToken}`)
+      .send({
+        bloodBankId: 'bank-1',
+        appointmentDate: tomorrow,
+        appointmentTime: '11:30'
+      });
+    assert.strictEqual(unboardedBook.statusCode, 400);
 
     // Donor books appointment
     const bookRes = await request(app)

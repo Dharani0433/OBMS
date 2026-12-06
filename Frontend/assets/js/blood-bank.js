@@ -49,11 +49,26 @@ function renderBloodBanks(banks) {
   const esc = window.OBMS_UI.escapeHtml;
 
   if (!banks || banks.length === 0) {
-    window.OBMS_UI.UIState.renderEmpty(
-      gridContainer,
-      'No Blood Banks Found',
-      'Try adjusting your search, city, or verification filter.'
-    );
+    const verFilter = document.getElementById('bankVerifiedFilter')?.value || '';
+    if (allBloodBanks.length === 0) {
+      window.OBMS_UI.UIState.renderEmpty(
+        gridContainer,
+        'No Organizations Registered',
+        'No blood banks are currently registered in the public directory.'
+      );
+    } else if (verFilter === 'VERIFIED' && !allBloodBanks.some((b) => b.isVerified === true)) {
+      window.OBMS_UI.UIState.renderEmpty(
+        gridContainer,
+        'No Verified Facilities Available',
+        'Registered blood banks are pending administrator verification and are excluded from verified availability.'
+      );
+    } else {
+      window.OBMS_UI.UIState.renderEmpty(
+        gridContainer,
+        'No Matching Search Results',
+        'Try adjusting your search keywords, city, or verification filter.'
+      );
+    }
     return;
   }
 

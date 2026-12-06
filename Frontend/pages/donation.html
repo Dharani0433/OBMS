@@ -6,14 +6,15 @@
   <title>Book Donation Appointment - OBMS</title>
   <meta name="description" content="Schedule a blood donation appointment at a verified blood bank and review donation history.">
 
+  <link rel="icon" type="image/x-icon" href="../favicon.ico">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-  <link rel="stylesheet" href="../assets/css/style.css?v=20261207">
-  <link rel="stylesheet" href="../assets/css/dashboard.css?v=20261207">
-  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261207">
+  <link rel="stylesheet" href="../assets/css/style.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/dashboard.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261211">
 </head>
 <body class="portal-shell">
 
@@ -35,8 +36,8 @@
         <div class="sidebar-section-title">Navigation</div>
         <ul class="sidebar-menu">
           <li><a href="dashboard.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-gauge-high"></i><span>Dashboard</span></span></a></li>
-          <li><a href="donor.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-hand-holding-heart"></i><span>Donor Portal</span></span></a></li>
-          <li><a href="donation.html" class="sidebar-link active"><span class="sidebar-link-inner"><i class="fa-solid fa-calendar-check"></i><span>Book Appointment</span></span></a></li>
+          <li><a href="donation.html" class="sidebar-link active"><span class="sidebar-link-inner"><i class="fa-solid fa-hand-holding-heart"></i><span>Donate Blood</span></span></a></li>
+          <li><a href="blood-request.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-notes-medical"></i><span>Request Blood</span></span></a></li>
           <li><a href="inventory.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-boxes-stacked"></i><span>Blood Availability</span></span></a></li>
           <li><a href="blood-banks.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-hospital"></i><span>Blood Banks</span></span></a></li>
         </ul>
@@ -44,9 +45,9 @@
         <div class="sidebar-section-title">Account</div>
         <ul class="sidebar-menu">
           <li>
-            <a href="#" class="sidebar-link text-danger" onclick="window.OBMS_AUTH.logout(); return false;">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-arrow-right-from-bracket text-danger"></i><span class="text-danger">Logout</span></span>
-            </a>
+            <button type="button" class="sidebar-link" data-obms-signout="true" style="width:100%;background:none;border:none;text-align:left;">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-arrow-right-from-bracket" style="color:var(--brand-primary);"></i><span style="color:var(--brand-primary);font-weight:600;">Sign Out</span></span>
+            </button>
           </li>
         </ul>
       </div>
@@ -54,13 +55,13 @@
       <div class="sidebar-footer">
         <div class="sidebar-footer-row">
           <div class="sidebar-user-card" style="min-width:0;flex:1;">
-            <div class="sidebar-user-avatar user-display-avatar">D</div>
+            <div class="sidebar-user-avatar user-display-avatar">U</div>
             <div class="sidebar-user-info">
-              <h5 class="sidebar-user-name user-display-name">Donor</h5>
-              <p class="sidebar-user-role user-display-role">DONOR</p>
+              <h5 class="sidebar-user-name user-display-name">OBMS Member</h5>
+              <p class="sidebar-user-role user-display-role">USER</p>
             </div>
           </div>
-          <button type="button" class="sidebar-footer-logout" onclick="if (confirm('Sign out of your OBMS account?')) window.OBMS_AUTH.logout();" title="Sign Out" aria-label="Sign Out">
+          <button type="button" class="sidebar-footer-logout" data-obms-signout="true" title="Sign Out" aria-label="Sign Out">
             <i class="fa-solid fa-arrow-right-from-bracket"></i>
           </button>
         </div>
@@ -76,11 +77,87 @@
           <h4 class="topbar-title">Donation Appointment Scheduling</h4>
         </div>
         <div class="topbar-right">
-          <a href="donor.html" class="btn-blood-ghost btn-sm">Donor Portal</a>
+          <a href="dashboard.html" class="btn-blood-ghost btn-sm">My Dashboard</a>
         </div>
       </header>
 
       <main class="dashboard-content">
+        <div class="obms-step-indicator" aria-label="Booking workflow stages">
+          <span class="obms-step-chip active" id="bookStep1Chip"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i> 1. Eligibility Check</span>
+          <span class="obms-step-chip active" id="bookStep2Chip"><i class="fa-solid fa-hospital" aria-hidden="true"></i> 2. Bank &amp; Time Slot</span>
+          <span class="obms-step-chip" id="bookStep3Chip"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> 3. Booking Confirmation</span>
+        </div>
+
+        <div id="appointmentConfirmationCard" class="obms-confirm-card mb-4" style="display:none;" role="status" aria-live="polite">
+          <div class="obms-confirm-icon"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i></div>
+          <h3 class="h5 fw-bold mb-1">Donation Appointment Confirmed</h3>
+          <p class="small text-secondary mb-3" id="apptConfirmSubtitle">Your donation slot has been reserved.</p>
+          <div class="row g-2 text-start mx-auto mb-3 p-3 rounded-3" style="max-width:520px;background:#F8FAFC;border:1px solid #E2E8F0;font-size:0.86rem;">
+            <div class="col-6"><span class="text-muted d-block">Reference ID</span><strong id="apptConfirmId" class="font-monospace">—</strong></div>
+            <div class="col-6"><span class="text-muted d-block">Blood Bank</span><strong id="apptConfirmBank">—</strong></div>
+            <div class="col-6"><span class="text-muted d-block">Date &amp; Time</span><strong id="apptConfirmSlot">—</strong></div>
+            <div class="col-6"><span class="text-muted d-block">On-Site Screening</span><strong>Required at check-in</strong></div>
+          </div>
+          <div class="d-flex gap-2 justify-content-center flex-wrap">
+            <a href="dashboard.html" class="btn-blood-primary btn-sm" id="apptConfirmPortalBtn">View in Dashboard &rarr;</a>
+            <button type="button" class="btn-blood-outline btn-sm" id="apptConfirmAnotherBtn">Book Another Slot</button>
+          </div>
+        </div>
+
+        <!-- Step 0 (Unified User First-Time Donor Onboarding) -->
+        <div id="donorOnboardingPanel" class="dashboard-panel mb-4" style="display:none;border-color:var(--primary-border);background:#FFFFFF;">
+          <div class="panel-header" style="background:var(--primary-light);border-bottom-color:var(--primary-border);">
+            <h3><i class="fa-solid fa-id-card" style="color:var(--brand-primary);"></i> Complete Donor Profile to Schedule a Donation</h3>
+            <span class="badge bg-white text-dark border">Required Once Before First Booking</span>
+          </div>
+          <div class="panel-body">
+            <p class="text-secondary small mb-3">
+              Your unified OBMS account can request blood anytime. Before scheduling a blood donation appointment, please confirm your blood group and basic donor details below. Final clinical hemoglobin and health screening happens in person at the verified blood bank.
+            </p>
+            <form id="donorOnboardingForm">
+              <div class="row g-3 align-items-end">
+                <div class="col-md-3">
+                  <label for="onboardBloodGroup" class="obms-form-label"><span>Blood Group</span><span class="required-star">*</span></label>
+                  <select id="onboardBloodGroup" class="obms-input no-prefix" required style="cursor:pointer;">
+                    <option value="">Select Blood Group</option>
+                    <option value="A+">A+</option>
+                    <option value="A-">A-</option>
+                    <option value="B+">B+</option>
+                    <option value="B-">B-</option>
+                    <option value="AB+">AB+</option>
+                    <option value="AB-">AB-</option>
+                    <option value="O+">O+</option>
+                    <option value="O-">O-</option>
+                  </select>
+                </div>
+                <div class="col-md-3">
+                  <label for="onboardWeightKg" class="obms-form-label"><span>Weight (Kg)</span></label>
+                  <input type="number" id="onboardWeightKg" class="obms-input no-prefix" min="45" max="200" placeholder="45+ kg recommended">
+                </div>
+                <div class="col-md-3">
+                  <label for="onboardCity" class="obms-form-label"><span>City</span></label>
+                  <input type="text" id="onboardCity" class="obms-input no-prefix" maxlength="80" placeholder="e.g. Bengaluru">
+                </div>
+                <div class="col-md-3">
+                  <button type="submit" id="donorOnboardingSubmitBtn" class="btn-blood-primary w-100" style="justify-content:center;padding:0.7rem 1rem;">
+                    <i class="fa-solid fa-check"></i> Save Donor Profile
+                  </button>
+                </div>
+              </div>
+              <div id="donorOnboardingMsg" class="mt-3" aria-live="polite"></div>
+            </form>
+          </div>
+        </div>
+
+        <div id="donorProfileReadyBanner" class="auth-alert auth-alert-success mb-4" style="display:none;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;">
+          <div>
+            <i class="fa-solid fa-circle-check me-2" aria-hidden="true"></i>
+            <strong id="donorReadyBloodBadge">Blood Group Ready</strong>
+            <span class="small ms-2" id="donorReadyNote">Donor profile active. Clinical clearance is performed in person at the blood bank.</span>
+          </div>
+          <a href="donor.html" class="small fw-semibold text-decoration-none" style="color:var(--brand-secondary);">Manage Donor Profile &rarr;</a>
+        </div>
+
         <!-- Preliminary Self-Check (Explicitly Non-Clinical) -->
         <div class="dashboard-panel">
           <div class="panel-header">
@@ -124,6 +201,10 @@
                 <h3><i class="fa-solid fa-calendar-plus text-primary"></i> 2. Book Donation Appointment</h3>
               </div>
               <div class="panel-body">
+                <div id="donorOnboardingRequiredNote" class="alert alert-warning py-2 px-3 small mb-3" style="display:none;">
+                  <i class="fa-solid fa-circle-info me-1" aria-hidden="true"></i>
+                  Complete the short Donor Profile step above with your blood group before booking your donation slot.
+                </div>
                 <form id="appointmentBookingForm">
                   <div class="mb-3">
                     <label for="apptBankSelect" class="obms-form-label">
@@ -193,10 +274,10 @@
     </div>
   </div>
 
-  <script src="../assets/js/config.js"></script>
-  <script src="../assets/js/api.js?v=20261207"></script>
-  <script src="../assets/js/auth.js?v=20261207"></script>
-  <script src="../assets/js/main.js?v=20261207"></script>
-  <script src="../assets/js/donation.js?v=20261207"></script>
+  <script src="../assets/js/config.js?v=20261211"></script>
+  <script src="../assets/js/api.js?v=20261211"></script>
+  <script src="../assets/js/auth.js?v=20261211"></script>
+  <script src="../assets/js/main.js?v=20261211"></script>
+  <script src="../assets/js/donation.js?v=20261211"></script>
 </body>
 </html>

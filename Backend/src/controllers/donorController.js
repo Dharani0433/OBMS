@@ -1,15 +1,15 @@
 const { admin, db, assertDatabaseAvailable } = require('../config/firebase');
-const { sendSuccess, sendNotFound, sendForbidden } = require('../utils/response');
+const { sendSuccess, sendBadRequest, sendNotFound, sendForbidden } = require('../utils/response');
 const { checkDonorEligibility, getDonations } = require('../services/donationService');
 const { toIsoString } = require('../services/authService');
-const { ROLES } = require('../middleware/roleMiddleware');
+const { ROLES, isPublicRole } = require('../middleware/roleMiddleware');
 const { recordAuditLog } = require('../services/auditService');
 
 /**
- * Resolve target donorId: DONOR can only ever access their own ID.
+ * Resolve target donorId: public users can only ever access their own ID.
  */
 const resolveAuthorizedDonorId = (req) => {
-  if (req.user.role === ROLES.DONOR) {
+  if (isPublicRole(req.user.role)) {
     if (req.query.donorId && String(req.query.donorId) !== String(req.user.id)) {
       return null;
     }
@@ -47,10 +47,13 @@ const getDonorProfile = async (req, res, next) => {
       email: userData.email,
       phone: userData.phone,
       role: userData.role,
-      bloodGroup: donorData.bloodGroup || null,
-      blood_group: donorData.bloodGroup || null,
+      hasDonorProfile: Boolean(donorDoc.exists),
+      donorProfileCompleted: Boolean(donorDoc.exists && donorData.bloodGroup),
+      bloodGroup: donorData.bloodGroup || userData.bloodGroup || null,
+      blood_group: donorData.bloodGroup || userData.bloodGroup || null,
       weightKg: donorData.weightKg || null,
-      isEligible: donorData.isEligible !== false,
+      isEligible: donorDoc.exists ? donorData.isEligible !== false : false,
+      clinicalClearanceRequired: true,
       medicalNotes: donorData.medicalNotes || null,
       totalDonations: donorData.totalDonations || 0,
       lastDonationDate: toIsoString(donorData.lastDonationDate),
@@ -165,8 +168,12 @@ const updateDonorProfile = async (req, res, next) => {
     }
 
     if (!donorDoc.exists) {
+      if (!chosenBloodGroup) {
+        return sendBadRequest(res, 'Blood group is required to complete your donor profile.');
+      }
       donorUpdates.createdAt = now;
       donorUpdates.isEligible = isClinicalStaff && isEligible !== undefined ? Boolean(isEligible) : true;
+      donorUpdates.clinicalClearanceRequired = true;
       donorUpdates.totalDonations = 0;
       donorUpdates.lastDonationDate = null;
       donorUpdates.isActive = true;
@@ -195,6 +202,9 @@ const updateDonorProfile = async (req, res, next) => {
       email: updatedUser.email,
       phone: updatedUser.phone,
       role: updatedUser.role,
+      hasDonorProfile: true,
+      donorProfileCompleted: Boolean(updatedDonor.bloodGroup),
+      clinicalClearanceRequired: true,
       bloodGroup: updatedDonor.bloodGroup || null,
       blood_group: updatedDonor.bloodGroup || null,
       weightKg: updatedDonor.weightKg || null,

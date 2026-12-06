@@ -43,9 +43,20 @@ describe('OBMS Real Firebase Emulator Integration Suite (demo-obms-local)', () =
     assert.ok(db && auth, 'Real Firebase Admin Firestore & Auth SDK instances must be active');
   });
 
-  test('Direct unauthenticated & client Firestore REST calls are denied by Database/firestore.rules', async () => {
+  test('Direct unauthenticated & client Firestore REST calls are denied by Database/firestore.rules (including OBMS 3.3 collections)', async () => {
     const base = `http://${FS_EMU_HOST}/v1/projects/${DEMO_PROJECT_ID}/databases/(default)/documents`;
-    for (const col of ['users', 'donors', 'bloodBanks', 'bloodInventory', 'bloodRequests', 'auditLogs']) {
+    for (const col of [
+      'users',
+      'donors',
+      'bloodBanks',
+      'bloodInventory',
+      'bloodRequests',
+      'bloodRequestMessages',
+      'organizations',
+      'organizationMembers',
+      'organizationInvitations',
+      'auditLogs'
+    ]) {
       const r = await fetch(`${base}/${col}`);
       assert.strictEqual(r.status, 403, `Expected 403 PERMISSION_DENIED on direct read of ${col}, got ${r.status}`);
     }
@@ -367,12 +378,416 @@ describe('OBMS Real Firebase Emulator Integration Suite (demo-obms-local)', () =
         .set('Authorization', `Bearer ${signInData.idToken}`)
         .send({ name: 'Recovered Donor', email: orphanEmail });
       assert.strictEqual(legitRecoverySync.status, 200);
-      assert.strictEqual(legitRecoverySync.body.data.role, 'DONOR');
+      assert.strictEqual(legitRecoverySync.body.data.role, 'USER');
       assert.strictEqual(legitRecoverySync.body.data.isVerified, true);
     } finally {
       process.env.NODE_ENV = prevNodeEnv;
       if (prevRequireVerify === undefined) delete process.env.FIREBASE_REQUIRE_EMAIL_VERIFICATION;
       else process.env.FIREBASE_REQUIRE_EMAIL_VERIFICATION = prevRequireVerify;
     }
+  });
+
+  test('Full 14-step Operational Acceptance Workflow in isolated Firebase Emulator (Org Onboarding, Invites, Donation Screening Release, Coordination & Audit)', async () => {
+    async function registerAndVerifyEmuUser({ name, email, phone = '9800001111' }) {
+      const pass = 'Pass@12345';
+      const signup = await emulatorSignUp(email, pass);
+      const syncInitial = await request(app)
+        .post('/api/auth/firebase-sync')
+        .set('Authorization', `Bearer ${signup.idToken}`)
+        .send({ name, email, phone });
+      assert.strictEqual(syncInitial.status, 200);
+      assert.strictEqual(syncInitial.body.data.role, 'USER');
+      await auth.updateUser(signup.localId, { emailVerified: true });
+      const signInRes = await fetch(
+        `http://${AUTH_EMU_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake-key`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password: pass, returnSecureToken: true })
+        }
+      );
+      const signIn = await signInRes.json();
+      await request(app).post('/api/auth/firebase-sync').set('Authorization', `Bearer ${signIn.idToken}`).send({ email });
+      return { uid: signup.localId, idToken: signIn.idToken, email, pass };
+    }
+
+    async function refreshEmuToken(email, pass) {
+      const r = await fetch(
+        `http://${AUTH_EMU_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake-key`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password: pass, returnSecureToken: true })
+        }
+      );
+      return (await r.json()).idToken;
+    }
+
+    const ts = Date.now();
+    // Provision Admin
+    const adminSignUp = await emulatorSignUp(`accept.admin.${ts}@obms.test`, 'AdminPass@123');
+    await auth.updateUser(adminSignUp.localId, { emailVerified: true });
+    await auth.setCustomUserClaims(adminSignUp.localId, { role: 'ADMIN' });
+    await db.collection('users').doc(adminSignUp.localId).set({
+      userId: adminSignUp.localId,
+      name: 'Acceptance Admin',
+      email: `accept.admin.${ts}@obms.test`,
+      role: 'ADMIN',
+      isActive: true,
+      isVerified: true,
+      tokenVersion: 0,
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now()
+    });
+    const adminToken = await refreshEmuToken(`accept.admin.${ts}@obms.test`, 'AdminPass@123');
+
+    // Step 1-3: Public user, Blood Bank rep, Hospital rep register and verify email
+    const donorUser = await registerAndVerifyEmuUser({ name: 'Public Donor Member', email: `accept.donor.${ts}@obms.test` });
+    const bankRep = await registerAndVerifyEmuUser({ name: 'Bank Lead', email: `accept.bankrep.${ts}@obms.test` });
+    const hospRep = await registerAndVerifyEmuUser({ name: 'Hospital Lead', email: `accept.hosprep.${ts}@obms.test` });
+    const bankStaffUser = await registerAndVerifyEmuUser({ name: 'Invited Bank Staff', email: `accept.bankstaff.${ts}@obms.test` });
+    const hospStaffUser = await registerAndVerifyEmuUser({ name: 'Invited Hospital Staff', email: `accept.hospstaff.${ts}@obms.test` });
+
+    // Synthetic TEST_BANK_001 remains non-verifiable
+    await db.collection('bloodBanks').doc('TEST_BANK_001').set({
+      id: 'TEST_BANK_001',
+      name: 'Test Seed Fixture Bank',
+      city: 'Pune',
+      isVerified: false,
+      isActive: true,
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now()
+    });
+    const testVerifyFail = await request(app)
+      .put('/api/blood-banks/TEST_BANK_001')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isVerified: true });
+    assert.strictEqual(testVerifyFail.status, 400);
+
+    const bankApply = await request(app)
+      .post('/api/organizations/apply')
+      .set('Authorization', `Bearer ${bankRep.idToken}`)
+      .send({
+        name: `Lifecare Blood Centre ${ts}`,
+        organizationType: 'BLOOD_BANK',
+        officialEmail: bankRep.email,
+        phone: '+91 20 2600 1000',
+        city: 'Pune',
+        state: 'Maharashtra',
+        operatingHours: '24 Hours',
+        licenseNumber: `MH-SBTC-${ts}`
+      });
+    assert.strictEqual(bankApply.status, 201);
+    const bankOrgId = bankApply.body.data.id;
+
+    // Pending org cannot create inventory
+    const prematureWrite = await request(app)
+      .post('/api/blood/inventory')
+      .set('Authorization', `Bearer ${bankRep.idToken}`)
+      .send({ bloodBankId: 'bank-any', bloodGroup: 'O+', componentType: 'Whole Blood', quantity: 2 });
+    assert.strictEqual(prematureWrite.status, 403);
+
+    const hospApply = await request(app)
+      .post('/api/organizations/apply')
+      .set('Authorization', `Bearer ${hospRep.idToken}`)
+      .send({
+        name: `Sahyadri Emu Hospital ${ts}`,
+        organizationType: 'HOSPITAL',
+        officialEmail: hospRep.email,
+        phone: '+91 20 2600 2000',
+        city: 'Pune',
+        state: 'Maharashtra',
+        operatingHours: '24 Hours',
+        licenseNumber: `MH-HOSP-${ts}`
+      });
+    assert.strictEqual(hospApply.status, 201);
+    const hospOrgId = hospApply.body.data.id;
+
+    // Step 4: Admin requests correction on Hospital -> Hospital resubmits -> Admin approves both
+    const reqCorr = await request(app)
+      .put(`/api/organizations/${hospOrgId}/review`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ decision: 'REQUEST_CORRECTION', note: 'Confirm emergency wing landline.' });
+    assert.strictEqual(reqCorr.status, 200);
+    const resubHosp = await request(app)
+      .put(`/api/organizations/${hospOrgId}/resubmit`)
+      .set('Authorization', `Bearer ${hospRep.idToken}`)
+      .send({ phone: '+91 20 2600 2001', resubmissionNote: 'Confirmed trauma wing number.' });
+    assert.strictEqual(resubHosp.status, 200);
+
+    const verifyBank = await request(app)
+      .put(`/api/organizations/${bankOrgId}/review`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ decision: 'VERIFY', note: 'Verified bank license in emulator suite.' });
+    assert.strictEqual(verifyBank.status, 200);
+    const linkedBankId = verifyBank.body.data.linkedBloodBankId;
+    assert.ok(linkedBankId);
+
+    const verifyHosp = await request(app)
+      .put(`/api/organizations/${hospOrgId}/review`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ decision: 'VERIFY', note: 'Verified hospital license in emulator suite.' });
+    assert.strictEqual(verifyHosp.status, 200);
+
+    // Public directory shows new bank and excludes TEST_BANK_001
+    const pubDir = await request(app).get('/api/blood-banks?verifiedOnly=true');
+    assert.strictEqual(pubDir.status, 200);
+    assert.strictEqual(pubDir.body.data.some((b) => b.id === linkedBankId), true);
+    assert.strictEqual(pubDir.body.data.some((b) => b.id === 'TEST_BANK_001'), false);
+
+    // Step 5-6: Managers invite staff -> staff accept & receive scoped roles
+    const bankRepFresh = await refreshEmuToken(bankRep.email, bankRep.pass);
+    const hospRepFresh = await refreshEmuToken(hospRep.email, hospRep.pass);
+
+    const invBankStaff = await request(app)
+      .post(`/api/organizations/${bankOrgId}/invitations`)
+      .set('Authorization', `Bearer ${bankRepFresh}`)
+      .send({ email: bankStaffUser.email, role: 'STAFF' });
+    assert.strictEqual(invBankStaff.status, 201);
+
+    const invHospStaff = await request(app)
+      .post(`/api/organizations/${hospOrgId}/invitations`)
+      .set('Authorization', `Bearer ${hospRepFresh}`)
+      .send({ email: hospStaffUser.email, role: 'HOSPITAL' });
+    assert.strictEqual(invHospStaff.status, 201);
+
+    // Replay / wrong user / cross-org guard checks
+    const crossAccept = await request(app)
+      .post('/api/organizations/invitations/accept')
+      .set('Authorization', `Bearer ${hospStaffUser.idToken}`)
+      .send({ inviteCode: invBankStaff.body.data.inviteCode });
+    assert.strictEqual(crossAccept.status, 403);
+
+    const acceptBankStaff = await request(app)
+      .post('/api/organizations/invitations/accept')
+      .set('Authorization', `Bearer ${bankStaffUser.idToken}`)
+      .send({ inviteCode: invBankStaff.body.data.inviteCode });
+    assert.strictEqual(acceptBankStaff.status, 200);
+    assert.strictEqual(acceptBankStaff.body.data.role, 'STAFF');
+    assert.strictEqual(acceptBankStaff.body.data.bloodBankId, linkedBankId);
+
+    const acceptHospStaff = await request(app)
+      .post('/api/organizations/invitations/accept')
+      .set('Authorization', `Bearer ${hospStaffUser.idToken}`)
+      .send({ inviteCode: invHospStaff.body.data.inviteCode });
+    assert.strictEqual(acceptHospStaff.status, 200);
+    assert.strictEqual(acceptHospStaff.body.data.role, 'HOSPITAL');
+
+    const staffToken = await refreshEmuToken(bankStaffUser.email, bankStaffUser.pass);
+    const hospStaffToken = await refreshEmuToken(hospStaffUser.email, hospStaffUser.pass);
+
+    // Step 7-8: Public donor completes donor profile, books appointment -> Staff confirms; overdue appt cannot be confirmed -> rescheduled
+    const donorProfileUpd = await request(app)
+      .put('/api/donors/profile')
+      .set('Authorization', `Bearer ${donorUser.idToken}`)
+      .send({ bloodGroup: 'O+', weightKg: 68, city: 'Pune' });
+    assert.strictEqual(donorProfileUpd.status, 200);
+
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
+    const dayAfter = new Date(Date.now() + 2 * 86400000).toISOString().split('T')[0];
+    const bookRes = await request(app)
+      .post('/api/appointments')
+      .set('Authorization', `Bearer ${donorUser.idToken}`)
+      .send({ bloodBankId: linkedBankId, appointmentDate: tomorrow, appointmentTime: '10:30' });
+    assert.strictEqual(bookRes.status, 201);
+    const apptId = bookRes.body.data.id;
+
+    // Duplicate slot rejected 409
+    const dupBook = await request(app)
+      .post('/api/appointments')
+      .set('Authorization', `Bearer ${donorUser.idToken}`)
+      .send({ bloodBankId: linkedBankId, appointmentDate: tomorrow, appointmentTime: '10:30' });
+    assert.strictEqual(dupBook.status, 409);
+
+    const confirmRes = await request(app)
+      .put(`/api/appointments/${apptId}`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({ status: 'CONFIRMED' });
+    assert.strictEqual(confirmRes.status, 200);
+    assert.strictEqual(confirmRes.body.data.status, 'CONFIRMED');
+
+    // Overdue appointment seeded -> confirm fails 400 -> reschedule succeeds + notifies donor
+    await db.collection('appointments').doc(`emu_past_${ts}`).set({
+      appointmentId: `emu_past_${ts}`,
+      donorId: donorUser.uid,
+      bloodBankId: linkedBankId,
+      appointmentDate: Timestamp.fromDate(new Date('2020-01-15')),
+      appointmentTime: '09:00',
+      appointmentStatus: 'SCHEDULED',
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now()
+    });
+    const pastConfirm = await request(app)
+      .put(`/api/appointments/emu_past_${ts}`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({ status: 'CONFIRMED' });
+    assert.strictEqual(pastConfirm.status, 400);
+
+    const reschedPast = await request(app)
+      .put(`/api/appointments/emu_past_${ts}`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({ appointmentDate: dayAfter, appointmentTime: '12:00' });
+    assert.strictEqual(reschedPast.status, 200);
+    assert.strictEqual(reschedPast.body.data.isOverdue, false);
+
+    // Step 9: Staff records donation, adds inventory to QUARANTINE, releases after screening
+    const donRes = await request(app)
+      .post('/api/donations')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        donorId: donorUser.uid,
+        bloodBankId: linkedBankId,
+        bloodGroup: 'O+',
+        component: 'Whole Blood',
+        units: 2,
+        donationDate: new Date().toISOString().split('T')[0],
+        status: 'COMPLETED'
+      });
+    assert.strictEqual(donRes.status, 201);
+
+    const expiry = new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0];
+    const addInv = await request(app)
+      .post('/api/blood/inventory')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        bloodBankId: linkedBankId,
+        bloodGroup: 'O+',
+        componentType: 'Whole Blood',
+        quantity: 2,
+        expiryDate: expiry,
+        batchNumber: `BATCH-${ts}`
+      });
+    assert.strictEqual(addInv.status, 201);
+    assert.strictEqual(addInv.body.data.status, 'QUARANTINE');
+    const invId = addInv.body.data.id;
+
+    // Cross-organization write denied: hospital staff cannot release blood bank quarantine batch
+    const crossRelease = await request(app)
+      .put(`/api/blood/inventory/${invId}/release`)
+      .set('Authorization', `Bearer ${hospStaffToken}`)
+      .send({ screeningPassed: true, ttiStatus: 'NEGATIVE' });
+    assert.strictEqual(crossRelease.status, 403);
+
+    const releaseInv = await request(app)
+      .put(`/api/blood/inventory/${invId}/release`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({ screeningPassed: true, ttiStatus: 'NEGATIVE', screeningNotes: 'ELISA cleared' });
+    assert.strictEqual(releaseInv.status, 200);
+    assert.strictEqual(releaseInv.body.data.status, 'AVAILABLE');
+
+    // Step 10-14: Hospital submits request requiring >2 units (insufficient stock -> refuse direct APPROVE), communicates, gets stocked/approved at 2 units, fulfilled, receipt confirmed
+    const hospReq = await request(app)
+      .post('/api/blood-requests')
+      .set('Authorization', `Bearer ${hospStaffToken}`)
+      .send({
+        blood_group: 'O+',
+        component: 'Whole Blood',
+        units_required: 2,
+        bloodBankId: linkedBankId,
+        hospital: `Sahyadri Emu Hospital ${ts}`,
+        location: 'Pune',
+        urgency: 'HIGH',
+        required_date: tomorrow,
+        notes: 'Surgical backup'
+      });
+    assert.strictEqual(hospReq.status, 201);
+    const hospReqId = hospReq.body.data.id;
+
+    // Public unstocked request test (B- missing at bank -> APPROVED refused 409; ACKNOWLEDGE & WAITING_FOR_STOCK succeed!)
+    const unstockedReq = await request(app)
+      .post('/api/blood-requests')
+      .set('Authorization', `Bearer ${donorUser.idToken}`)
+      .send({
+        blood_group: 'B-',
+        component: 'Whole Blood',
+        units_required: 3,
+        bloodBankId: linkedBankId,
+        hospital: 'City Clinic',
+        location: 'Pune',
+        urgency: 'NORMAL',
+        required_date: tomorrow
+      });
+    assert.strictEqual(unstockedReq.status, 201);
+    const noStockApprove = await request(app)
+      .put(`/api/blood-requests/${unstockedReq.body.data.id}`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({ status: 'APPROVED' });
+    assert.strictEqual(noStockApprove.status, 409);
+
+    const ackWait = await request(app)
+      .post(`/api/blood-requests/${unstockedReq.body.data.id}/respond`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({ action: 'WAITING_FOR_STOCK', message: 'Awaiting donor clearance for B- units.' });
+    assert.strictEqual(ackWait.status, 200);
+    assert.strictEqual(ackWait.body.data.request.coordinationStatus, 'WAITING_FOR_STOCK');
+
+    // Hospital request acknowledged, messaged, approved (atomic allocation), fulfilled & receipt confirmed
+    const hospAck = await request(app)
+      .post(`/api/blood-requests/${hospReqId}/respond`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({ action: 'ACKNOWLEDGE', message: 'Cross-match desk preparing 2 units.' });
+    assert.strictEqual(hospAck.status, 200);
+
+    const hospMsg = await request(app)
+      .post(`/api/blood-requests/${hospReqId}/messages`)
+      .set('Authorization', `Bearer ${hospStaffToken}`)
+      .send({ message: 'Courier arriving at 11:00 AM.', messageType: 'COLLECTION_COORDINATION' });
+    assert.strictEqual(hospMsg.status, 201);
+
+    const approveHospReq = await request(app)
+      .put(`/api/blood-requests/${hospReqId}`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({ status: 'APPROVED' });
+    assert.strictEqual(approveHospReq.status, 200);
+    assert.strictEqual(approveHospReq.body.data.requestStatus, 'APPROVED');
+
+    const fulfillHospReq = await request(app)
+      .put(`/api/blood-requests/${hospReqId}`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({ status: 'FULFILLED' });
+    assert.strictEqual(fulfillHospReq.status, 200);
+
+    const receiptConfirm = await request(app)
+      .post(`/api/blood-requests/${hospReqId}/confirm-receipt`)
+      .set('Authorization', `Bearer ${hospStaffToken}`)
+      .send({ note: '2 sealed O+ units verified on receipt.' });
+    assert.strictEqual(receiptConfirm.status, 200);
+    assert.ok(receiptConfirm.body.data.request.hospitalReceiptConfirmedAt);
+
+    // Step 14: Verify notifications & audit logs (redacted invite codes!)
+    const donorNotifs = await request(app).get('/api/notifications').set('Authorization', `Bearer ${donorUser.idToken}`);
+    assert.strictEqual(donorNotifs.status, 200);
+    assert.ok(donorNotifs.body.data.some((n) => /Rescheduled|Waiting/i.test(`${n.title} ${n.message}`)));
+
+    const hospNotifs = await request(app).get('/api/notifications').set('Authorization', `Bearer ${hospStaffToken}`);
+    assert.strictEqual(hospNotifs.status, 200);
+    assert.ok(hospNotifs.body.data.length >= 2);
+
+    const auditCheck = await request(app).get('/api/admin/audit-logs?limit=50').set('Authorization', `Bearer ${adminToken}`);
+    assert.strictEqual(auditCheck.status, 200);
+    const auditJson = JSON.stringify(auditCheck.body.data);
+    assert.strictEqual(auditJson.includes(invBankStaff.body.data.inviteCode), false);
+    assert.ok(auditJson.includes('VERIFY_ORGANIZATION') && auditJson.includes('CONFIRM_HOSPITAL_RECEIPT'));
+
+    // Revoke invited hospital staff -> verify immediate role demotion & denial of hospital/organization resources
+    const revMember = await request(app)
+      .delete(`/api/organizations/${hospOrgId}/members/${hospOrgId}_${hospStaffUser.uid}`)
+      .set('Authorization', `Bearer ${hospRepFresh}`);
+    assert.strictEqual(revMember.status, 200);
+
+    const revokedProfile = await request(app).get('/api/users/profile').set('Authorization', `Bearer ${hospStaffToken}`);
+    assert.strictEqual(revokedProfile.status, 200);
+    assert.strictEqual(revokedProfile.body.data.role, 'USER');
+    assert.strictEqual(revokedProfile.body.data.organizationId, null);
+
+    const revokedRosterCall = await request(app)
+      .get(`/api/organizations/${hospOrgId}/members`)
+      .set('Authorization', `Bearer ${hospStaffToken}`);
+    assert.strictEqual(revokedRosterCall.status, 403);
+
+    const revokedOrgReqCall = await request(app)
+      .get(`/api/blood-requests/${hospReqId}/details`)
+      .set('Authorization', `Bearer ${hospStaffToken}`);
+    assert.strictEqual(revokedOrgReqCall.status, 403);
   });
 });

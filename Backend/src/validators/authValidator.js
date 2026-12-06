@@ -90,11 +90,21 @@ const forgotPasswordValidator = [
     .normalizeEmail()
 ];
 
+const verifyEmailOtpValidator = [
+  body('code')
+    .trim()
+    .notEmpty()
+    .withMessage('Verification code is required')
+    .matches(/^\d{6}$/)
+    .withMessage('Verification code must be a 6-digit number')
+];
+
 module.exports = {
   BLOOD_GROUPS,
   VALID_ROLES,
   PUBLIC_REGISTER_ROLES,
   registerValidator,
   loginValidator,
-  forgotPasswordValidator
+  forgotPasswordValidator,
+  verifyEmailOtpValidator
 };

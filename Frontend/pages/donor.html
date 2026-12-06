@@ -6,14 +6,15 @@
   <title>Donor Portal - OBMS | Online Blood Management System</title>
   <meta name="description" content="Manage your donor profile, book donation appointments, check preliminary eligibility, and view donation history.">
 
+  <link rel="icon" type="image/x-icon" href="../favicon.ico">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-  <link rel="stylesheet" href="../assets/css/style.css?v=20261207">
-  <link rel="stylesheet" href="../assets/css/dashboard.css?v=20261207">
-  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261207">
+  <link rel="stylesheet" href="../assets/css/style.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/dashboard.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261211">
 </head>
 <body class="portal-shell">
 
@@ -32,11 +33,12 @@
       </div>
 
       <div class="sidebar-content">
-        <div class="sidebar-section-title">Navigation</div>
+        <div class="sidebar-section-title">Member Navigation</div>
         <ul class="sidebar-menu">
           <li><a href="dashboard.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-gauge-high"></i><span>Dashboard</span></span></a></li>
-          <li><a href="donor.html" class="sidebar-link active"><span class="sidebar-link-inner"><i class="fa-solid fa-hand-holding-heart"></i><span>Donor Portal</span></span></a></li>
-          <li><a href="donation.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-calendar-check"></i><span>Book Appointment</span></span></a></li>
+          <li><a href="donation.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-hand-holding-heart"></i><span>Donate Blood</span></span></a></li>
+          <li><a href="blood-request.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-notes-medical"></i><span>Request Blood</span></span></a></li>
+          <li><a href="donor.html" class="sidebar-link active"><span class="sidebar-link-inner"><i class="fa-solid fa-id-card"></i><span>Donor Profile</span></span></a></li>
           <li><a href="inventory.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-boxes-stacked"></i><span>Blood Availability</span></span></a></li>
           <li><a href="blood-banks.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-hospital"></i><span>Blood Banks</span></span></a></li>
         </ul>
@@ -45,13 +47,19 @@
         <ul class="sidebar-menu">
           <li>
             <a href="#" class="sidebar-link" onclick="window.OBMS_UI.openModal('editDonorProfileModal'); return false;">
-              <span class="sidebar-link-inner"><i class="fa-regular fa-user"></i><span>Edit Profile</span></span>
+              <span class="sidebar-link-inner"><i class="fa-regular fa-user"></i><span>Profile</span></span>
             </a>
           </li>
           <li>
-            <a href="#" class="sidebar-link text-danger" onclick="window.OBMS_AUTH.logout(); return false;">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-arrow-right-from-bracket text-danger"></i><span class="text-danger">Logout</span></span>
+            <a href="#donorNotificationsSection" class="sidebar-link">
+              <span class="sidebar-link-inner"><i class="fa-regular fa-bell"></i><span>Notifications</span></span>
+              <span class="sidebar-badge obms-notif-count" style="display:none;">0</span>
             </a>
+          </li>
+          <li>
+            <button type="button" class="sidebar-link" data-obms-signout="true" style="width:100%;background:none;border:none;text-align:left;">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-arrow-right-from-bracket" style="color:var(--brand-primary);"></i><span style="color:var(--brand-primary);font-weight:600;">Sign Out</span></span>
+            </button>
           </li>
         </ul>
       </div>
@@ -59,13 +67,13 @@
       <div class="sidebar-footer">
         <div class="sidebar-footer-row">
           <div class="sidebar-user-card" style="min-width:0;flex:1;">
-            <div class="sidebar-user-avatar user-display-avatar">D</div>
+            <div class="sidebar-user-avatar user-display-avatar">U</div>
             <div class="sidebar-user-info">
-              <h5 class="sidebar-user-name user-display-name">Donor</h5>
-              <p class="sidebar-user-role user-display-role">DONOR</p>
+              <h5 class="sidebar-user-name user-display-name">OBMS Member</h5>
+              <p class="sidebar-user-role user-display-role">USER</p>
             </div>
           </div>
-          <button type="button" class="sidebar-footer-logout" onclick="if (confirm('Sign out of your OBMS account?')) window.OBMS_AUTH.logout();" title="Sign Out" aria-label="Sign Out">
+          <button type="button" class="sidebar-footer-logout" data-obms-signout="true" title="Sign Out" aria-label="Sign Out">
             <i class="fa-solid fa-arrow-right-from-bracket"></i>
           </button>
         </div>
@@ -94,6 +102,19 @@
       </header>
 
       <main class="dashboard-content">
+        <!-- Ready to Donate Hero Banner -->
+        <div class="donor-hero-banner">
+          <div>
+            <h2 class="fw-bold mb-1" style="font-size:1.4rem;">Ready to Donate Blood?</h2>
+            <p class="mb-0" style="opacity:0.92;font-size:0.92rem;">Find an accredited blood bank near you and reserve a convenient donation slot.</p>
+          </div>
+          <div class="d-flex gap-2 flex-wrap">
+            <button type="button" class="btn-blood-primary" onclick="window.OBMS_UI.openModal('bookAppointmentModal')">
+              Schedule Donation &rarr;
+            </button>
+          </div>
+        </div>
+
         <!-- Donor Profile Summary Card -->
         <div class="profile-overview-card">
           <div class="profile-avatar-block">
@@ -140,10 +161,10 @@
           <div class="col-md-6">
             <div class="dashboard-panel mb-0 h-100 p-3">
               <div class="d-flex align-items-center gap-3">
-                <div class="metric-icon-box red"><i class="fa-solid fa-clock-rotate-left"></i></div>
+                <div class="metric-icon-box blue"><i class="fa-solid fa-clock-rotate-left"></i></div>
                 <div>
                   <div class="text-muted small">Preliminary Next Eligible Date</div>
-                  <div class="fw-bold fs-5 text-danger" id="donorNextEligible">—</div>
+                  <div class="fw-bold fs-5" style="color:#0369A1;" id="donorNextEligible">—</div>
                   <div class="text-muted" style="font-size:0.75rem;" id="donorEligibilityDisclaimer">
                     Preliminary interval check only. In-person clinical screening by blood bank staff is required.
                   </div>
@@ -154,9 +175,9 @@
         </div>
 
         <!-- Upcoming & Past Appointments -->
-        <div class="dashboard-panel">
+        <div class="dashboard-panel" id="donorAppointmentsSection">
           <div class="panel-header">
-            <h3><i class="fa-solid fa-calendar-days text-primary"></i> My Donation Appointments</h3>
+            <h3><i class="fa-solid fa-calendar-days text-primary"></i> Upcoming &amp; Past Appointments</h3>
             <button type="button" class="btn-blood-ghost btn-sm" onclick="loadDonorPortal()">
               <i class="fa-solid fa-rotate"></i> Refresh
             </button>
@@ -165,7 +186,7 @@
         </div>
 
         <!-- Donation History Table -->
-        <div class="dashboard-panel">
+        <div class="dashboard-panel" id="donorHistorySection">
           <div class="panel-header">
             <h3><i class="fa-solid fa-clock-rotate-left text-primary"></i> Donation History</h3>
           </div>
@@ -173,9 +194,9 @@
         </div>
 
         <!-- Real User Notifications -->
-        <div class="dashboard-panel">
+        <div class="dashboard-panel" id="donorNotificationsSection">
           <div class="panel-header">
-            <h3><i class="fa-regular fa-bell text-primary"></i> Notifications <span class="badge bg-danger ms-1 obms-notif-count" style="display:none;">0</span></h3>
+            <h3><i class="fa-regular fa-bell text-primary"></i> Notifications <span class="badge ms-1 obms-notif-count" style="display:none;background:var(--brand-primary);color:#fff;">0</span></h3>
           </div>
           <div class="panel-body no-padding" data-obms-notifications></div>
         </div>
@@ -274,10 +295,10 @@
     </div>
   </div>
 
-  <script src="../assets/js/config.js"></script>
-  <script src="../assets/js/api.js?v=20261207"></script>
-  <script src="../assets/js/auth.js?v=20261207"></script>
-  <script src="../assets/js/main.js?v=20261207"></script>
-  <script src="../assets/js/donor.js?v=20261207"></script>
+  <script src="../assets/js/config.js?v=20261211"></script>
+  <script src="../assets/js/api.js?v=20261211"></script>
+  <script src="../assets/js/auth.js?v=20261211"></script>
+  <script src="../assets/js/main.js?v=20261211"></script>
+  <script src="../assets/js/donor.js?v=20261211"></script>
 </body>
 </html>

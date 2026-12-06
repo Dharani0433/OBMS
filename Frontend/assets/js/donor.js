@@ -4,7 +4,10 @@
  */
 
 document.addEventListener('DOMContentLoaded', () => {
-  if (window.OBMS_AUTH && !window.OBMS_AUTH.requireAuth(['DONOR', 'ADMIN'])) {
+  const allowedRoles = window.OBMS_AUTH && window.OBMS_AUTH.PUBLIC_ROLES
+    ? [...window.OBMS_AUTH.PUBLIC_ROLES, 'ADMIN']
+    : ['USER', 'DONOR', 'RECIPIENT', 'ADMIN'];
+  if (window.OBMS_AUTH && !window.OBMS_AUTH.requireAuth(allowedRoles)) {
     return;
   }
   initDateDefaults();
@@ -66,7 +69,10 @@ async function loadDonorPortal() {
 
     const eligBadge = document.getElementById('donorEligibilityBadge');
     if (eligBadge && eligibility) {
-      if (eligibility.isEligible) {
+      if (profile && profile.hasDonorProfile === false) {
+        eligBadge.className = 'badge-blood badge-status-low';
+        eligBadge.textContent = 'Profile Setup Required';
+      } else if (eligibility.isEligible) {
         eligBadge.className = 'badge-blood badge-status-available';
         eligBadge.textContent = 'Preliminary Interval Eligible';
       } else {

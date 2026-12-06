@@ -470,10 +470,18 @@ class MockFirestore {
   }
 
   async runTransaction(updateFunction) {
-    const transaction = new MockTransaction(this);
-    const result = await updateFunction(transaction);
-    transaction._commit();
-    return result;
+    if (!this._txQueue) {
+      this._txQueue = Promise.resolve();
+    }
+    const execTx = async () => {
+      const transaction = new MockTransaction(this);
+      const result = await updateFunction(transaction);
+      transaction._commit();
+      return result;
+    };
+    const next = this._txQueue.then(execTx, execTx);
+    this._txQueue = next.catch(() => {});
+    return next;
   }
 
   _getCollectionMap(name) {

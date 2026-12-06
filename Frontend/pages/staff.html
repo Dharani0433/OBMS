@@ -6,14 +6,16 @@
   <title>Staff &amp; Blood Bank Portal - OBMS | Online Blood Management System</title>
   <meta name="description" content="Manage blood bank appointments, collections, quarantine inventory release, and blood request fulfillment.">
 
+  <link rel="icon" type="image/x-icon" href="../favicon.ico">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-  <link rel="stylesheet" href="../assets/css/style.css?v=20261207">
-  <link rel="stylesheet" href="../assets/css/dashboard.css?v=20261207">
-  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261207">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="../assets/css/style.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/dashboard.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261211">
 </head>
 <body class="portal-shell">
 
@@ -32,13 +34,16 @@
       </div>
 
       <div class="sidebar-content">
-        <div class="sidebar-section-title">Operations</div>
+        <div class="sidebar-section-title">Staff Portal</div>
         <ul class="sidebar-menu">
-          <li><a href="#all" data-staff-view-target="all" class="sidebar-link active"><span class="sidebar-link-inner"><i class="fa-solid fa-kit-medical"></i><span>Staff Console</span></span></a></li>
+          <li><a href="#all" data-staff-view-target="all" class="sidebar-link active"><span class="sidebar-link-inner"><i class="fa-solid fa-gauge-high"></i><span>Dashboard</span></span></a></li>
           <li><a href="#appointmentsSection" data-staff-view-target="appointments" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-calendar-check"></i><span>Appointments</span></span></a></li>
           <li><a href="#donationsSection" data-staff-view-target="donations" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-droplet"></i><span>Donations</span></span></a></li>
-          <li><a href="#inventorySection" data-staff-view-target="inventory" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-boxes-stacked"></i><span>Inventory &amp; Quarantine</span></span></a></li>
+          <li><a href="#inventorySection" data-staff-view-target="inventory" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-boxes-stacked"></i><span>Blood Inventory</span></span></a></li>
           <li><a href="#requestsSection" data-staff-view-target="requests" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-truck-medical"></i><span>Blood Requests</span></span></a></li>
+          <li><a href="#donorsSection" data-staff-view-target="donors" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-users"></i><span>Donors</span></span></a></li>
+          <li><a href="#reportsSection" data-staff-view-target="reports" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-chart-pie"></i><span>Reports</span></span></a></li>
+          <li id="staffOrgTeamNavItem" class="d-none"><a href="#teamSection" data-staff-view-target="team" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-building-user"></i><span>Org &amp; Team</span></span></a></li>
           <li><a href="#notificationsSection" data-staff-view-target="notifications" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-regular fa-bell"></i><span>Notifications</span></span><span class="sidebar-badge obms-notif-count" style="display:none;">0</span></a></li>
         </ul>
 
@@ -46,6 +51,11 @@
         <ul class="sidebar-menu">
           <li><a href="inventory.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-magnifying-glass"></i><span>Public Stock View</span></span></a></li>
           <li><a href="blood-banks.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-building"></i><span>Blood Banks</span></span></a></li>
+          <li>
+            <button type="button" class="sidebar-link" data-obms-signout="true" style="width:100%;background:none;border:none;text-align:left;">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-arrow-right-from-bracket" style="color:var(--brand-primary);"></i><span style="color:var(--brand-primary);font-weight:600;">Sign Out</span></span>
+            </button>
+          </li>
         </ul>
       </div>
 
@@ -58,7 +68,7 @@
               <p class="sidebar-user-role user-display-role">STAFF</p>
             </div>
           </div>
-          <button type="button" class="sidebar-footer-logout" onclick="if (confirm('Sign out of your OBMS account?')) window.OBMS_AUTH.logout();" title="Sign Out" aria-label="Sign Out">
+          <button type="button" class="sidebar-footer-logout" data-obms-signout="true" title="Sign Out" aria-label="Sign Out">
             <i class="fa-solid fa-arrow-right-from-bracket"></i>
           </button>
         </div>
@@ -91,6 +101,18 @@
       </header>
 
       <main class="dashboard-content">
+        <!-- Personalized Staff Welcome Section -->
+        <div class="portal-welcome-card">
+          <div>
+            <h1 class="dash-welcome-title">Welcome back, <span id="staffWelcomeName">Staff</span>! <span aria-hidden="true">&#128075;</span></h1>
+            <p class="dash-welcome-subtitle">Manage facility appointments, donation screening, inventory release, and blood requests.</p>
+          </div>
+          <div class="dash-meta-pills">
+            <span class="dash-meta-pill blood" id="staffWelcomeRolePill">STAFF</span>
+            <span class="dash-meta-pill" id="staffWelcomeFacilityPill">Assigned Facility</span>
+          </div>
+        </div>
+
         <!-- Verification / Assignment Alert Banner -->
         <div id="staffAlertBanner" class="alert alert-warning d-none mb-4" role="alert">
           <i class="fa-solid fa-triangle-exclamation me-2"></i>
@@ -102,7 +124,7 @@
           <div class="metric-card">
             <div class="metric-header">
               <span class="metric-title">Available Units</span>
-              <div class="metric-icon-box teal"><i class="fa-solid fa-check-double"></i></div>
+              <div class="metric-icon-box green"><i class="fa-solid fa-check-double"></i></div>
             </div>
             <div class="metric-value" id="staffAvailableUnits">—</div>
             <div class="metric-trend text-muted">Screened &amp; unexpired</div>
@@ -129,10 +151,41 @@
           <div class="metric-card">
             <div class="metric-header">
               <span class="metric-title">Open Blood Requests</span>
-              <div class="metric-icon-box red"><i class="fa-solid fa-truck-medical"></i></div>
+              <div class="metric-icon-box teal"><i class="fa-solid fa-truck-medical"></i></div>
             </div>
             <div class="metric-value" id="staffPendingRequests">—</div>
             <div class="metric-trend text-muted">Pending or approved</div>
+          </div>
+        </div>
+
+        <!-- Blood Inventory Overview & Recent Requests Summary (Matched to Approved Staff Panel) -->
+        <div class="row g-3 mb-4 portal-view" data-staff-view="inventory">
+          <div class="col-12 col-lg-7">
+            <div class="dashboard-panel mb-0 h-100">
+              <div class="panel-header">
+                <h3><i class="fa-solid fa-chart-pie text-primary"></i> Blood Inventory Overview</h3>
+                <span class="text-muted small" id="staffChartTotalLabel">Cleared &amp; unexpired</span>
+              </div>
+              <div class="panel-body">
+                <div class="row g-3 align-items-center">
+                  <div class="col-12 col-sm-6">
+                    <div id="staffInventoryChartWrapper" style="height:220px;max-height:220px;position:relative;">
+                      <canvas id="staffInventoryChart" aria-label="Cleared blood inventory breakdown chart"></canvas>
+                    </div>
+                  </div>
+                  <div class="col-12 col-sm-6" id="staffInventoryBreakdownLegend"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="col-12 col-lg-5">
+            <div class="dashboard-panel mb-0 h-100">
+              <div class="panel-header">
+                <h3><i class="fa-solid fa-clock text-primary"></i> Recent Requests</h3>
+                <button type="button" class="btn btn-link p-0 text-brand-link small" onclick="document.querySelector('[data-staff-view-target=&quot;requests&quot;]')?.click()">View All &rarr;</button>
+              </div>
+              <div class="panel-body" id="staffOverviewRecentRequests"></div>
+            </div>
           </div>
         </div>
 
@@ -157,7 +210,7 @@
         <!-- Donation Recording & History -->
         <div class="dashboard-panel portal-view" data-staff-view="donations" id="donationsSection">
           <div class="panel-header">
-            <h3><i class="fa-solid fa-hand-holding-medical text-danger"></i> Recorded Donations</h3>
+            <h3><i class="fa-solid fa-hand-holding-medical text-primary"></i> Recorded Donations</h3>
           </div>
           <div class="panel-body no-padding" id="staffDonationsTable"></div>
         </div>
@@ -184,7 +237,7 @@
         <!-- Blood Request Fulfillment -->
         <div class="dashboard-panel portal-view" data-staff-view="requests" id="requestsSection">
           <div class="panel-header">
-            <h3><i class="fa-solid fa-truck-medical text-danger"></i> Blood Requests Processing</h3>
+            <h3><i class="fa-solid fa-truck-medical text-primary"></i> Blood Requests Processing</h3>
             <select id="staffRequestStatusFilter" class="form-select form-select-sm" style="width:auto;" aria-label="Filter blood requests">
               <option value="">All Statuses</option>
               <option value="PENDING">Pending</option>
@@ -197,10 +250,77 @@
           <div class="panel-body no-padding" id="staffRequestsTable"></div>
         </div>
 
+        <!-- Facility Donors Directory -->
+        <div class="dashboard-panel portal-view" data-staff-view="donors" id="donorsSection">
+          <div class="panel-header">
+            <h3><i class="fa-solid fa-users text-primary"></i> Facility Donors</h3>
+            <span class="text-muted small">Derived from facility appointments &amp; donations</span>
+          </div>
+          <div class="panel-body no-padding" id="staffDonorsTable"></div>
+        </div>
+
+        <!-- Operational Reports & Exports -->
+        <div class="dashboard-panel portal-view" data-staff-view="reports" id="reportsSection">
+          <div class="panel-header">
+            <h3><i class="fa-solid fa-file-csv text-primary"></i> Facility Reports &amp; Exports</h3>
+            <div class="d-flex gap-2 flex-wrap">
+              <button type="button" class="btn-blood-outline btn-sm" id="exportStaffInventoryCsvBtn">
+                <i class="fa-solid fa-download"></i> Export Inventory CSV
+              </button>
+              <button type="button" class="btn-blood-primary btn-sm" id="exportStaffRequestsCsvBtn">
+                <i class="fa-solid fa-download"></i> Export Requests CSV
+              </button>
+            </div>
+          </div>
+          <div class="panel-body" id="staffReportsSummary"></div>
+        </div>
+
+        <!-- Facility Profile & Staff Invitations (Visible to Blood Bank Managers) -->
+        <div class="dashboard-panel portal-view d-none" data-staff-view="team" id="teamSection">
+          <div class="panel-header">
+            <h3><i class="fa-solid fa-building-user text-primary"></i> Organization Profile &amp; Staff Invitations</h3>
+          </div>
+          <div class="panel-body">
+            <div class="row g-4">
+              <div class="col-12 col-lg-6">
+                <form id="staffOrgProfileForm">
+                  <div class="mb-2">
+                    <label for="staffOrgNameInput" class="form-label small fw-semibold">Facility Name</label>
+                    <input type="text" id="staffOrgNameInput" class="form-control form-control-sm" disabled readonly>
+                  </div>
+                  <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                      <label for="staffOrgPhoneInput" class="form-label small fw-semibold">Phone</label>
+                      <input type="tel" id="staffOrgPhoneInput" class="form-control form-control-sm" required>
+                    </div>
+                    <div class="col-md-6">
+                      <label for="staffOrgHoursInput" class="form-label small fw-semibold">Operating Hours</label>
+                      <input type="text" id="staffOrgHoursInput" class="form-control form-control-sm">
+                    </div>
+                  </div>
+                  <button type="submit" class="btn-blood-primary btn-sm" id="staffSaveOrgBtn">Save Facility Info</button>
+                </form>
+              </div>
+              <div class="col-12 col-lg-6">
+                <form id="staffInviteForm" class="d-flex gap-2 mb-3 flex-wrap">
+                  <input type="email" id="staffInviteEmail" class="form-control form-control-sm flex-fill" placeholder="staff@bloodbank.org" required>
+                  <select id="staffInviteRole" class="form-select form-select-sm" style="width:auto;" aria-label="Invited staff role">
+                    <option value="STAFF">STAFF</option>
+                    <option value="BLOOD_BANK">BLOOD_BANK (Manager)</option>
+                  </select>
+                  <button type="submit" class="btn-blood-primary btn-sm" id="staffInviteSubmitBtn">Invite</button>
+                </form>
+                <div id="staffInviteCreatedAlert" class="alert alert-success small d-none mb-2"></div>
+                <div id="staffTeamRosterContainer"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- Operational Notifications -->
         <div class="dashboard-panel portal-view" data-staff-view="notifications" id="notificationsSection">
           <div class="panel-header">
-            <h3><i class="fa-regular fa-bell text-primary"></i> Notifications <span class="badge bg-danger ms-1 obms-notif-count" style="display:none;">0</span></h3>
+            <h3><i class="fa-regular fa-bell text-primary"></i> Notifications <span class="badge ms-1 obms-notif-count" style="display:none;background:var(--brand-primary);color:#fff;">0</span></h3>
           </div>
           <div class="panel-body no-padding" data-obms-notifications></div>
         </div>
@@ -380,10 +500,38 @@
     </div>
   </div>
 
-  <script src="../assets/js/config.js"></script>
-  <script src="../assets/js/api.js?v=20261207"></script>
-  <script src="../assets/js/auth.js?v=20261207"></script>
-  <script src="../assets/js/main.js?v=20261207"></script>
-  <script src="../assets/js/staff.js?v=20261207"></script>
+  <!-- Staff Request Coordination Modal -->
+  <div class="obms-modal-backdrop" id="staffReqCoordModal" role="dialog" aria-modal="true" aria-labelledby="staffReqCoordTitle" aria-hidden="true">
+    <div class="obms-modal-dialog" style="max-width:720px;">
+      <div class="obms-modal-header">
+        <h3 id="staffReqCoordTitle"><i class="fa-solid fa-truck-medical text-danger me-2"></i> Request Coordination &amp; Stock Check</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('staffReqCoordModal')" aria-label="Close modal">&times;</button>
+      </div>
+      <div class="obms-modal-body" id="staffReqCoordBody"></div>
+      <div class="obms-modal-footer">
+        <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.closeModal('staffReqCoordModal')">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Staff Appointment Detail & Reschedule Modal -->
+  <div class="obms-modal-backdrop" id="staffApptDetailModal" role="dialog" aria-modal="true" aria-labelledby="staffApptDetailTitle" aria-hidden="true">
+    <div class="obms-modal-dialog" style="max-width:600px;">
+      <div class="obms-modal-header">
+        <h3 id="staffApptDetailTitle"><i class="fa-solid fa-calendar-check text-primary me-2"></i> Appointment Details &amp; Reschedule</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('staffApptDetailModal')" aria-label="Close modal">&times;</button>
+      </div>
+      <div class="obms-modal-body" id="staffApptDetailBody"></div>
+      <div class="obms-modal-footer">
+        <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.closeModal('staffApptDetailModal')">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../assets/js/config.js?v=20261211"></script>
+  <script src="../assets/js/api.js?v=20261211"></script>
+  <script src="../assets/js/auth.js?v=20261211"></script>
+  <script src="../assets/js/main.js?v=20261211"></script>
+  <script src="../assets/js/staff.js?v=20261211"></script>
 </body>
 </html>

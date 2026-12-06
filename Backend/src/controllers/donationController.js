@@ -1,12 +1,12 @@
 const donationService = require('../services/donationService');
 const { sendSuccess, sendCreated, sendBadRequest, sendForbidden } = require('../utils/response');
-const { ROLES, isAuthorizedForBloodBank } = require('../middleware/roleMiddleware');
+const { ROLES, isPublicRole, isAuthorizedForBloodBank } = require('../middleware/roleMiddleware');
 
 const createDonation = async (req, res, next) => {
   try {
     let donorId = req.body.donor_id || req.body.donorId;
 
-    if (req.user.role === ROLES.DONOR) {
+    if (isPublicRole(req.user.role)) {
       donorId = String(req.user.id);
     } else if (!donorId) {
       return sendBadRequest(res, 'donorId is required when creating a donation as staff/admin');
@@ -30,7 +30,7 @@ const getDonations = async (req, res, next) => {
   try {
     const filters = { ...req.query };
 
-    if (req.user.role === ROLES.DONOR) {
+    if (isPublicRole(req.user.role)) {
       filters.donorId = String(req.user.id);
     } else if (req.user.role === ROLES.STAFF || req.user.role === ROLES.BLOOD_BANK) {
       if (!req.user.bloodBankId) {
@@ -51,7 +51,7 @@ const getDonationById = async (req, res, next) => {
     const { id } = req.params;
     const donation = await donationService.getDonationById(id);
 
-    if (req.user.role === ROLES.DONOR) {
+    if (isPublicRole(req.user.role)) {
       const userUid = String(req.user.id);
       if (String(donation.donorId) !== userUid && String(donation.donor_id) !== userUid) {
         return sendForbidden(res, 'You are not authorized to view this donation');

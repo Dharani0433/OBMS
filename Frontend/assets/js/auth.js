@@ -5,17 +5,26 @@
 
 const AUTH_KEYS = {
   TOKEN: 'obms_token',
-  USER: 'obms_user'
+  USER: 'obms_user',
+  REMEMBER: 'obms_remember_me',
+  PENDING_VERIFY: 'obms_pending_verify'
 };
 
 const ROLES = {
   ADMIN: 'ADMIN',
   STAFF: 'STAFF',
-  DONOR: 'DONOR',
-  RECIPIENT: 'RECIPIENT',
   BLOOD_BANK: 'BLOOD_BANK',
-  HOSPITAL: 'HOSPITAL'
+  HOSPITAL: 'HOSPITAL',
+  USER: 'USER',
+  DONOR: 'DONOR',
+  RECIPIENT: 'RECIPIENT'
 };
+
+const PUBLIC_ROLES = Object.freeze([ROLES.USER, ROLES.DONOR, ROLES.RECIPIENT]);
+
+function isPublicRole(role) {
+  return PUBLIC_ROLES.includes(String(role || '').trim().toUpperCase());
+}
 
 let firebaseAuthInstance = null;
 let firebaseAuthConfigCache = null;
@@ -23,25 +32,64 @@ let firebaseInitPromise = null;
 let authStateReadyPromise = null;
 let isInitializingFirebaseConfig = false;
 
+function getRememberPreference() {
+  try {
+    const val = localStorage.getItem(AUTH_KEYS.REMEMBER);
+    return val === null ? true : val === 'true';
+  } catch (_) {
+    return true;
+  }
+}
+
+function setRememberPreference(remember) {
+  const persist = Boolean(remember);
+  try {
+    localStorage.setItem(AUTH_KEYS.REMEMBER, persist ? 'true' : 'false');
+    if (!persist) {
+      // Move existing persisted items into sessionStorage when switching to session-only
+      const tok = localStorage.getItem(AUTH_KEYS.TOKEN);
+      const usr = localStorage.getItem(AUTH_KEYS.USER);
+      if (tok) sessionStorage.setItem(AUTH_KEYS.TOKEN, tok);
+      if (usr) sessionStorage.setItem(AUTH_KEYS.USER, usr);
+      localStorage.removeItem(AUTH_KEYS.TOKEN);
+      localStorage.removeItem(AUTH_KEYS.USER);
+    }
+  } catch (_) {}
+}
+
+function getActiveStorage() {
+  return getRememberPreference() ? localStorage : sessionStorage;
+}
+
 function isAuthenticated() {
   return Boolean(getToken() && getCurrentUser());
 }
 
 function getToken() {
-  return localStorage.getItem(AUTH_KEYS.TOKEN);
+  try {
+    return sessionStorage.getItem(AUTH_KEYS.TOKEN) || localStorage.getItem(AUTH_KEYS.TOKEN);
+  } catch (_) {
+    return null;
+  }
 }
 
 function setToken(token) {
-  if (token) {
-    localStorage.setItem(AUTH_KEYS.TOKEN, token);
-  } else {
-    localStorage.removeItem(AUTH_KEYS.TOKEN);
-  }
+  try {
+    if (token) {
+      const active = getActiveStorage();
+      const other = active === localStorage ? sessionStorage : localStorage;
+      active.setItem(AUTH_KEYS.TOKEN, token);
+      other.removeItem(AUTH_KEYS.TOKEN);
+    } else {
+      localStorage.removeItem(AUTH_KEYS.TOKEN);
+      sessionStorage.removeItem(AUTH_KEYS.TOKEN);
+    }
+  } catch (_) {}
 }
 
 function getCurrentUser() {
   try {
-    const raw = localStorage.getItem(AUTH_KEYS.USER);
+    const raw = sessionStorage.getItem(AUTH_KEYS.USER) || localStorage.getItem(AUTH_KEYS.USER);
     return raw ? JSON.parse(raw) : null;
   } catch (e) {
     return null;
@@ -49,14 +97,73 @@ function getCurrentUser() {
 }
 
 function setCurrentUser(user) {
-  if (user) {
-    const sanitized = { ...user };
-    delete sanitized.password;
-    delete sanitized.confirmPassword;
-    delete sanitized.passwordHash;
-    localStorage.setItem(AUTH_KEYS.USER, JSON.stringify(sanitized));
-  } else {
-    localStorage.removeItem(AUTH_KEYS.USER);
+  try {
+    if (user) {
+      const sanitized = { ...user };
+      delete sanitized.password;
+      delete sanitized.confirmPassword;
+      delete sanitized.passwordHash;
+      const active = getActiveStorage();
+      const other = active === localStorage ? sessionStorage : localStorage;
+      active.setItem(AUTH_KEYS.USER, JSON.stringify(sanitized));
+      other.removeItem(AUTH_KEYS.USER);
+    } else {
+      localStorage.removeItem(AUTH_KEYS.USER);
+      sessionStorage.removeItem(AUTH_KEYS.USER);
+    }
+  } catch (_) {}
+}
+
+function setPendingVerificationContext(ctx) {
+  try {
+    if (ctx && ctx.email) {
+      const safeReturnUrl = ctx.returnUrl
+        ? validateReturnUrl(ctx.returnUrl, null, typeof window !== 'undefined' ? window.location.origin : '', {
+            ignoreRoleCheck: true
+          })
+        : null;
+      sessionStorage.setItem(
+        AUTH_KEYS.PENDING_VERIFY,
+        JSON.stringify({
+          email: String(ctx.email),
+          name: ctx.name ? String(ctx.name) : '',
+          role: ctx.role ? String(ctx.role) : ROLES.USER,
+          otpSent: Boolean(ctx.otpSent),
+          returnUrl: safeReturnUrl,
+          sentAt: ctx.sentAt || Date.now()
+        })
+      );
+    } else {
+      sessionStorage.removeItem(AUTH_KEYS.PENDING_VERIFY);
+    }
+  } catch (_) {}
+}
+
+function getPendingVerificationContext() {
+  try {
+    const raw = sessionStorage.getItem(AUTH_KEYS.PENDING_VERIFY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function applyAuthPersistence(rememberMe = true) {
+  const persist = Boolean(rememberMe);
+  setRememberPreference(persist);
+  if (
+    firebaseAuthInstance &&
+    window.firebase &&
+    window.firebase.auth &&
+    window.firebase.auth.Auth &&
+    window.firebase.auth.Auth.Persistence
+  ) {
+    const mode = persist
+      ? window.firebase.auth.Auth.Persistence.LOCAL
+      : window.firebase.auth.Auth.Persistence.SESSION;
+    try {
+      await firebaseAuthInstance.setPersistence(mode);
+    } catch (_) {}
   }
 }
 
@@ -210,6 +317,8 @@ async function initFirebaseAuthIfEnabled() {
       firebaseAuthConfigCache = {
         authProviderMode: cfg.firebaseAuthEnabled ? 'firebase' : 'backend-jwt',
         firebaseAuthEnabled: cfg.firebaseAuthEnabled,
+        emailOtpEnabled: Boolean(cfg.emailOtpEnabled),
+        emailVerificationMode: cfg.emailVerificationMode || (cfg.emailOtpEnabled ? 'otp' : 'firebase-link'),
         authEmulatorUrl: cfg.authEmulatorUrl || null,
         firebaseWebConfig: cfg.firebaseWebConfig || null
       };
@@ -264,8 +373,13 @@ async function logout() {
     }
   } catch (_) {}
 
-  localStorage.removeItem(AUTH_KEYS.TOKEN);
-  localStorage.removeItem(AUTH_KEYS.USER);
+  try {
+    localStorage.removeItem(AUTH_KEYS.TOKEN);
+    localStorage.removeItem(AUTH_KEYS.USER);
+    sessionStorage.removeItem(AUTH_KEYS.TOKEN);
+    sessionStorage.removeItem(AUTH_KEYS.USER);
+    sessionStorage.removeItem(AUTH_KEYS.PENDING_VERIFY);
+  } catch (_) {}
 
   const isInsidePages = window.location.pathname.includes('/pages/');
   const target = isInsidePages ? 'login.html' : 'pages/login.html';
@@ -277,27 +391,28 @@ const RETURN_URL_DESTINATION_ROLES = Object.freeze({
   '/index.html': null,
   '/pages/inventory.html': null,
   '/pages/blood-banks.html': null,
+  '/pages/organization-onboarding.html': null,
+  '/pages/hospital.html': Object.freeze([ROLES.HOSPITAL, ROLES.ADMIN]),
   '/pages/dashboard.html': Object.freeze([
     ROLES.ADMIN,
     ROLES.STAFF,
     ROLES.BLOOD_BANK,
-    ROLES.DONOR,
-    ROLES.RECIPIENT,
+    ...PUBLIC_ROLES,
     ROLES.HOSPITAL
   ]),
   '/pages/admin.html': Object.freeze([ROLES.ADMIN]),
   '/pages/staff.html': Object.freeze([ROLES.STAFF, ROLES.BLOOD_BANK, ROLES.ADMIN]),
-  '/pages/donor.html': Object.freeze([ROLES.DONOR, ROLES.ADMIN]),
-  '/pages/recipient.html': Object.freeze([ROLES.RECIPIENT, ROLES.HOSPITAL, ROLES.ADMIN]),
+  '/pages/donor.html': Object.freeze([...PUBLIC_ROLES, ROLES.ADMIN]),
+  '/pages/recipient.html': Object.freeze([...PUBLIC_ROLES, ROLES.HOSPITAL, ROLES.ADMIN]),
   '/pages/blood-request.html': Object.freeze([
-    ROLES.RECIPIENT,
+    ...PUBLIC_ROLES,
     ROLES.HOSPITAL,
     ROLES.ADMIN,
     ROLES.STAFF,
     ROLES.BLOOD_BANK
   ]),
   '/pages/donation.html': Object.freeze([
-    ROLES.DONOR,
+    ...PUBLIC_ROLES,
     ROLES.ADMIN,
     ROLES.STAFF,
     ROLES.BLOOD_BANK
@@ -438,18 +553,18 @@ function validateReturnUrl(rawReturnUrl, role = null, expectedOrigin = null, opt
 }
 
 function getDefaultPortalForRole(role) {
-  const targetRole = String(role || ROLES.DONOR).toUpperCase();
+  const targetRole = String(role || ROLES.USER).toUpperCase();
   switch (targetRole) {
     case ROLES.ADMIN:
       return 'admin.html';
     case ROLES.STAFF:
     case ROLES.BLOOD_BANK:
       return 'staff.html';
-    case ROLES.DONOR:
-      return 'donor.html';
-    case ROLES.RECIPIENT:
     case ROLES.HOSPITAL:
-      return 'recipient.html';
+      return 'hospital.html';
+    case ROLES.USER:
+    case ROLES.DONOR:
+    case ROLES.RECIPIENT:
     default:
       return 'dashboard.html';
   }
@@ -457,7 +572,7 @@ function getDefaultPortalForRole(role) {
 
 function resolveRedirectDestination(role, returnUrl = null, expectedOrigin = null) {
   const user = getCurrentUser();
-  const targetRole = String(role || (user && user.role) || ROLES.DONOR).toUpperCase();
+  const targetRole = String(role || (user && user.role) || ROLES.USER).toUpperCase();
 
   const validatedReturnUrl = validateReturnUrl(returnUrl, targetRole, expectedOrigin);
   if (validatedReturnUrl) {
@@ -529,6 +644,8 @@ function requireAuth(allowedRoles = []) {
 
 const obmsAuthApi = {
   ROLES,
+  PUBLIC_ROLES,
+  isPublicRole,
   RETURN_URL_DESTINATION_ROLES,
   isAuthenticated,
   getToken,
@@ -536,6 +653,10 @@ const obmsAuthApi = {
   getFreshToken,
   getCurrentUser,
   setCurrentUser,
+  applyAuthPersistence,
+  getRememberPreference,
+  setPendingVerificationContext,
+  getPendingVerificationContext,
   initFirebaseAuthIfEnabled,
   getFirebaseAuth,
   formatFirebaseAuthError,

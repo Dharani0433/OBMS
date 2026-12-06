@@ -170,6 +170,7 @@ db-backups/
 obms-*backup*.json
 firestore-export*
 screenshots/
+screenshots.zip
 *-screenshot.*
 *.screenshot.*
 tmp/

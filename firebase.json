@@ -17,7 +17,10 @@
     "ignore": [
       "firebase.json",
       "**/.*",
-      "**/node_modules/**"
+      "**/node_modules/**",
+      "**/README.md",
+      "**/package*.json",
+      "**/*.example.js"
     ],
     "headers": [
       {

@@ -6,14 +6,15 @@
   <title>Recipient Portal - OBMS | Online Blood Management System</title>
   <meta name="description" content="Recipient portal to submit, track, and manage blood requests.">
 
+  <link rel="icon" type="image/x-icon" href="../favicon.ico">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-  <link rel="stylesheet" href="../assets/css/style.css?v=20261207">
-  <link rel="stylesheet" href="../assets/css/dashboard.css?v=20261207">
-  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261207">
+  <link rel="stylesheet" href="../assets/css/style.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/dashboard.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261211">
 </head>
 <body class="portal-shell">
 
@@ -32,11 +33,12 @@
       </div>
 
       <div class="sidebar-content">
-        <div class="sidebar-section-title">Navigation</div>
+        <div class="sidebar-section-title">Member Navigation</div>
         <ul class="sidebar-menu">
           <li><a href="dashboard.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-gauge-high"></i><span>Dashboard</span></span></a></li>
-          <li><a href="recipient.html" class="sidebar-link active"><span class="sidebar-link-inner"><i class="fa-solid fa-hospital-user"></i><span>Recipient Portal</span></span></a></li>
-          <li><a href="blood-request.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-truck-medical"></i><span>New Blood Request</span></span></a></li>
+          <li><a href="donation.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-hand-holding-heart"></i><span>Donate Blood</span></span></a></li>
+          <li><a href="blood-request.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-file-medical"></i><span>Request Blood</span></span></a></li>
+          <li><a href="recipient.html" class="sidebar-link active"><span class="sidebar-link-inner"><i class="fa-solid fa-list-check"></i><span>My Requests</span></span></a></li>
           <li><a href="inventory.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-boxes-stacked"></i><span>Blood Availability</span></span></a></li>
           <li><a href="blood-banks.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-hospital"></i><span>Blood Banks</span></span></a></li>
         </ul>
@@ -45,13 +47,19 @@
         <ul class="sidebar-menu">
           <li>
             <a href="#" class="sidebar-link" onclick="window.OBMS_UI.openModal('editRecipientProfileModal'); return false;">
-              <span class="sidebar-link-inner"><i class="fa-regular fa-user"></i><span>Edit Profile</span></span>
+              <span class="sidebar-link-inner"><i class="fa-regular fa-user"></i><span>Profile</span></span>
             </a>
           </li>
           <li>
-            <a href="#" class="sidebar-link text-danger" onclick="window.OBMS_AUTH.logout(); return false;">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-arrow-right-from-bracket text-danger"></i><span class="text-danger">Logout</span></span>
+            <a href="#recipientNotificationsSection" class="sidebar-link">
+              <span class="sidebar-link-inner"><i class="fa-regular fa-bell"></i><span>Notifications</span></span>
+              <span class="sidebar-badge obms-notif-count" style="display:none;">0</span>
             </a>
+          </li>
+          <li>
+            <button type="button" class="sidebar-link" data-obms-signout="true" style="width:100%;background:none;border:none;text-align:left;">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-arrow-right-from-bracket" style="color:var(--brand-primary);"></i><span style="color:var(--brand-primary);font-weight:600;">Sign Out</span></span>
+            </button>
           </li>
         </ul>
       </div>
@@ -59,13 +67,13 @@
       <div class="sidebar-footer">
         <div class="sidebar-footer-row">
           <div class="sidebar-user-card" style="min-width:0;flex:1;">
-            <div class="sidebar-user-avatar user-display-avatar">R</div>
+            <div class="sidebar-user-avatar user-display-avatar">U</div>
             <div class="sidebar-user-info">
-              <h5 class="sidebar-user-name user-display-name">Recipient</h5>
-              <p class="sidebar-user-role user-display-role">RECIPIENT</p>
+              <h5 class="sidebar-user-name user-display-name">OBMS Member</h5>
+              <p class="sidebar-user-role user-display-role">USER</p>
             </div>
           </div>
-          <button type="button" class="sidebar-footer-logout" onclick="if (confirm('Sign out of your OBMS account?')) window.OBMS_AUTH.logout();" title="Sign Out" aria-label="Sign Out">
+          <button type="button" class="sidebar-footer-logout" data-obms-signout="true" title="Sign Out" aria-label="Sign Out">
             <i class="fa-solid fa-arrow-right-from-bracket"></i>
           </button>
         </div>
@@ -87,34 +95,44 @@
           <button type="button" class="btn-blood-outline btn-sm btn-topbar-action" onclick="window.OBMS_UI.openModal('editRecipientProfileModal')">
             <i class="fa-regular fa-pen-to-square"></i> Profile
           </button>
-          <a href="blood-request.html" class="btn-blood-danger btn-sm btn-topbar-action">
+          <a href="blood-request.html" class="btn-blood-primary btn-sm btn-topbar-action">
             <i class="fa-solid fa-truck-medical"></i> Request Blood
           </a>
         </div>
       </header>
 
       <main class="dashboard-content">
-        <div class="welcome-banner-card">
+        <div class="recipient-hero-card">
           <div>
-            <h2 style="font-size:1.35rem;font-weight:800;margin-bottom:0.25rem;">Welcome, <span id="recipientProfileName">Recipient</span></h2>
-            <p class="text-secondary small mb-0" id="recipientProfileMeta">Loading profile...</p>
+            <div class="small fw-semibold mb-1" style="color:var(--primary-color);">Welcome, <span id="recipientProfileName">Recipient</span></div>
+            <h2 class="h5 fw-bold mb-1" style="color:#0F172A;">Need Blood?</h2>
+            <p class="text-secondary small mb-1">Submit a requisition to a verified blood bank and monitor real-time approval status.</p>
+            <p class="text-muted mb-0" style="font-size:0.78rem;" id="recipientProfileMeta">Loading profile...</p>
           </div>
-          <a href="blood-request.html" class="btn-blood-primary">
-            <i class="fa-solid fa-hand-holding-droplet"></i> Create Blood Request
-          </a>
+          <div class="d-flex gap-2 flex-wrap">
+            <a href="blood-request.html" class="btn-blood-primary">
+              <i class="fa-solid fa-hand-holding-droplet"></i> Request Blood &rarr;
+            </a>
+            <a href="inventory.html" class="btn-blood-outline" style="background:#FFFFFF;">
+              Find Available Blood
+            </a>
+          </div>
         </div>
 
         <!-- Cleared Availability Snapshot -->
         <div class="dashboard-panel">
           <div class="panel-header">
-            <h3><i class="fa-solid fa-boxes-stacked text-primary"></i> Verified &amp; Cleared Blood Availability</h3>
+            <div>
+              <h3><i class="fa-solid fa-boxes-stacked text-primary"></i> Verified &amp; Cleared Blood Availability</h3>
+              <div class="text-muted" style="font-size:0.74rem;" id="recipientAvailabilityUpdatedAt"></div>
+            </div>
             <a href="inventory.html" class="btn-blood-ghost btn-sm">Full Inventory &rarr;</a>
           </div>
           <div class="panel-body" id="recipientBloodAvailability"></div>
         </div>
 
         <!-- Active Blood Requests -->
-        <div class="dashboard-panel">
+        <div class="dashboard-panel" id="recipientActiveSection">
           <div class="panel-header">
             <h3><i class="fa-solid fa-hourglass-half text-warning"></i> Active Blood Requests (PENDING / APPROVED)</h3>
             <button type="button" class="btn-blood-ghost btn-sm" onclick="loadRecipientData()">
@@ -133,9 +151,9 @@
         </div>
 
         <!-- Notifications -->
-        <div class="dashboard-panel">
+        <div class="dashboard-panel" id="recipientNotificationsSection">
           <div class="panel-header">
-            <h3><i class="fa-regular fa-bell text-primary"></i> Notifications <span class="badge bg-danger ms-1 obms-notif-count" style="display:none;">0</span></h3>
+            <h3><i class="fa-regular fa-bell text-primary"></i> Notifications <span class="badge ms-1 obms-notif-count" style="display:none;background:var(--brand-primary);color:#fff;">0</span></h3>
           </div>
           <div class="panel-body no-padding" data-obms-notifications></div>
         </div>
@@ -187,10 +205,10 @@
     </div>
   </div>
 
-  <script src="../assets/js/config.js"></script>
-  <script src="../assets/js/api.js?v=20261207"></script>
-  <script src="../assets/js/auth.js?v=20261207"></script>
-  <script src="../assets/js/main.js?v=20261207"></script>
-  <script src="../assets/js/recipient.js?v=20261207"></script>
+  <script src="../assets/js/config.js?v=20261211"></script>
+  <script src="../assets/js/api.js?v=20261211"></script>
+  <script src="../assets/js/auth.js?v=20261211"></script>
+  <script src="../assets/js/main.js?v=20261211"></script>
+  <script src="../assets/js/recipient.js?v=20261211"></script>
 </body>
 </html>

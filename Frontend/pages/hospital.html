@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hospital Coordination Portal - OBMS | Online Blood Management System</title>
+  <meta name="description" content="Hospital blood requisition, verified availability search, blood bank coordination, and organization team portal.">
+
+  <link rel="icon" type="image/x-icon" href="../favicon.ico">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="../assets/css/style.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/dashboard.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261211">
+</head>
+<body class="portal-shell">
+  <div class="sidebar-backdrop"></div>
+
+  <div class="dashboard-layout">
+    <aside class="dashboard-sidebar">
+      <div class="sidebar-brand">
+        <a href="../index.html" class="brand-logo">
+          <div class="brand-icon"><i class="fa-solid fa-droplet"></i></div>
+          <div>
+            <span>OBMS<span class="text-crimson">.</span></span>
+            <span class="brand-tagline">Hospital Portal</span>
+          </div>
+        </a>
+      </div>
+
+      <div class="sidebar-content">
+        <div class="sidebar-section-title">Hospital Operations</div>
+        <ul class="sidebar-menu">
+          <li><a href="#overview" class="sidebar-link active" data-hosp-view-target="overview"><span class="sidebar-link-inner"><i class="fa-solid fa-hospital"></i><span>Overview</span></span></a></li>
+          <li><a href="#requisitions" class="sidebar-link" data-hosp-view-target="requisitions"><span class="sidebar-link-inner"><i class="fa-solid fa-truck-medical"></i><span>Requisitions</span></span></a></li>
+          <li><a href="#availability" class="sidebar-link" data-hosp-view-target="availability"><span class="sidebar-link-inner"><i class="fa-solid fa-boxes-stacked"></i><span>Blood Stock</span></span></a></li>
+          <li><a href="#banks" class="sidebar-link" data-hosp-view-target="banks"><span class="sidebar-link-inner"><i class="fa-solid fa-building"></i><span>Blood Banks</span></span></a></li>
+          <li><a href="#organization" class="sidebar-link" data-hosp-view-target="organization"><span class="sidebar-link-inner"><i class="fa-solid fa-users-gear"></i><span>Organization &amp; Team</span></span></a></li>
+          <li>
+            <a href="#notifications" class="sidebar-link" data-hosp-view-target="notifications">
+              <span class="sidebar-link-inner"><i class="fa-regular fa-bell"></i><span>Notifications</span></span>
+              <span class="sidebar-badge obms-notif-count" style="display:none;">0</span>
+            </a>
+          </li>
+        </ul>
+
+        <div class="sidebar-section-title">Quick Links</div>
+        <ul class="sidebar-menu">
+          <li><a href="inventory.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-magnifying-glass"></i><span>Public Stock View</span></span></a></li>
+          <li><a href="blood-banks.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-address-book"></i><span>Public Directory</span></span></a></li>
+          <li>
+            <button type="button" class="sidebar-link" data-obms-signout="true" style="width:100%;background:none;border:none;text-align:left;">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-arrow-right-from-bracket" style="color:var(--brand-primary);"></i><span style="color:var(--brand-primary);font-weight:600;">Sign Out</span></span>
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-footer-row">
+          <div class="sidebar-user-card" style="min-width:0;flex:1;">
+            <div class="sidebar-user-avatar user-display-avatar">H</div>
+            <div class="sidebar-user-info">
+              <h5 class="sidebar-user-name user-display-name">Hospital Coordinator</h5>
+              <p class="sidebar-user-role user-display-role">HOSPITAL</p>
+            </div>
+          </div>
+          <button type="button" class="sidebar-footer-logout" data-obms-signout="true" title="Sign Out" aria-label="Sign Out">
+            <i class="fa-solid fa-arrow-right-from-bracket"></i>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="dashboard-main">
+      <header class="dashboard-topbar">
+        <div class="topbar-left">
+          <button type="button" class="topbar-icon-btn d-lg-none" id="sidebarToggle" aria-label="Toggle navigation drawer">
+            <i class="fa-solid fa-bars"></i>
+          </button>
+          <div class="topbar-title-group">
+            <h4 class="topbar-title" id="hospViewTitle">Hospital Coordination Portal</h4>
+            <div class="topbar-subtitle text-muted" id="hospOrgSubtitle">Loading hospital workspace...</div>
+          </div>
+        </div>
+        <div class="topbar-right d-flex gap-2 align-items-center">
+          <button type="button" class="btn-blood-primary btn-sm btn-topbar-action" onclick="window.OBMS_UI.openModal('hospCreateReqModal')">
+            <i class="fa-solid fa-plus"></i><span>New Requisition</span>
+          </button>
+          <button type="button" class="topbar-icon-btn" id="hospRefreshBtn" title="Refresh Hospital Portal" aria-label="Refresh Hospital Portal">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+        </div>
+      </header>
+
+      <main class="dashboard-content" id="mainContent">
+        <div class="portal-welcome-card">
+          <div>
+            <h1 class="dash-welcome-title">Welcome back, <span id="hospWelcomeName">Coordinator</span>! <span aria-hidden="true">&#128075;</span></h1>
+            <p class="dash-welcome-subtitle">Coordinate urgent and scheduled blood requisitions directly with verified regional blood banks.</p>
+          </div>
+          <div class="dash-meta-pills">
+            <span class="dash-meta-pill verified" id="hospVerifyBadge"><i class="fa-solid fa-circle-check"></i> Verified Hospital</span>
+            <span class="dash-meta-pill blood" id="hospOrgPill">Hospital Facility</span>
+          </div>
+        </div>
+
+        <div id="hospAlertBanner" class="alert alert-warning d-none mb-4" role="alert">
+          <i class="fa-solid fa-triangle-exclamation me-2"></i>
+          <span id="hospAlertBannerText">Account verification pending.</span>
+        </div>
+
+        <!-- Overview & Metrics -->
+        <section class="hosp-view" data-hosp-view="overview">
+          <div class="metrics-grid">
+            <div class="metric-card">
+              <div class="metric-header">
+                <span class="metric-label">Active Requisitions</span>
+                <div class="metric-icon-box amber"><i class="fa-regular fa-clock"></i></div>
+              </div>
+              <div class="metric-value" id="hospStatActiveReqs">0</div>
+              <div class="metric-trend text-muted">Pending or allocated</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-header">
+                <span class="metric-label">Approved / Ready</span>
+                <div class="metric-icon-box blue"><i class="fa-solid fa-check-double"></i></div>
+              </div>
+              <div class="metric-value" id="hospStatApprovedReqs">0</div>
+              <div class="metric-trend text-muted">Stock reserved for transfer</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-header">
+                <span class="metric-label">Fulfilled Total</span>
+                <div class="metric-icon-box green"><i class="fa-solid fa-truck-medical"></i></div>
+              </div>
+              <div class="metric-value" id="hospStatFulfilledReqs">0</div>
+              <div class="metric-trend text-muted">Completed hospital orders</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-header">
+                <span class="metric-label">Cleared Regional Stock</span>
+                <div class="metric-icon-box red"><i class="fa-solid fa-droplet"></i></div>
+              </div>
+              <div class="metric-value" id="hospStatClearedUnits">0</div>
+              <div class="metric-trend text-muted">Across verified blood banks</div>
+            </div>
+          </div>
+
+          <div class="dashboard-panel">
+            <div class="panel-header">
+              <h3><i class="fa-solid fa-truck-medical text-danger"></i> Recent Organization Blood Requisitions</h3>
+              <button type="button" class="btn-blood-outline btn-sm" onclick="window.switchHospView('requisitions')">Manage Requisitions</button>
+            </div>
+            <div class="panel-body no-padding" id="hospOverviewReqsTable"></div>
+          </div>
+        </section>
+
+        <!-- Requisitions -->
+        <section class="hosp-view d-none" data-hosp-view="requisitions">
+          <div class="dashboard-panel">
+            <div class="panel-header">
+              <h3><i class="fa-solid fa-file-medical text-danger"></i> Hospital Blood Requisitions</h3>
+              <div class="d-flex gap-2 align-items-center flex-wrap">
+                <select id="hospReqStatusFilter" class="form-select form-select-sm" style="width:auto;" aria-label="Filter requisitions by status">
+                  <option value="">All Statuses</option>
+                  <option value="PENDING">Pending</option>
+                  <option value="APPROVED">Approved</option>
+                  <option value="FULFILLED">Fulfilled</option>
+                  <option value="REJECTED">Rejected</option>
+                  <option value="CANCELLED">Cancelled</option>
+                </select>
+                <button type="button" class="btn-blood-primary btn-sm" onclick="window.OBMS_UI.openModal('hospCreateReqModal')">
+                  <i class="fa-solid fa-plus"></i> Submit Requisition
+                </button>
+              </div>
+            </div>
+            <div class="panel-body no-padding" id="hospRequisitionsTable"></div>
+          </div>
+        </section>
+
+        <!-- Cleared Blood Availability -->
+        <section class="hosp-view d-none" data-hosp-view="availability">
+          <div class="dashboard-panel">
+            <div class="panel-header">
+              <div>
+                <h3><i class="fa-solid fa-boxes-stacked text-primary"></i> Verified Regional Blood Availability</h3>
+                <p class="small text-muted mb-0">Read-only view of unexpired, screening-cleared units reported by verified blood banks.</p>
+              </div>
+              <select id="hospInvGroupFilter" class="form-select form-select-sm" style="width:auto;" aria-label="Filter blood group">
+                <option value="">All Blood Groups</option>
+                <option value="A+">A+</option><option value="A-">A-</option>
+                <option value="B+">B+</option><option value="B-">B-</option>
+                <option value="AB+">AB+</option><option value="AB-">AB-</option>
+                <option value="O+">O+</option><option value="O-">O-</option>
+              </select>
+            </div>
+            <div class="panel-body no-padding" id="hospInventoryTable"></div>
+          </div>
+        </section>
+
+        <!-- Verified Blood Banks -->
+        <section class="hosp-view d-none" data-hosp-view="banks">
+          <div class="dashboard-panel">
+            <div class="panel-header">
+              <h3><i class="fa-solid fa-hospital text-primary"></i> Verified Blood Banks Directory</h3>
+              <input type="search" id="hospBankSearch" class="form-control form-control-sm" style="max-width:220px;" placeholder="Filter city or name...">
+            </div>
+            <div class="panel-body no-padding" id="hospBanksTable"></div>
+          </div>
+        </section>
+
+        <!-- Organization Profile & Team Invitations -->
+        <section class="hosp-view d-none" data-hosp-view="organization">
+          <div class="row g-4">
+            <div class="col-12 col-lg-6">
+              <div class="dashboard-panel mb-0">
+                <div class="panel-header">
+                  <h3><i class="fa-solid fa-building-circle-check text-primary"></i> Hospital Organization Profile</h3>
+                </div>
+                <div class="panel-body">
+                  <form id="hospOrgProfileForm">
+                    <div class="mb-3">
+                      <label for="hospOrgNameInput" class="form-label fw-semibold">Organization Name</label>
+                      <input type="text" id="hospOrgNameInput" class="form-control" disabled readonly>
+                    </div>
+                    <div class="row g-2 mb-3">
+                      <div class="col-md-6">
+                        <label for="hospOrgCityInput" class="form-label fw-semibold">City</label>
+                        <input type="text" id="hospOrgCityInput" class="form-control" required>
+                      </div>
+                      <div class="col-md-6">
+                        <label for="hospOrgPhoneInput" class="form-label fw-semibold">Phone</label>
+                        <input type="tel" id="hospOrgPhoneInput" class="form-control" required>
+                      </div>
+                    </div>
+                    <div class="row g-2 mb-3">
+                      <div class="col-md-6">
+                        <label for="hospOrgEmailInput" class="form-label fw-semibold">Official Email</label>
+                        <input type="email" id="hospOrgEmailInput" class="form-control" required>
+                      </div>
+                      <div class="col-md-6">
+                        <label for="hospOrgHoursInput" class="form-label fw-semibold">Operating Hours</label>
+                        <input type="text" id="hospOrgHoursInput" class="form-control">
+                      </div>
+                    </div>
+                    <button type="submit" class="btn-blood-primary btn-sm" id="hospSaveOrgBtn">Save Organization Contact</button>
+                  </form>
+                </div>
+              </div>
+            </div>
+
+            <div class="col-12 col-lg-6">
+              <div class="dashboard-panel mb-0">
+                <div class="panel-header">
+                  <h3><i class="fa-solid fa-user-plus text-primary"></i> Team &amp; Staff Invitations</h3>
+                </div>
+                <div class="panel-body">
+                  <form id="hospInviteForm" class="d-flex gap-2 mb-3 flex-wrap">
+                    <input type="email" id="hospInviteEmail" class="form-control form-control-sm flex-fill" placeholder="colleague@hospital.org" required>
+                    <button type="submit" class="btn-blood-primary btn-sm" id="hospInviteBtn">Send Invite</button>
+                  </form>
+                  <div id="hospInviteCreatedAlert" class="alert alert-success small d-none mb-3"></div>
+                  <h4 class="h6 fw-bold mb-2">Active Team &amp; Invitations</h4>
+                  <div id="hospTeamContainer"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Notifications -->
+        <section class="hosp-view d-none" data-hosp-view="notifications">
+          <div class="dashboard-panel">
+            <div class="panel-header">
+              <h3><i class="fa-regular fa-bell text-primary"></i> Operational Notifications</h3>
+              <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.refreshNotifications()">Reload</button>
+            </div>
+            <div class="panel-body no-padding" data-obms-notifications></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Submit Requisition Modal -->
+  <div class="obms-modal-backdrop" id="hospCreateReqModal" role="dialog" aria-modal="true" aria-labelledby="hospCreateReqTitle" aria-hidden="true">
+    <div class="obms-modal-dialog">
+      <div class="obms-modal-header">
+        <h3 id="hospCreateReqTitle"><i class="fa-solid fa-truck-medical text-danger me-2"></i> Submit Hospital Blood Requisition</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('hospCreateReqModal')" aria-label="Close modal">&times;</button>
+      </div>
+      <form id="hospCreateReqForm">
+        <div class="obms-modal-body">
+          <div class="row g-2 mb-3">
+            <div class="col-md-4">
+              <label for="hReqGroup" class="form-label fw-semibold">Blood Group <span class="text-danger">*</span></label>
+              <select id="hReqGroup" class="form-select" required>
+                <option value="O+">O+</option><option value="O-">O-</option>
+                <option value="A+">A+</option><option value="A-">A-</option>
+                <option value="B+">B+</option><option value="B-">B-</option>
+                <option value="AB+">AB+</option><option value="AB-">AB-</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label for="hReqComp" class="form-label fw-semibold">Component</label>
+              <select id="hReqComp" class="form-select">
+                <option value="WHOLE_BLOOD">Whole Blood</option>
+                <option value="RBC">Red Blood Cells</option>
+                <option value="PLASMA">Plasma</option>
+                <option value="PLATELETS">Platelets</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label for="hReqUnits" class="form-label fw-semibold">Units <span class="text-danger">*</span></label>
+              <input type="number" id="hReqUnits" class="form-control" min="1" max="50" value="2" required>
+            </div>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label for="hReqUrgency" class="form-label fw-semibold">Urgency</label>
+              <select id="hReqUrgency" class="form-select">
+                <option value="CRITICAL">CRITICAL</option>
+                <option value="HIGH" selected>HIGH</option>
+                <option value="MEDIUM">MEDIUM</option>
+                <option value="LOW">LOW</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label for="hReqDate" class="form-label fw-semibold">Required By <span class="text-danger">*</span></label>
+              <input type="date" id="hReqDate" class="form-control" required>
+            </div>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label for="hReqHospital" class="form-label fw-semibold">Hospital / Ward <span class="text-danger">*</span></label>
+              <input type="text" id="hReqHospital" class="form-control" required>
+            </div>
+            <div class="col-md-6">
+              <label for="hReqLocation" class="form-label fw-semibold">City / Location</label>
+              <input type="text" id="hReqLocation" class="form-control">
+            </div>
+          </div>
+          <div class="mb-3">
+            <label for="hReqBankId" class="form-label fw-semibold">Target Verified Blood Bank (Optional)</label>
+            <select id="hReqBankId" class="form-select">
+              <option value="">Open Coordination (Any Verified Bank)</option>
+            </select>
+          </div>
+          <div class="mb-0">
+            <label for="hReqNotes" class="form-label fw-semibold">Clinical Coordination Notes</label>
+            <textarea id="hReqNotes" class="form-control" rows="2" maxlength="500" placeholder="Ward transfer notes, cross-match preparation reminder (do not include unnecessary private patient PII)..."></textarea>
+          </div>
+        </div>
+        <div class="obms-modal-footer">
+          <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.closeModal('hospCreateReqModal')">Cancel</button>
+          <button type="submit" class="btn-blood-primary btn-sm" id="hospReqSubmitBtn">Submit Requisition</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Request Coordination & Communication Modal -->
+  <div class="obms-modal-backdrop" id="hospReqCoordModal" role="dialog" aria-modal="true" aria-labelledby="hospCoordTitle" aria-hidden="true">
+    <div class="obms-modal-dialog" style="max-width:720px;">
+      <div class="obms-modal-header">
+        <h3 id="hospCoordTitle"><i class="fa-solid fa-comments text-primary me-2"></i> Requisition Details &amp; Coordination</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('hospReqCoordModal')" aria-label="Close modal">&times;</button>
+      </div>
+      <div class="obms-modal-body" id="hospReqCoordBody"></div>
+      <div class="obms-modal-footer">
+        <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.closeModal('hospReqCoordModal')">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../assets/js/config.js?v=20261211"></script>
+  <script src="../assets/js/api.js?v=20261211"></script>
+  <script src="../assets/js/auth.js?v=20261211"></script>
+  <script src="../assets/js/main.js?v=20261211"></script>
+  <script src="../assets/js/hospital.js?v=20261211"></script>
+</body>
+</html>

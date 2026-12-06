@@ -4,6 +4,7 @@
  */
 
 let inventoryItems = [];
+let eligibleBanksCount = 0;
 
 document.addEventListener('DOMContentLoaded', () => {
   loadInventory();
@@ -30,6 +31,7 @@ async function loadInventory() {
     const eligibleBanks = (banks || []).filter(
       (b) => b.isActive !== false && b.isVerified === true && b.isTestFacility !== true && !/^(test|demo|sample|dummy)[_-]?bank/i.test(String(b.id || ''))
     );
+    eligibleBanksCount = eligibleBanks.length;
     const eligibleBankIds = new Set(eligibleBanks.map((b) => String(b.id)));
 
     inventoryItems = (data || []).filter((i) => {
@@ -42,6 +44,10 @@ async function loadInventory() {
     populateBankFilter(eligibleBanks, inventoryItems);
     renderInventoryCards(inventoryItems);
     applyInventoryFilters();
+    const updatedEl = document.getElementById('inventoryLastUpdated');
+    if (updatedEl) {
+      updatedEl.textContent = `Last updated: ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    }
   } catch (error) {
     if (cardsContainer) {
       cardsContainer.innerHTML =
@@ -110,11 +116,25 @@ function renderInventoryTable(items) {
   const esc = window.OBMS_UI.escapeHtml;
 
   if (!items || items.length === 0) {
-    window.OBMS_UI.UIState.renderEmpty(
-      container,
-      'No Cleared Stock Matching Criteria',
-      'No available batches matched your filters. Contact a verified blood bank directly to confirm stock.'
-    );
+    if (eligibleBanksCount === 0) {
+      window.OBMS_UI.UIState.renderEmpty(
+        container,
+        'No Verified Facilities Available',
+        'No administrator-verified blood banks are currently publishing cleared inventory.'
+      );
+    } else if (inventoryItems.length === 0) {
+      window.OBMS_UI.UIState.renderEmpty(
+        container,
+        'Insufficient Eligible Stock',
+        'Verified blood banks do not currently report available screening-cleared, unexpired stock.'
+      );
+    } else {
+      window.OBMS_UI.UIState.renderEmpty(
+        container,
+        'No Matching Search Results',
+        'No available batches matched your search or filter selections.'
+      );
+    }
     return;
   }
 

@@ -46,3 +46,11 @@ services:
         sync: false
       - key: FIREBASE_SERVICE_ACCOUNT_KEY
         sync: false
+      # Optional transactional email provider secrets for 6-digit OTP verification
+      # Configure in Render Dashboard when verified sending domain/API key is ready
+      - key: EMAIL_PROVIDER
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false

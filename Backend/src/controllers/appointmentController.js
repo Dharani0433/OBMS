@@ -1,12 +1,12 @@
 const appointmentService = require('../services/appointmentService');
 const { sendSuccess, sendCreated, sendBadRequest, sendForbidden } = require('../utils/response');
-const { ROLES, isAuthorizedForBloodBank } = require('../middleware/roleMiddleware');
+const { ROLES, isPublicRole, isAuthorizedForBloodBank } = require('../middleware/roleMiddleware');
 
 const createAppointment = async (req, res, next) => {
   try {
     let donorId = req.body.donorId || req.body.donor_id;
 
-    if (req.user.role === ROLES.DONOR) {
+    if (isPublicRole(req.user.role)) {
       donorId = String(req.user.id);
     } else if (!donorId) {
       return sendBadRequest(res, 'donorId is required');
@@ -33,7 +33,7 @@ const getAppointments = async (req, res, next) => {
   try {
     const filters = { ...req.query };
 
-    if (req.user.role === ROLES.DONOR) {
+    if (isPublicRole(req.user.role)) {
       filters.donorId = String(req.user.id);
     } else if (req.user.role === ROLES.STAFF || req.user.role === ROLES.BLOOD_BANK) {
       if (!req.user.bloodBankId) {
@@ -54,7 +54,7 @@ const getAppointmentById = async (req, res, next) => {
     const { id } = req.params;
     const appt = await appointmentService.getAppointmentById(id);
 
-    if (req.user.role === ROLES.DONOR && String(appt.donorId) !== String(req.user.id)) {
+    if (isPublicRole(req.user.role) && String(appt.donorId) !== String(req.user.id)) {
       return sendForbidden(res, 'You are not authorized to view this appointment');
     }
 
@@ -83,7 +83,8 @@ const updateAppointment = async (req, res, next) => {
 const cancelAppointment = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const cancelled = await appointmentService.cancelAppointment(id, req.user);
+    const reason = (req.body && (req.body.cancellationReason || req.body.reason)) || '';
+    const cancelled = await appointmentService.cancelAppointment(id, req.user, reason);
     return sendSuccess(res, 'Appointment cancelled successfully', cancelled);
   } catch (error) {
     next(error);

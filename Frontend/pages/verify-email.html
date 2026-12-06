@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Verify Your Email - OBMS | Online Blood Management System</title>
+  <meta name="description" content="Verify your OBMS email address using a 6-digit verification code or secure confirmation link.">
+  <link rel="icon" type="image/x-icon" href="../favicon.ico">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="../assets/css/style.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/auth.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261211">
+</head>
+<body>
+  <a href="#mainContent" class="skip-link">Skip to email verification</a>
+
+  <header class="obms-navbar">
+    <div class="obms-container">
+      <div class="nav-wrapper">
+        <a href="../index.html" class="brand-logo">
+          <span class="brand-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2.5C12 2.5 5 10.2 5 14.8C5 18.8 8.1 22 12 22C15.9 22 19 18.8 19 14.8C19 10.2 12 2.5 12 2.5Z" fill="white"/>
+            </svg>
+          </span>
+          <div>
+            <span>OBMS<span class="text-crimson">.</span></span>
+            <span class="brand-tagline">Blood Management</span>
+          </div>
+        </a>
+        <div class="nav-actions">
+          <a href="login.html" class="btn-blood-ghost btn-sm">Sign In</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="mainContent" class="auth-page">
+    <div class="auth-card-wrapper auth-card-minimal">
+      <div class="auth-card">
+        <div class="auth-header">
+          <div class="auth-brand-badge" aria-hidden="true">
+            <i class="fa-regular fa-envelope-open" style="font-size:1.35rem;"></i>
+          </div>
+          <h1 id="verifyOtpPageTitle">Verify Your Email</h1>
+          <p id="verifyEmailSubtitle">
+            Checking verification method for <strong id="verifyTargetEmail">your account</strong>...
+          </p>
+        </div>
+
+        <div class="auth-alert" id="verifyAlertBox" role="alert" aria-live="assertive">
+          <i class="fa-solid fa-circle-info me-2" aria-hidden="true"></i>
+          <span id="verifyAlertMsg"></span>
+        </div>
+
+        <!-- Panel 1: 6-Digit OTP Verification UI (when transactional email provider is enabled) -->
+        <section id="otpVerificationPanel" style="display:none;" aria-label="6-Digit Email Verification Code">
+          <form id="otpVerifyForm" novalidate>
+            <div class="otp-digit-grid" role="group" aria-label="6-digit verification code">
+              <input type="text" inputmode="numeric" maxlength="1" pattern="[0-9]" autocomplete="one-time-code" class="otp-digit-input" id="otpDigit0" aria-label="Digit 1 of 6" required>
+              <input type="text" inputmode="numeric" maxlength="1" pattern="[0-9]" class="otp-digit-input" id="otpDigit1" aria-label="Digit 2 of 6" required>
+              <input type="text" inputmode="numeric" maxlength="1" pattern="[0-9]" class="otp-digit-input" id="otpDigit2" aria-label="Digit 3 of 6" required>
+              <input type="text" inputmode="numeric" maxlength="1" pattern="[0-9]" class="otp-digit-input" id="otpDigit3" aria-label="Digit 4 of 6" required>
+              <input type="text" inputmode="numeric" maxlength="1" pattern="[0-9]" class="otp-digit-input" id="otpDigit4" aria-label="Digit 5 of 6" required>
+              <input type="text" inputmode="numeric" maxlength="1" pattern="[0-9]" class="otp-digit-input" id="otpDigit5" aria-label="Digit 6 of 6" required>
+            </div>
+
+            <div class="text-center small mb-3" style="color:var(--text-secondary);">
+              <i class="fa-regular fa-clock me-1" aria-hidden="true"></i>
+              Code expires in <strong id="otpExpiryCountdown" style="color:#C1121F;">05:00</strong>
+            </div>
+
+            <button type="submit" class="btn-blood-primary" id="verifyOtpSubmitBtn" style="width:100%;justify-content:center;padding:0.8rem;">
+              <i class="fa-solid fa-circle-check" aria-hidden="true"></i> Verify Email
+            </button>
+            <button type="button" class="btn-blood-outline mt-2" id="retryOtpSyncBtn" style="width:100%;justify-content:center;padding:0.75rem;display:none;">
+              <i class="fa-solid fa-rotate" aria-hidden="true"></i> Retry Verification Sync
+            </button>
+
+            <div class="text-center mt-3 small" style="color:var(--text-secondary);">
+              Didn't receive the code?
+              <button type="button" class="btn btn-link p-0 text-brand-link small align-baseline" id="resendOtpBtn">Resend Code</button>
+              <span id="otpResendCooldownText" class="text-muted"></span>
+            </div>
+          </form>
+        </section>
+
+        <!-- Panel 2: Firebase Email Verification Link Fallback (when server email OTP provider is not configured) -->
+        <section id="firebaseLinkFallbackPanel" style="display:none;" aria-label="Email Verification Link Status">
+          <div class="p-3 rounded-3 mb-3" style="background:#FEF2F2;border:1px solid #FECACA;font-size:0.9rem;color:#111827;">
+            <div class="fw-semibold mb-1"><i class="fa-solid fa-link me-1" style="color:#C1121F;" aria-hidden="true"></i> Verification Link Sent</div>
+            <p class="mb-0 text-secondary" style="font-size:0.85rem;">
+              Open the verification link sent to your inbox (and check your spam folder). Once clicked, press <strong>I Have Verified My Email</strong> below to continue into OBMS.
+            </p>
+          </div>
+
+          <div class="d-grid gap-2">
+            <button type="button" class="btn-blood-primary" id="checkLinkVerifiedBtn" style="width:100%;justify-content:center;padding:0.8rem;">
+              <i class="fa-solid fa-rotate" aria-hidden="true"></i> I Have Verified My Email
+            </button>
+            <button type="button" class="btn-blood-outline" id="resendLinkBtn" style="width:100%;justify-content:center;">
+              <i class="fa-regular fa-paper-plane" aria-hidden="true"></i> Resend Verification Link
+            </button>
+          </div>
+          <div class="text-center mt-2 small text-muted" id="linkResendCooldownText"></div>
+        </section>
+
+        <!-- Panel 3: Verified Success State -->
+        <section id="verifiedSuccessPanel" style="display:none;" class="text-center">
+          <div class="obms-confirm-icon mx-auto" aria-hidden="true"><i class="fa-solid fa-check"></i></div>
+          <h2 class="h5 fw-bold mb-2">Email Verified!</h2>
+          <p class="small text-secondary mb-3">Your account is active and ready. Opening your portal now...</p>
+          <button type="button" class="btn-blood-primary" id="continueToPortalBtn" style="width:100%;justify-content:center;">
+            Continue to OBMS Portal &rarr;
+          </button>
+        </section>
+
+        <!-- Panel 4: Missing Session Context -->
+        <section id="missingVerifyContextPanel" style="display:none;" class="text-center">
+          <p class="small text-secondary mb-3">
+            No pending registration session was found in this browser tab. Please sign in or create an account first.
+          </p>
+          <div class="d-flex gap-2 justify-content-center flex-wrap">
+            <a href="login.html" class="btn-blood-primary btn-sm">Go to Sign In</a>
+            <a href="register.html" class="btn-blood-outline btn-sm">Create Account</a>
+          </div>
+        </section>
+
+        <div class="auth-footer mt-4">
+          Wrong email address? <button type="button" class="btn btn-link p-0 text-brand-link small align-baseline" id="changeEmailBtn">Register with a different email</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="../assets/js/config.js?v=20261211"></script>
+  <script src="../assets/js/api.js?v=20261211"></script>
+  <script src="../assets/js/auth.js?v=20261211"></script>
+  <script src="../assets/js/main.js?v=20261211"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', async () => {
+      const targetEmailEl = document.getElementById('verifyTargetEmail');
+      const subtitleEl = document.getElementById('verifyEmailSubtitle');
+      const alertBox = document.getElementById('verifyAlertBox');
+      const alertMsg = document.getElementById('verifyAlertMsg');
+      const otpPanel = document.getElementById('otpVerificationPanel');
+      const linkPanel = document.getElementById('firebaseLinkFallbackPanel');
+      const successPanel = document.getElementById('verifiedSuccessPanel');
+      const missingPanel = document.getElementById('missingVerifyContextPanel');
+      const otpInputs = Array.from({ length: 6 }, (_, i) => document.getElementById(`otpDigit${i}`));
+      const otpExpiryEl = document.getElementById('otpExpiryCountdown');
+      const resendOtpBtn = document.getElementById('resendOtpBtn');
+      const otpCooldownText = document.getElementById('otpResendCooldownText');
+      const verifyOtpBtn = document.getElementById('verifyOtpSubmitBtn');
+      const retryOtpSyncBtn = document.getElementById('retryOtpSyncBtn');
+      const checkLinkBtn = document.getElementById('checkLinkVerifiedBtn');
+      const resendLinkBtn = document.getElementById('resendLinkBtn');
+      const linkCooldownText = document.getElementById('linkResendCooldownText');
+      const changeEmailBtn = document.getElementById('changeEmailBtn');
+      const continueBtn = document.getElementById('continueToPortalBtn');
+
+      const showAlert = (msg, type = 'error') => {
+        alertBox.className = `auth-alert auth-alert-${type}`;
+        alertMsg.textContent = msg;
+        alertBox.style.display = 'block';
+        if (window.OBMS_UI && typeof window.OBMS_UI.announceStatus === 'function') {
+          window.OBMS_UI.announceStatus(msg, type === 'error' ? 'assertive' : 'polite');
+        }
+      };
+
+      const maskDisplayEmail = (raw) => {
+        const val = String(raw || '').trim();
+        return val || 'your email address';
+      };
+
+      let expiryInterval = null;
+      let resendInterval = null;
+
+      const startExpiryTimer = (seconds = 300) => {
+        clearInterval(expiryInterval);
+        let remaining = Math.max(0, Number(seconds) || 300);
+        const render = () => {
+          const m = String(Math.floor(remaining / 60)).padStart(2, '0');
+          const s = String(remaining % 60).padStart(2, '0');
+          otpExpiryEl.textContent = `${m}:${s}`;
+        };
+        render();
+        expiryInterval = setInterval(() => {
+          remaining = Math.max(0, remaining - 1);
+          render();
+          if (remaining <= 0) {
+            clearInterval(expiryInterval);
+            showAlert('Your verification code has expired. Click Resend Code for a new 6-digit code.', 'error');
+          }
+        }, 1000);
+      };
+
+      const startResendCooldown = (btn, labelEl, seconds = 60) => {
+        clearInterval(resendInterval);
+        let remaining = Math.max(0, Number(seconds) || 0);
+        if (remaining <= 0) {
+          btn.disabled = false;
+          labelEl.textContent = '';
+          return;
+        }
+        btn.disabled = true;
+        const tick = () => {
+          labelEl.textContent = remaining > 0 ? `(${remaining}s)` : '';
+          if (remaining <= 0) {
+            btn.disabled = false;
+            clearInterval(resendInterval);
+          }
+          remaining -= 1;
+        };
+        tick();
+        resendInterval = setInterval(tick, 1000);
+      };
+
+      // Wire ergonomic 6-digit input navigation + full-code paste
+      otpInputs.forEach((input, idx) => {
+        input.addEventListener('input', (e) => {
+          const digits = String(e.target.value || '').replace(/\D/g, '');
+          if (digits.length > 1) {
+            digits.slice(0, 6).split('').forEach((d, offset) => {
+              if (otpInputs[offset]) otpInputs[offset].value = d;
+            });
+            otpInputs[Math.min(5, digits.length - 1)]?.focus();
+            return;
+          }
+          e.target.value = digits;
+          if (digits && idx < 5) {
+            otpInputs[idx + 1].focus();
+          }
+        });
+
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Backspace' && !input.value && idx > 0) {
+            otpInputs[idx - 1].focus();
+          } else if (e.key === 'ArrowLeft' && idx > 0) {
+            otpInputs[idx - 1].focus();
+          } else if (e.key === 'ArrowRight' && idx < 5) {
+            otpInputs[idx + 1].focus();
+          }
+        });
+
+        input.addEventListener('paste', (e) => {
+          const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+          const digits = text.replace(/\D/g, '').slice(0, 6);
+          if (digits.length > 0) {
+            e.preventDefault();
+            digits.split('').forEach((d, pos) => {
+              if (otpInputs[pos]) otpInputs[pos].value = d;
+            });
+            otpInputs[Math.min(5, digits.length - 1)]?.focus();
+          }
+        });
+      });
+
+      let authConfig = null;
+      try {
+        authConfig = await window.OBMS_AUTH.initFirebaseAuthIfEnabled();
+      } catch (err) {
+        showAlert((err && err.message) || 'Failed to connect to authentication service.', 'error');
+        missingPanel.style.display = 'block';
+        return;
+      }
+
+      const rawReturnParam = new URLSearchParams(window.location.search).get('returnUrl');
+      const pendingCtx = window.OBMS_AUTH.getPendingVerificationContext();
+      const rawIntentReturn = rawReturnParam || (pendingCtx && pendingCtx.returnUrl) || null;
+      const fbAuth = window.OBMS_AUTH.getFirebaseAuth();
+      const fbUser = fbAuth ? fbAuth.currentUser : null;
+      const targetEmail = (pendingCtx && pendingCtx.email) || (fbUser && fbUser.email) || (window.OBMS_AUTH.getCurrentUser()?.email) || '';
+      const hasToken = Boolean(window.OBMS_AUTH.getToken() || fbUser);
+
+      if (!targetEmail && !hasToken) {
+        subtitleEl.textContent = 'No pending verification session found.';
+        missingPanel.style.display = 'block';
+        return;
+      }
+
+      targetEmailEl.textContent = maskDisplayEmail(targetEmail);
+
+      const activateVerifiedSession = async (syncedUser) => {
+        otpPanel.style.display = 'none';
+        linkPanel.style.display = 'none';
+        alertBox.style.display = 'none';
+        successPanel.style.display = 'block';
+        window.OBMS_AUTH.setPendingVerificationContext(null);
+
+        if (syncedUser) {
+          window.OBMS_AUTH.setCurrentUser(syncedUser);
+        }
+        const role = (syncedUser && syncedUser.role) || (pendingCtx && pendingCtx.role) || 'USER';
+        continueBtn.onclick = () => window.OBMS_AUTH.redirectByRole(role, rawIntentReturn);
+        window.OBMS_UI.showToast('Email verified! Opening your portal...', 'success');
+        window.OBMS_AUTH.redirectByRole(role, rawIntentReturn);
+      };
+
+      if (authConfig.emailOtpEnabled) {
+        subtitleEl.innerHTML = `We sent a 6-digit verification code to <strong>${window.OBMS_UI.escapeHtml(targetEmailEl.textContent)}</strong>.`;
+        otpPanel.style.display = 'block';
+        startExpiryTimer(300);
+        if (pendingCtx && pendingCtx.otpSent) {
+          startResendCooldown(resendOtpBtn, otpCooldownText, 60);
+        }
+        otpInputs[0].focus();
+      } else {
+        subtitleEl.innerHTML = `A verification link has been sent to <strong>${window.OBMS_UI.escapeHtml(targetEmailEl.textContent)}</strong>.`;
+        linkPanel.style.display = 'block';
+      }
+
+      document.getElementById('otpVerifyForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        alertBox.style.display = 'none';
+        const code = otpInputs.map((i) => String(i.value || '').trim()).join('');
+        if (!/^\d{6}$/.test(code)) {
+          showAlert('Please enter all 6 numeric digits from your verification email.', 'error');
+          otpInputs.find((i) => !i.value)?.focus();
+          return;
+        }
+
+        verifyOtpBtn.disabled = true;
+        verifyOtpBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Verifying code...';
+        try {
+          const res = await window.OBMS_API.verifyEmailOtp(code);
+          if (fbAuth && fbAuth.currentUser) {
+            await fbAuth.currentUser.reload().catch(() => {});
+            const freshIdTok = await fbAuth.currentUser.getIdToken(true);
+            window.OBMS_AUTH.setToken(freshIdTok);
+          }
+          const verifiedUser = (res && res.user) || (res && res.data && res.data.user);
+          await activateVerifiedSession(verifiedUser);
+        } catch (err) {
+          showAlert((err && err.message) || 'Verification failed. Please check your 6-digit code.', 'error');
+          if (err && err.data && err.data.code === 'OTP_AUTH_SYNC_PENDING' && retryOtpSyncBtn) {
+            retryOtpSyncBtn.style.display = 'inline-flex';
+          }
+          verifyOtpBtn.disabled = false;
+          verifyOtpBtn.innerHTML = '<i class="fa-solid fa-circle-check" aria-hidden="true"></i> Verify Email';
+        }
+      });
+
+      retryOtpSyncBtn?.addEventListener('click', async () => {
+        alertBox.style.display = 'none';
+        retryOtpSyncBtn.disabled = true;
+        retryOtpSyncBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Retrying verification sync...';
+        try {
+          const res = await window.OBMS_API.syncPendingOtp();
+          if (fbAuth && fbAuth.currentUser) {
+            await fbAuth.currentUser.reload().catch(() => {});
+            const freshIdTok = await fbAuth.currentUser.getIdToken(true);
+            window.OBMS_AUTH.setToken(freshIdTok);
+          }
+          const verifiedUser = (res && res.user) || (res && res.data && res.data.user);
+          await activateVerifiedSession(verifiedUser);
+        } catch (err) {
+          showAlert((err && err.message) || 'Synchronization still pending. Please retry shortly.', 'error');
+          retryOtpSyncBtn.disabled = false;
+          retryOtpSyncBtn.innerHTML = '<i class="fa-solid fa-rotate" aria-hidden="true"></i> Retry Verification Sync';
+        }
+      });
+
+      resendOtpBtn.addEventListener('click', async () => {
+        alertBox.style.display = 'none';
+        resendOtpBtn.disabled = true;
+        try {
+          const res = await window.OBMS_API.sendEmailOtp();
+          showAlert('A new 6-digit verification code has been sent to your email.', 'success');
+          startExpiryTimer((res && res.expiresInSeconds) || 300);
+          startResendCooldown(resendOtpBtn, otpCooldownText, (res && res.resendAfterSeconds) || 60);
+          otpInputs.forEach((i) => { i.value = ''; });
+          otpInputs[0].focus();
+        } catch (err) {
+          showAlert((err && err.message) || 'Unable to resend verification code right now.', 'error');
+          if (err && err.retryAfterSeconds) {
+            startResendCooldown(resendOtpBtn, otpCooldownText, err.retryAfterSeconds);
+          } else {
+            resendOtpBtn.disabled = false;
+          }
+        }
+      });
+
+      checkLinkBtn.addEventListener('click', async () => {
+        alertBox.style.display = 'none';
+        if (!fbAuth || !fbAuth.currentUser) {
+          showAlert('Please sign in again after clicking the verification link in your email.', 'info');
+          return;
+        }
+        checkLinkBtn.disabled = true;
+        checkLinkBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Checking verification status...';
+        try {
+          await fbAuth.currentUser.reload();
+          if (!fbAuth.currentUser.emailVerified) {
+            showAlert('Email verification is still pending. Open the verification link in your inbox, then click this button again.', 'error');
+            checkLinkBtn.disabled = false;
+            checkLinkBtn.innerHTML = '<i class="fa-solid fa-rotate" aria-hidden="true"></i> I Have Verified My Email';
+            return;
+          }
+          const freshIdToken = await fbAuth.currentUser.getIdToken(true);
+          window.OBMS_AUTH.setToken(freshIdToken);
+          const syncRes = await window.OBMS_API.firebaseSync({ name: fbAuth.currentUser.displayName || undefined });
+          const user = (syncRes && syncRes.user) || syncRes;
+          await activateVerifiedSession(user);
+        } catch (err) {
+          showAlert((err && err.message) || 'Could not confirm email verification status.', 'error');
+          checkLinkBtn.disabled = false;
+          checkLinkBtn.innerHTML = '<i class="fa-solid fa-rotate" aria-hidden="true"></i> I Have Verified My Email';
+        }
+      });
+
+      resendLinkBtn.addEventListener('click', async () => {
+        alertBox.style.display = 'none';
+        if (!fbAuth || !fbAuth.currentUser) {
+          showAlert('Session ended. Please sign in to resend your verification link.', 'error');
+          return;
+        }
+        resendLinkBtn.disabled = true;
+        try {
+          await fbAuth.currentUser.sendEmailVerification();
+          showAlert('Verification link re-sent to your email inbox.', 'success');
+          startResendCooldown(resendLinkBtn, linkCooldownText, 60);
+        } catch (err) {
+          showAlert(window.OBMS_AUTH.formatFirebaseAuthError(err, 'Failed to resend verification link.'), 'error');
+          resendLinkBtn.disabled = false;
+        }
+      });
+
+      changeEmailBtn.addEventListener('click', async () => {
+        window.OBMS_AUTH.setPendingVerificationContext(null);
+        try {
+          if (fbAuth && fbAuth.currentUser) {
+            await fbAuth.signOut();
+          }
+        } catch (_) {}
+        window.OBMS_AUTH.setToken(null);
+        window.OBMS_AUTH.setCurrentUser(null);
+        window.location.href = 'register.html';
+      });
+    });
+  </script>
+</body>
+</html>

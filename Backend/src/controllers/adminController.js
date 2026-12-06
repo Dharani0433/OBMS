@@ -5,7 +5,7 @@ const { getDonations } = require('../services/donationService');
 const { getBloodRequests } = require('../services/bloodRequestService');
 const { toIsoString, createUserAccount, sanitizeUserOutput } = require('../services/authService');
 const { getAuditLogs, recordAuditLog } = require('../services/auditService');
-const { ALL_ROLES, ROLES } = require('../middleware/roleMiddleware');
+const { ALL_ROLES, PUBLIC_ROLES, isPublicRole, ROLES } = require('../middleware/roleMiddleware');
 
 const USERS_COLLECTION = 'users';
 const DONORS_COLLECTION = 'donors';
@@ -19,15 +19,27 @@ const getDashboardStats = async (req, res, next) => {
     assertDatabaseAvailable();
 
     let totalUsers = 0;
-    let totalDonors = 0;
-    let totalRecipients = 0;
+    let totalPublicUsers = 0;
+    const legacyRecipientIds = new Set();
 
-    const usersSnap = await db.collection(USERS_COLLECTION).get();
+    const [usersSnap, donorsSnap] = await Promise.all([
+      db.collection(USERS_COLLECTION).get(),
+      db.collection(DONORS_COLLECTION).get()
+    ]);
     totalUsers = usersSnap.size;
     usersSnap.forEach((doc) => {
       const role = String(doc.data().role || '').toUpperCase();
-      if (role === ROLES.DONOR) totalDonors++;
-      else if (role === ROLES.RECIPIENT) totalRecipients++;
+      if (isPublicRole(role)) totalPublicUsers++;
+      if (role === ROLES.RECIPIENT) legacyRecipientIds.add(doc.id);
+    });
+
+    // Distinguish actual donor profiles (donors collection) from bare public accounts
+    let totalDonors = 0;
+    donorsSnap.forEach((doc) => {
+      const d = doc.data();
+      if (d.isActive !== false) {
+        totalDonors++;
+      }
     });
 
     const banksSnap = await db.collection(BLOOD_BANKS_COLLECTION).get();
@@ -64,25 +76,35 @@ const getDashboardStats = async (req, res, next) => {
     const expiredBloodUnits = invSummary.expiredBloodUnits;
     const expiredBatches = invSummary.expiredBatches;
 
-    const requestsSnap = await db
-      .collection(BLOOD_REQUESTS_COLLECTION)
-      .where('requestStatus', '==', 'PENDING')
-      .get();
-
-    const pendingRequests = requestsSnap.size;
+    const allRequestsSnap = await db.collection(BLOOD_REQUESTS_COLLECTION).get();
+    const requesterUserIds = new Set(legacyRecipientIds);
+    let pendingRequests = 0;
     let emergencyRequests = 0;
-    requestsSnap.forEach((doc) => {
-      const u = String(doc.data().urgency || '').toUpperCase();
-      if (u === 'CRITICAL' || u === 'EMERGENCY' || u === 'HIGH') {
-        emergencyRequests++;
+    allRequestsSnap.forEach((doc) => {
+      const rd = doc.data();
+      const ownerId = rd.requesterId || rd.recipientId || rd.recipient_id;
+      if (ownerId) requesterUserIds.add(String(ownerId));
+      const reqStatus = String(rd.requestStatus || rd.status || '').toUpperCase();
+      if (reqStatus === 'PENDING') {
+        pendingRequests++;
+        const u = String(rd.urgency || '').toUpperCase();
+        if (u === 'CRITICAL' || u === 'EMERGENCY' || u === 'HIGH') {
+          emergencyRequests++;
+        }
       }
     });
+    const totalRecipients = requesterUserIds.size;
 
-    const donationsSnap = await db
-      .collection(DONATIONS_COLLECTION)
-      .where('donationStatus', '==', 'COMPLETED')
-      .get();
-    const completedDonations = donationsSnap.size;
+    const allDonationsSnap = await db.collection(DONATIONS_COLLECTION).get();
+    const recordedDonorIds = new Set();
+    let completedDonations = 0;
+    allDonationsSnap.forEach((doc) => {
+      const dd = doc.data();
+      if (dd.donorId) recordedDonorIds.add(String(dd.donorId));
+      if (String(dd.donationStatus || dd.status || '').toUpperCase() === 'COMPLETED') {
+        completedDonations++;
+      }
+    });
 
     const apptsSnap = await db.collection('appointments').get();
     const totalAppointments = apptsSnap.size;
@@ -94,8 +116,12 @@ const getDashboardStats = async (req, res, next) => {
 
     const stats = {
       totalUsers,
+      totalPublicUsers,
       totalDonors,
+      donorProfilesCount: totalDonors,
+      recordedDonorsCount: recordedDonorIds.size,
       totalRecipients,
+      requestParticipantsCount: requesterUserIds.size,
       totalBloodBanks,
       registeredBloodBanks: totalBloodBanks,
       verifiedBloodBanks,
@@ -133,22 +159,24 @@ const getAdminUsers = async (req, res, next) => {
     assertDatabaseAvailable();
     const { role, search } = req.query;
 
+    const normalizedRoleFilter = role ? String(role).trim().toUpperCase() : '';
     let queryRef = db.collection(USERS_COLLECTION);
-    if (role) {
-      queryRef = queryRef.where('role', '==', String(role).toUpperCase());
+    if (normalizedRoleFilter && normalizedRoleFilter !== 'PUBLIC') {
+      queryRef = queryRef.where('role', '==', normalizedRoleFilter);
     }
 
     const snapshot = await queryRef.get();
 
-    const donorIds = [];
+    const publicUserIds = [];
     snapshot.docs.forEach((doc) => {
-      if (String(doc.data().role || '').toUpperCase() === ROLES.DONOR) {
-        donorIds.push(doc.id);
+      const r = String(doc.data().role || '').toUpperCase();
+      if (isPublicRole(r)) {
+        publicUserIds.push(doc.id);
       }
     });
 
     const donorsMap = {};
-    for (const dId of donorIds) {
+    for (const dId of publicUserIds) {
       try {
         const dDoc = await db.collection(DONORS_COLLECTION).doc(dId).get();
         if (dDoc.exists) donorsMap[dId] = dDoc.data();
@@ -158,6 +186,10 @@ const getAdminUsers = async (req, res, next) => {
     const users = [];
     snapshot.forEach((doc) => {
       const data = doc.data();
+      const docRole = String(data.role || '').toUpperCase();
+      if (normalizedRoleFilter === 'PUBLIC' && !PUBLIC_ROLES.includes(docRole)) {
+        return;
+      }
 
       if (search) {
         const s = String(search).toLowerCase();
@@ -168,8 +200,14 @@ const getAdminUsers = async (req, res, next) => {
       }
 
       const donorInfo = donorsMap[doc.id];
-      const bloodGroup = donorInfo ? donorInfo.bloodGroup : null;
-      const sanitized = sanitizeUserOutput(doc.id, data, bloodGroup);
+      const bloodGroup = donorInfo ? donorInfo.bloodGroup : data.bloodGroup || null;
+      const sanitized = sanitizeUserOutput(
+        doc.id,
+        data,
+        bloodGroup,
+        Boolean(donorInfo && donorInfo.bloodGroup)
+      );
+      sanitized.hasDonorProfile = Boolean(donorInfo);
       sanitized.status = sanitized.isActive ? 'ACTIVE' : 'INACTIVE';
       sanitized.joined = sanitized.createdAt ? sanitized.createdAt.split('T')[0] : null;
       users.push(sanitized);
@@ -246,7 +284,7 @@ const updateUserByAdmin = async (req, res, next) => {
     }
 
     const currentUserData = doc.data();
-    const currentRole = String(currentUserData.role || 'DONOR').toUpperCase();
+    const currentRole = String(currentUserData.role || 'USER').toUpperCase();
     const currentIsActive = currentUserData.isActive !== false;
     const targetRole = role !== undefined ? String(role).toUpperCase() : currentRole;
     const targetIsActive = isActive !== undefined ? Boolean(isActive) : currentIsActive;

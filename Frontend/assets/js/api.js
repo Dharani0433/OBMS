@@ -81,7 +81,12 @@ async function apiRequest(endpoint, options = {}) {
   // Refresh Firebase ID token only on authenticated requests (prevents circular loop on /auth/config)
   let token = null;
   if (!options.skipAuth) {
-    token = localStorage.getItem('obms_token');
+    token =
+      (typeof window !== 'undefined' && window.OBMS_AUTH && typeof window.OBMS_AUTH.getToken === 'function'
+        ? window.OBMS_AUTH.getToken()
+        : null) ||
+      sessionStorage.getItem('obms_token') ||
+      localStorage.getItem('obms_token');
     if (
       typeof window !== 'undefined' &&
       window.OBMS_AUTH &&
@@ -213,10 +218,14 @@ async function apiRequest(endpoint, options = {}) {
       const isAuthPage =
         path.includes('login.html') ||
         path.includes('register.html') ||
-        path.includes('forgot-password.html');
-      if (!isAuthPage && localStorage.getItem('obms_token')) {
+        path.includes('forgot-password.html') ||
+        path.includes('verify-email.html');
+      const existingTok = sessionStorage.getItem('obms_token') || localStorage.getItem('obms_token');
+      if (!isAuthPage && existingTok) {
         localStorage.removeItem('obms_token');
         localStorage.removeItem('obms_user');
+        sessionStorage.removeItem('obms_token');
+        sessionStorage.removeItem('obms_user');
         if (window.OBMS_AUTH && typeof window.OBMS_AUTH.getFirebaseAuth === 'function') {
           const fbAuth = window.OBMS_AUTH.getFirebaseAuth();
           if (fbAuth && typeof fbAuth.signOut === 'function') {
@@ -301,6 +310,30 @@ async function firebaseSync(profileData) {
   return await apiRequest('/auth/firebase-sync', {
     method: 'POST',
     body: profileData
+  });
+}
+
+async function sendEmailOtp() {
+  return await apiRequest('/auth/otp/send', {
+    method: 'POST',
+    body: {},
+    skipAuthRedirect: true
+  });
+}
+
+async function verifyEmailOtp(code) {
+  return await apiRequest('/auth/otp/verify', {
+    method: 'POST',
+    body: { code },
+    skipAuthRedirect: true
+  });
+}
+
+async function syncPendingOtp() {
+  return await apiRequest('/auth/otp/sync', {
+    method: 'POST',
+    body: {},
+    skipAuthRedirect: true
   });
 }
 
@@ -472,6 +505,31 @@ async function getBloodRequests(params = {}) {
   return await apiRequest(`/blood-requests${query ? '?' + query : ''}`);
 }
 
+async function getBloodRequestDetails(id) {
+  return await apiRequest(`/blood-requests/${encodeURIComponent(id)}/details`);
+}
+
+async function respondToBloodRequest(id, payload) {
+  return await apiRequest(`/blood-requests/${encodeURIComponent(id)}/respond`, {
+    method: 'POST',
+    body: payload
+  });
+}
+
+async function postBloodRequestMessage(id, payload) {
+  return await apiRequest(`/blood-requests/${encodeURIComponent(id)}/messages`, {
+    method: 'POST',
+    body: payload
+  });
+}
+
+async function confirmHospitalReceipt(id, payload = {}) {
+  return await apiRequest(`/blood-requests/${encodeURIComponent(id)}/confirm-receipt`, {
+    method: 'POST',
+    body: payload
+  });
+}
+
 async function updateBloodRequest(id, updateData) {
   return await apiRequest(`/blood-requests/${encodeURIComponent(id)}`, {
     method: 'PUT',
@@ -481,6 +539,86 @@ async function updateBloodRequest(id, updateData) {
 
 async function deleteBloodRequest(id) {
   return await apiRequest(`/blood-requests/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+/* ==========================================================================
+   Organization Onboarding, Verification & Staff Invitations
+   ========================================================================== */
+async function applyForOrganization(orgData) {
+  return await apiRequest('/organizations/apply', { method: 'POST', body: orgData });
+}
+
+async function getMyOrganizations() {
+  return await apiRequest('/organizations/my');
+}
+
+async function resubmitOrganization(orgId, updates) {
+  return await apiRequest(`/organizations/${encodeURIComponent(orgId)}/resubmit`, {
+    method: 'PUT',
+    body: updates
+  });
+}
+
+async function getOrganizations(params = {}) {
+  const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '' && v != null));
+  const query = new URLSearchParams(clean).toString();
+  return await apiRequest(`/organizations${query ? '?' + query : ''}`);
+}
+
+async function getOrganizationById(id) {
+  return await apiRequest(`/organizations/${encodeURIComponent(id)}`);
+}
+
+async function reviewOrganization(id, decisionPayload) {
+  return await apiRequest(`/organizations/${encodeURIComponent(id)}/review`, {
+    method: 'PUT',
+    body: decisionPayload
+  });
+}
+
+async function updateOrganizationProfile(id, profileData) {
+  return await apiRequest(`/organizations/${encodeURIComponent(id)}/profile`, {
+    method: 'PUT',
+    body: profileData
+  });
+}
+
+async function getOrganizationMembers(orgId) {
+  return await apiRequest(`/organizations/${encodeURIComponent(orgId)}/members`);
+}
+
+async function revokeOrganizationMember(orgId, memberId) {
+  return await apiRequest(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(memberId)}`, {
+    method: 'DELETE'
+  });
+}
+
+async function getOrganizationInvitations(orgId) {
+  return await apiRequest(`/organizations/${encodeURIComponent(orgId)}/invitations`);
+}
+
+async function createOrganizationInvitation(orgId, payload) {
+  return await apiRequest(`/organizations/${encodeURIComponent(orgId)}/invitations`, {
+    method: 'POST',
+    body: payload
+  });
+}
+
+async function revokeOrganizationInvitation(orgId, inviteId) {
+  return await apiRequest(`/organizations/${encodeURIComponent(orgId)}/invitations/${encodeURIComponent(inviteId)}`, {
+    method: 'DELETE'
+  });
+}
+
+async function getMyInvitations() {
+  return await apiRequest('/organizations/invitations/my');
+}
+
+async function acceptOrganizationInvitation(payload) {
+  return await apiRequest('/organizations/invitations/accept', {
+    method: 'POST',
+    body: payload
+  });
 }
 
 /* ==========================================================================
@@ -552,6 +690,9 @@ const obmsApiExport = {
   login,
   register,
   firebaseSync,
+  sendEmailOtp,
+  verifyEmailOtp,
+  syncPendingOtp,
   forgotPassword,
   logout,
   getProfile,
@@ -581,8 +722,26 @@ const obmsApiExport = {
   updateDonation,
   createBloodRequest,
   getBloodRequests,
+  getBloodRequestDetails,
+  respondToBloodRequest,
+  postBloodRequestMessage,
+  confirmHospitalReceipt,
   updateBloodRequest,
   deleteBloodRequest,
+  applyForOrganization,
+  getMyOrganizations,
+  resubmitOrganization,
+  getOrganizations,
+  getOrganizationById,
+  reviewOrganization,
+  updateOrganizationProfile,
+  getOrganizationMembers,
+  revokeOrganizationMember,
+  getOrganizationInvitations,
+  createOrganizationInvitation,
+  revokeOrganizationInvitation,
+  getMyInvitations,
+  acceptOrganizationInvitation,
   getNotifications,
   markNotificationRead,
   getAdminStats,

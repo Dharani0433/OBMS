@@ -2,7 +2,7 @@ const { admin, db, assertDatabaseAvailable } = require('../config/firebase');
 const { normalizeComponentType } = require('./inventoryService');
 const { toIsoString } = require('./authService');
 const { recordAuditLog } = require('./auditService');
-const { isAuthorizedForBloodBank, ROLES } = require('../middleware/roleMiddleware');
+const { isAuthorizedForBloodBank, ROLES, isPublicRole } = require('../middleware/roleMiddleware');
 const { isKnownTestFacility } = require('../utils/facilityUtils');
 
 const DONATIONS_COLLECTION = 'donations';
@@ -273,15 +273,15 @@ const createDonation = async (donationData, actingUser = { id: 'SYSTEM', role: '
     }
   }
 
-  // Donors can only create SCHEDULED donations for themselves
-  if (actingUser.role === ROLES.DONOR) {
+  // Public users can only create SCHEDULED donations for themselves
+  if (isPublicRole(actingUser.role)) {
     if (String(actingUser.id) !== chosenDonorId) {
-      const err = new Error('Donors cannot create donations on behalf of other users.');
+      const err = new Error('Users cannot create donations on behalf of other users.');
       err.statusCode = 403;
       throw err;
     }
     if (requestedStatus !== 'SCHEDULED') {
-      const err = new Error('Donors may only create SCHEDULED donation requests.');
+      const err = new Error('Public users may only create SCHEDULED donation requests.');
       err.statusCode = 403;
       throw err;
     }

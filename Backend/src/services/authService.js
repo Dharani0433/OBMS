@@ -8,7 +8,7 @@ const {
   assertDatabaseAvailable
 } = require('../config/firebase');
 const { generateToken } = require('../utils/jwt');
-const { ROLES, ALL_ROLES, PUBLIC_REGISTER_ROLES } = require('../middleware/roleMiddleware');
+const { ROLES, ALL_ROLES, PUBLIC_REGISTER_ROLES, isPublicRole } = require('../middleware/roleMiddleware');
 const { recordAuditLog } = require('./auditService');
 
 const USERS_COLLECTION = 'users';
@@ -31,9 +31,10 @@ const toIsoString = (val) => {
 /**
  * Strip sensitive internal fields before returning user object
  */
-const sanitizeUserOutput = (docId, userData, bloodGroup = null) => {
+const sanitizeUserOutput = (docId, userData, bloodGroup = null, donorProfileCompleted = null) => {
   const city =
     userData.address && typeof userData.address === 'object' ? userData.address.city : null;
+  const resolvedBloodGroup = bloodGroup || userData.bloodGroup || null;
 
   return {
     id: docId,
@@ -42,12 +43,18 @@ const sanitizeUserOutput = (docId, userData, bloodGroup = null) => {
     email: userData.email,
     phone: userData.phone,
     role: userData.role,
+    isPublicUser: isPublicRole(userData.role),
     bloodBankId: userData.bloodBankId || userData.assignedBloodBankId || null,
+    organizationId: userData.organizationId || null,
+    organizationType: userData.organizationType || null,
+    organizationName: userData.organizationName || null,
     dateOfBirth: toIsoString(userData.dateOfBirth),
     gender: userData.gender || null,
     address: userData.address || null,
-    blood_group: bloodGroup,
-    bloodGroup: bloodGroup,
+    blood_group: resolvedBloodGroup,
+    bloodGroup: resolvedBloodGroup,
+    donorProfileCompleted:
+      donorProfileCompleted !== null ? Boolean(donorProfileCompleted) : Boolean(bloodGroup),
     city: city || null,
     isActive: userData.isActive !== false,
     isVerified: Boolean(userData.isVerified),
@@ -58,7 +65,8 @@ const sanitizeUserOutput = (docId, userData, bloodGroup = null) => {
 };
 
 /**
- * Public registration — restricted strictly to DONOR and RECIPIENT roles.
+ * Public registration — canonical USER role by default; accepts legacy DONOR / RECIPIENT for backwards compatibility,
+ * and strictly prohibits registering ADMIN, STAFF, BLOOD_BANK, or HOSPITAL accounts.
  */
 const registerUser = async ({
   name,
@@ -66,7 +74,7 @@ const registerUser = async ({
   email,
   phone,
   password,
-  role = ROLES.DONOR,
+  role = ROLES.USER,
   bloodGroup = null,
   blood_group = null,
   dateOfBirth = null,
@@ -81,7 +89,7 @@ const registerUser = async ({
   const normalizedEmail = String(email || '').trim().toLowerCase();
   const userName = (name || fullName || '').trim();
   const userPhone = String(phone || '').trim();
-  const normalizedRole = String(role || ROLES.DONOR).trim().toUpperCase();
+  const normalizedRole = String(role || ROLES.USER).trim().toUpperCase();
   const chosenBloodGroup = bloodGroup || blood_group || null;
 
   // Enforce public registration role restriction (prevent privilege escalation)
@@ -120,7 +128,7 @@ const createUserAccount = async ({
   email,
   phone,
   password,
-  role = ROLES.DONOR,
+  role = ROLES.USER,
   bloodGroup = null,
   dateOfBirth = null,
   gender = null,
@@ -213,6 +221,7 @@ const createUserAccount = async ({
     email: normalizedEmail,
     phone: userPhone,
     role: normalizedRole,
+    bloodGroup: bloodGroup ? String(bloodGroup).toUpperCase() : null,
     bloodBankId: bloodBankId ? String(bloodBankId) : null,
     dateOfBirth: dateOfBirth ? admin.firestore.Timestamp.fromDate(new Date(dateOfBirth)) : null,
     gender: gender ? String(gender).toUpperCase() : null,
@@ -236,12 +245,13 @@ const createUserAccount = async ({
     updatedAt: now
   };
 
-  // 4. Batch write user (+ donor profile if DONOR)
+  // 4. Batch write user (+ donor profile ONLY if legacy DONOR role or explicit blood group for donor intent)
   const batch = db.batch();
   const userRef = db.collection(USERS_COLLECTION).doc(authUid);
   batch.set(userRef, userDocData);
 
-  if (normalizedRole === ROLES.DONOR) {
+  const shouldCreateDonorProfile = normalizedRole === ROLES.DONOR || Boolean(normalizedRole === ROLES.USER && bloodGroup);
+  if (shouldCreateDonorProfile) {
     const donorRef = db.collection(DONORS_COLLECTION).doc(authUid);
     batch.set(donorRef, {
       donorId: authUid,
@@ -249,6 +259,7 @@ const createUserAccount = async ({
       bloodGroup: bloodGroup ? String(bloodGroup).toUpperCase() : null,
       weightKg: null,
       isEligible: true,
+      clinicalClearanceRequired: true,
       medicalNotes: null,
       lastDonationDate: null,
       totalDonations: 0,
@@ -336,10 +347,12 @@ const loginUser = async (email, password) => {
   }
 
   let bloodGroup = null;
-  if (userData.role === ROLES.DONOR) {
+  let donorProfileCompleted = false;
+  if (isPublicRole(userData.role)) {
     const donorDoc = await db.collection(DONORS_COLLECTION).doc(userDoc.id).get();
     if (donorDoc.exists) {
       bloodGroup = donorDoc.data().bloodGroup || null;
+      donorProfileCompleted = Boolean(bloodGroup);
     }
   }
 
@@ -357,7 +370,7 @@ const loginUser = async (email, password) => {
 
   return {
     token,
-    user: sanitizeUserOutput(userDoc.id, userData, bloodGroup)
+    user: sanitizeUserOutput(userDoc.id, userData, bloodGroup, donorProfileCompleted)
   };
 };
 
@@ -417,15 +430,17 @@ const getUserProfile = async (userId) => {
 
   const userData = userDoc.data();
   let bloodGroup = null;
+  let donorProfileCompleted = false;
 
-  if (userData.role === ROLES.DONOR) {
+  if (isPublicRole(userData.role)) {
     const donorDoc = await db.collection(DONORS_COLLECTION).doc(String(userId)).get();
     if (donorDoc.exists) {
       bloodGroup = donorDoc.data().bloodGroup || null;
+      donorProfileCompleted = Boolean(bloodGroup);
     }
   }
 
-  return sanitizeUserOutput(userDoc.id, userData, bloodGroup);
+  return sanitizeUserOutput(userDoc.id, userData, bloodGroup, donorProfileCompleted);
 };
 
 /**
@@ -472,7 +487,7 @@ const syncFirebaseAuthUser = async ({
   emailVerified = false,
   name,
   phone,
-  role = ROLES.DONOR,
+  role = ROLES.USER,
   bloodGroup = null,
   dateOfBirth = null,
   gender = null,
@@ -510,13 +525,15 @@ const syncFirebaseAuthUser = async ({
       mergedData = { ...existingData, isVerified: true, updatedAt };
     }
     let bloodGroup = null;
-    if (mergedData.role === ROLES.DONOR) {
+    let donorProfileCompleted = false;
+    if (isPublicRole(mergedData.role)) {
       const donorDoc = await db.collection(DONORS_COLLECTION).doc(existingDoc.id).get();
       if (donorDoc.exists) {
         bloodGroup = donorDoc.data().bloodGroup || null;
+        donorProfileCompleted = Boolean(bloodGroup);
       }
     }
-    return sanitizeUserOutput(existingDoc.id, mergedData, bloodGroup);
+    return sanitizeUserOutput(existingDoc.id, mergedData, bloodGroup, donorProfileCompleted);
   }
 
   // Safely handle pre-existing legacy Firestore user accounts with matching email
@@ -534,7 +551,7 @@ const syncFirebaseAuthUser = async ({
         error.statusCode = 403;
         throw error;
       }
-      const legacyRole = String(legacyData.role || ROLES.DONOR).toUpperCase();
+      const legacyRole = String(legacyData.role || ROLES.USER).toUpperCase();
       if (!PUBLIC_REGISTER_ROLES.includes(legacyRole)) {
         const error = new Error(
           `Privileged legacy accounts (${legacyRole}) cannot be linked automatically via matching email address. An administrator must migrate or link this account explicitly via Admin SDK.`
@@ -571,7 +588,7 @@ const syncFirebaseAuthUser = async ({
     }
   }
 
-  const normalizedRole = String(role || ROLES.DONOR).trim().toUpperCase();
+  const normalizedRole = String(role || ROLES.USER).trim().toUpperCase();
   if (!PUBLIC_REGISTER_ROLES.includes(normalizedRole)) {
     const error = new Error(
       `Public registration is permitted only for ${PUBLIC_REGISTER_ROLES.join(' or ')} accounts.`
@@ -587,6 +604,7 @@ const syncFirebaseAuthUser = async ({
     email: String(email || '').trim().toLowerCase(),
     phone: String(phone || '').trim(),
     role: normalizedRole,
+    bloodGroup: bloodGroup ? String(bloodGroup).toUpperCase() : null,
     bloodBankId: null,
     dateOfBirth: dateOfBirth ? admin.firestore.Timestamp.fromDate(new Date(dateOfBirth)) : null,
     gender: gender ? String(gender).toUpperCase() : null,
@@ -612,7 +630,8 @@ const syncFirebaseAuthUser = async ({
   const batch = db.batch();
   batch.set(userRef, userDocData);
 
-  if (normalizedRole === ROLES.DONOR) {
+  const shouldCreateDonorProfile = normalizedRole === ROLES.DONOR || Boolean(normalizedRole === ROLES.USER && bloodGroup);
+  if (shouldCreateDonorProfile) {
     const donorRef = db.collection(DONORS_COLLECTION).doc(String(uid));
     batch.set(donorRef, {
       donorId: String(uid),
@@ -620,6 +639,7 @@ const syncFirebaseAuthUser = async ({
       bloodGroup: bloodGroup ? String(bloodGroup).toUpperCase() : null,
       weightKg: null,
       isEligible: true,
+      clinicalClearanceRequired: true,
       medicalNotes: null,
       lastDonationDate: null,
       totalDonations: 0,
@@ -647,7 +667,8 @@ const syncFirebaseAuthUser = async ({
   return sanitizeUserOutput(
     String(uid),
     userDocData,
-    normalizedRole === ROLES.DONOR && bloodGroup ? String(bloodGroup).toUpperCase() : null
+    bloodGroup ? String(bloodGroup).toUpperCase() : null,
+    Boolean(shouldCreateDonorProfile && bloodGroup)
   );
 };
 

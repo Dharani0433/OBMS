@@ -1,7 +1,8 @@
 const { admin, db, assertDatabaseAvailable } = require('../config/firebase');
 const { toIsoString } = require('./authService');
 const { recordAuditLog } = require('./auditService');
-const { isAuthorizedForBloodBank, ROLES } = require('../middleware/roleMiddleware');
+const { createNotification } = require('./notificationService');
+const { isAuthorizedForBloodBank, ROLES, isPublicRole } = require('../middleware/roleMiddleware');
 const { isKnownTestFacility } = require('../utils/facilityUtils');
 
 const APPOINTMENTS_COLLECTION = 'appointments';
@@ -34,6 +35,12 @@ const formatAppointment = (docId, data, donorInfo = null, bankInfo = null) => {
   const st = String(data.appointmentStatus || data.status || 'BOOKED').toUpperCase();
   const isOverdue = Boolean(validDate && validDate < today && ['BOOKED', 'SCHEDULED', 'CONFIRMED'].includes(st));
 
+  const addr = bankInfo && bankInfo.address;
+  const bankAddress =
+    typeof addr === 'object' && addr !== null
+      ? [addr.street || addr.line1, addr.city, addr.state, addr.pincode || addr.postalCode].filter(Boolean).join(', ')
+      : addr || '';
+
   return {
     id: docId,
     appointmentId: docId,
@@ -44,11 +51,20 @@ const formatAppointment = (docId, data, donorInfo = null, bankInfo = null) => {
     appointmentStatus: st,
     status: st,
     isOverdue,
+    overdueReason: isOverdue
+      ? 'Scheduled appointment date has passed. Staff cannot confirm an overdue past slot; reschedule to a future date or cancel.'
+      : null,
     notes: data.notes || '',
+    cancellationReason: data.cancellationReason || '',
+    rescheduledFrom: data.rescheduledFrom || null,
+    confirmedAt: toIsoString(data.confirmedAt),
+    confirmedByName: data.confirmedByName || null,
     donorName: donorInfo ? donorInfo.name : null,
     donorPhone: donorInfo ? donorInfo.phone : null,
     bloodBankName: bankInfo ? bankInfo.name : null,
     bloodBankCity: bankInfo ? bankInfo.city : null,
+    bloodBankPhone: bankInfo ? (bankInfo.contactNumber || bankInfo.phone || null) : null,
+    bloodBankAddress: bankAddress || null,
     createdAt: toIsoString(data.createdAt),
     updatedAt: toIsoString(data.updatedAt)
   };
@@ -80,12 +96,20 @@ const createAppointment = async (
     }
   }
 
-  // Validate donor existence
+  // Validate donor existence and completed donor onboarding for self-booking public users
   const userDoc = await db.collection(USERS_COLLECTION).doc(chosenDonorId).get();
   const donorDoc = await db.collection(DONORS_COLLECTION).doc(chosenDonorId).get();
   if (!userDoc.exists && !donorDoc.exists) {
     const error = new Error(`Donor with ID ${chosenDonorId} not found`);
     error.statusCode = 404;
+    throw error;
+  }
+  if (isPublicRole(actingUser.role) && (!donorDoc.exists || !donorDoc.data()?.bloodGroup)) {
+    const error = new Error(
+      'Please complete your donor profile (blood group and basic details) before booking a donation appointment.'
+    );
+    error.statusCode = 400;
+    error.code = 'DONOR_PROFILE_REQUIRED';
     throw error;
   }
 
@@ -182,6 +206,13 @@ const createAppointment = async (
     entity: 'appointments',
     entityId: appointmentId,
     metadata: { donorId: chosenDonorId, bloodBankId: chosenBankId, date: dateKey, time: chosenTime }
+  });
+
+  await createNotification({
+    userId: chosenDonorId,
+    title: 'Donation Appointment Booked',
+    message: `Your donation appointment at ${bankData.name || chosenBankId} is booked for ${dateKey} at ${chosenTime}.`,
+    type: 'APPOINTMENT_BOOKED'
   });
 
   return formatAppointment(
@@ -303,7 +334,7 @@ const updateAppointment = async (id, updateData, actingUser = { id: 'SYSTEM', ro
   const currentStatus = String(current.appointmentStatus || 'BOOKED').toUpperCase();
 
   // Ownership & blood bank scoping
-  if (actingUser.role === ROLES.DONOR) {
+  if (isPublicRole(actingUser.role)) {
     if (String(current.donorId) !== String(actingUser.id)) {
       const error = new Error('You are not authorized to modify this appointment');
       error.statusCode = 403;
@@ -323,7 +354,7 @@ const updateAppointment = async (id, updateData, actingUser = { id: 'SYSTEM', ro
       : currentStatus;
 
   // Donors cannot confirm, complete, or mark no-show
-  if (actingUser.role === ROLES.DONOR && STAFF_ONLY_STATUSES.includes(targetStatus)) {
+  if (isPublicRole(actingUser.role) && STAFF_ONLY_STATUSES.includes(targetStatus)) {
     const error = new Error(
       `Only authorized blood bank personnel may transition an appointment to '${targetStatus}'.`
     );
@@ -348,6 +379,23 @@ const updateAppointment = async (id, updateData, actingUser = { id: 'SYSTEM', ro
     throw error;
   }
 
+  const isRescheduling = Boolean(updateData.appointmentDate || updateData.appointmentTime);
+  if (isRescheduling) {
+    if (['COMPLETED', 'CANCELLED', 'NO_SHOW'].includes(currentStatus)) {
+      const error = new Error(`Cannot reschedule a finalized ('${currentStatus}') appointment.`);
+      error.statusCode = 409;
+      throw error;
+    }
+    if (updateData.appointmentDate) {
+      const candidate = new Date(updateData.appointmentDate);
+      if (Number.isNaN(candidate.getTime()) || candidate < today) {
+        const error = new Error('Rescheduled appointmentDate must be today or a future date.');
+        error.statusCode = 400;
+        throw error;
+      }
+    }
+  }
+
   // Enforce valid state transition
   if (targetStatus !== currentStatus) {
     const allowed = ALLOWED_APPOINTMENT_TRANSITIONS[currentStatus] || [];
@@ -360,11 +408,31 @@ const updateAppointment = async (id, updateData, actingUser = { id: 'SYSTEM', ro
     }
   }
 
+  const now = admin.firestore.Timestamp.now();
   const updates = {
-    updatedAt: admin.firestore.Timestamp.now()
+    updatedAt: now
   };
 
   if (targetStatus) updates.appointmentStatus = targetStatus;
+  if (targetStatus === 'CONFIRMED' && currentStatus !== 'CONFIRMED') {
+    updates.confirmedAt = now;
+    updates.confirmedBy = String(actingUser.id);
+    updates.confirmedByName = actingUser.name || actingUser.role || 'Staff';
+  }
+  if (isRescheduling) {
+    const prevDateObj =
+      current.appointmentDate && typeof current.appointmentDate.toDate === 'function'
+        ? current.appointmentDate.toDate()
+        : current.appointmentDate
+        ? new Date(current.appointmentDate)
+        : null;
+    updates.rescheduledFrom = {
+      appointmentDate: prevDateObj && !Number.isNaN(prevDateObj.getTime()) ? prevDateObj.toISOString().split('T')[0] : null,
+      appointmentTime: current.appointmentTime || null,
+      rescheduledAt: now.toDate().toISOString(),
+      rescheduledBy: String(actingUser.id)
+    };
+  }
   if (updateData.appointmentDate) {
     updates.appointmentDate = admin.firestore.Timestamp.fromDate(
       new Date(updateData.appointmentDate)
@@ -376,23 +444,62 @@ const updateAppointment = async (id, updateData, actingUser = { id: 'SYSTEM', ro
   if (updateData.notes !== undefined) {
     updates.notes = String(updateData.notes).trim();
   }
+  const reasonText = updateData.cancellationReason ?? updateData.reason;
+  if (reasonText !== undefined) {
+    updates.cancellationReason = String(reasonText).trim();
+  }
 
   await docRef.update(updates);
 
+  const auditAction = isRescheduling
+    ? 'RESCHEDULE_APPOINTMENT'
+    : targetStatus !== currentStatus
+    ? `${targetStatus}_APPOINTMENT`
+    : 'UPDATE_APPOINTMENT';
+
   await recordAuditLog({
     userId: actingUser.id,
-    action: 'UPDATE_APPOINTMENT',
+    action: auditAction,
     entity: 'appointments',
     entityId: String(id),
-    metadata: { previousStatus: currentStatus, newStatus: targetStatus }
+    metadata: {
+      previousStatus: currentStatus,
+      newStatus: targetStatus,
+      rescheduled: isRescheduling,
+      reason: updates.cancellationReason || null
+    }
   });
 
-  const updatedDoc = await docRef.get();
-  return formatAppointment(id, updatedDoc.data());
+  if (current.donorId && (isRescheduling || targetStatus !== currentStatus)) {
+    const updatedSnap = await docRef.get();
+    const updatedData = updatedSnap.data();
+    const dateStr =
+      updatedData.appointmentDate && typeof updatedData.appointmentDate.toDate === 'function'
+        ? updatedData.appointmentDate.toDate().toISOString().split('T')[0]
+        : '';
+    const msg = isRescheduling
+      ? `Your donation appointment has been rescheduled to ${dateStr || 'the updated date'} at ${updatedData.appointmentTime || ''}.`
+      : updates.cancellationReason
+      ? `Your donation appointment status changed to ${targetStatus}: ${updates.cancellationReason}`
+      : `Your donation appointment status has been updated to ${targetStatus}.`;
+
+    await createNotification({
+      userId: current.donorId,
+      title: isRescheduling ? 'Appointment Rescheduled' : `Appointment ${targetStatus}`,
+      message: msg,
+      type: isRescheduling ? 'APPOINTMENT_RESCHEDULED' : `APPOINTMENT_${targetStatus}`
+    });
+  }
+
+  return await getAppointmentById(id);
 };
 
-const cancelAppointment = async (id, actingUser = { id: 'SYSTEM', role: 'ADMIN' }) => {
-  return await updateAppointment(id, { appointmentStatus: 'CANCELLED' }, actingUser);
+const cancelAppointment = async (id, actingUser = { id: 'SYSTEM', role: 'ADMIN' }, reason = '') => {
+  return await updateAppointment(
+    id,
+    { appointmentStatus: 'CANCELLED', ...(reason ? { cancellationReason: reason } : {}) },
+    actingUser
+  );
 };
 
 module.exports = {

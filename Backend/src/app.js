@@ -34,6 +34,7 @@ const donationRoutes = require('./routes/donationRoutes');
 const appointmentRoutes = require('./routes/appointmentRoutes');
 const bloodRequestRoutes = require('./routes/bloodRequestRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
+const organizationRoutes = require('./routes/organizationRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 
 const app = express();
@@ -181,6 +182,7 @@ app.use('/api/donations', donationRoutes);
 app.use('/api/appointments', appointmentRoutes);
 app.use('/api/blood-requests', bloodRequestRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/organizations', organizationRoutes);
 app.use('/api/admin', adminRoutes);
 
 // Register 404 and Global Error Handling Middleware

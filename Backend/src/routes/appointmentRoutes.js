@@ -5,7 +5,7 @@ const authMiddleware = require('../middleware/authMiddleware');
 const {
   requireRole,
   requireVerifiedPrivilege,
-  ROLES,
+  PUBLIC_ROLES,
   BLOOD_BANK_OPERATORS
 } = require('../middleware/roleMiddleware');
 const validate = require('../middleware/validationMiddleware');
@@ -18,7 +18,7 @@ router.use(authMiddleware);
 
 router.post(
   '/',
-  requireRole([ROLES.DONOR, ...BLOOD_BANK_OPERATORS]),
+  requireRole([...PUBLIC_ROLES, ...BLOOD_BANK_OPERATORS]),
   requireVerifiedPrivilege,
   createAppointmentValidator,
   validate,
@@ -27,19 +27,19 @@ router.post(
 
 router.get(
   '/',
-  requireRole([ROLES.DONOR, ...BLOOD_BANK_OPERATORS]),
+  requireRole([...PUBLIC_ROLES, ...BLOOD_BANK_OPERATORS]),
   appointmentController.getAppointments
 );
 
 router.get(
   '/:id',
-  requireRole([ROLES.DONOR, ...BLOOD_BANK_OPERATORS]),
+  requireRole([...PUBLIC_ROLES, ...BLOOD_BANK_OPERATORS]),
   appointmentController.getAppointmentById
 );
 
 router.put(
   '/:id',
-  requireRole([ROLES.DONOR, ...BLOOD_BANK_OPERATORS]),
+  requireRole([...PUBLIC_ROLES, ...BLOOD_BANK_OPERATORS]),
   requireVerifiedPrivilege,
   updateAppointmentValidator,
   validate,
@@ -48,7 +48,7 @@ router.put(
 
 router.delete(
   '/:id',
-  requireRole([ROLES.DONOR, ...BLOOD_BANK_OPERATORS]),
+  requireRole([...PUBLIC_ROLES, ...BLOOD_BANK_OPERATORS]),
   requireVerifiedPrivilege,
   appointmentController.cancelAppointment
 );

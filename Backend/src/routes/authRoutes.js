@@ -7,7 +7,8 @@ const { authRateLimiter, bootstrapRateLimiter } = require('../middleware/rateLim
 const {
   registerValidator,
   loginValidator,
-  forgotPasswordValidator
+  forgotPasswordValidator,
+  verifyEmailOtpValidator
 } = require('../validators/authValidator');
 
 // Public routes (rate-limited)
@@ -20,5 +21,15 @@ router.post('/logout', authController.logout);
 // Protected routes
 router.get('/profile', authMiddleware, authController.getProfile);
 router.post('/firebase-sync', authMiddleware, authController.firebaseSync);
+router.post('/otp/send', authRateLimiter, authMiddleware, authController.sendEmailOtp);
+router.post(
+  '/otp/verify',
+  authRateLimiter,
+  authMiddleware,
+  verifyEmailOtpValidator,
+  validate,
+  authController.verifyEmailOtp
+);
+router.post('/otp/sync', authRateLimiter, authMiddleware, authController.syncPendingOtp);
 
 module.exports = router;

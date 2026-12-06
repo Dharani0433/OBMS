@@ -3,15 +3,116 @@
  * Uses /api/appointments for scheduling/cancelling visits and /api/donations for recorded donations.
  */
 
+let donorOnboardingComplete = false;
+
 document.addEventListener('DOMContentLoaded', () => {
-  if (window.OBMS_AUTH && !window.OBMS_AUTH.requireAuth(['DONOR', 'ADMIN', 'STAFF', 'BLOOD_BANK'])) {
+  const allowedRoles = window.OBMS_AUTH && window.OBMS_AUTH.PUBLIC_ROLES
+    ? [...window.OBMS_AUTH.PUBLIC_ROLES, 'ADMIN', 'STAFF', 'BLOOD_BANK']
+    : ['USER', 'DONOR', 'RECIPIENT', 'ADMIN', 'STAFF', 'BLOOD_BANK'];
+  if (window.OBMS_AUTH && !window.OBMS_AUTH.requireAuth(allowedRoles)) {
     return;
   }
   resetDefaultDate();
+  setupDonorOnboardingForm();
   loadDonationPageData();
   setupAppointmentForm();
   setupEligibilityChecker();
 });
+
+function applyDonorOnboardingState(donorProfile, currentUser, isPublic) {
+  const onboardingPanel = document.getElementById('donorOnboardingPanel');
+  const readyBanner = document.getElementById('donorProfileReadyBanner');
+  const readyBadge = document.getElementById('donorReadyBloodBadge');
+  const readyNote = document.getElementById('donorReadyNote');
+  const requiredNote = document.getElementById('donorOnboardingRequiredNote');
+  const submitBtn = document.getElementById('apptSubmitBtn');
+  const bgSelect = document.getElementById('onboardBloodGroup');
+  const cityInput = document.getElementById('onboardCity');
+
+  const hasProfile = !isPublic || Boolean(donorProfile && donorProfile.hasDonorProfile && donorProfile.bloodGroup);
+  donorOnboardingComplete = hasProfile;
+
+  if (onboardingPanel) onboardingPanel.style.display = hasProfile ? 'none' : 'block';
+  if (requiredNote) requiredNote.style.display = hasProfile ? 'none' : 'block';
+  if (readyBanner) readyBanner.style.display = isPublic && hasProfile ? 'flex' : 'none';
+  if (submitBtn) submitBtn.disabled = !hasProfile;
+
+  if (!hasProfile) {
+    if (bgSelect && donorProfile?.bloodGroup) bgSelect.value = donorProfile.bloodGroup;
+    if (cityInput && !cityInput.value && (donorProfile?.city || currentUser?.city)) {
+      cityInput.value = donorProfile?.city || currentUser?.city || '';
+    }
+  } else if (isPublic && donorProfile) {
+    if (readyBadge) {
+      readyBadge.textContent = `Donor Profile Active • ${donorProfile.bloodGroup}`;
+    }
+    if (readyNote) {
+      readyNote.textContent = donorProfile.isEligibleToDonate === false
+        ? 'Interval waiting period active — clinical clearance checked on-site.'
+        : 'Ready to book — clinical hemoglobin screening is performed on-site.';
+    }
+  }
+}
+
+function setupDonorOnboardingForm() {
+  const form = document.getElementById('donorOnboardingForm');
+  if (!form) return;
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const submitBtn = document.getElementById('donorOnboardingSubmitBtn');
+    const msgBox = document.getElementById('donorOnboardingMsg');
+    const bloodGroup = document.getElementById('onboardBloodGroup')?.value || '';
+    const weightVal = document.getElementById('onboardWeightKg')?.value || '';
+    const cityVal = document.getElementById('onboardCity')?.value?.trim() || '';
+
+    if (msgBox) msgBox.innerHTML = '';
+    if (!bloodGroup) {
+      if (msgBox) {
+        msgBox.innerHTML = '<div class="auth-alert auth-alert-error show"><i class="fa-solid fa-circle-exclamation"></i><span>Please select your blood group to complete donor onboarding.</span></div>';
+      }
+      return;
+    }
+
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving Profile...';
+    }
+
+    try {
+      const payload = { bloodGroup };
+      if (weightVal) payload.weightKg = Number(weightVal);
+      if (cityVal) payload.city = cityVal;
+
+      const updated = await window.OBMS_API.updateDonorProfile(payload);
+      const user = window.OBMS_AUTH?.getCurrentUser?.();
+      if (user) {
+        user.bloodGroup = updated?.bloodGroup || bloodGroup;
+        if (cityVal) user.city = cityVal;
+        window.OBMS_AUTH?.setCurrentUser?.(user);
+      }
+
+      applyDonorOnboardingState(
+        { ...(updated || {}), hasDonorProfile: true, bloodGroup: updated?.bloodGroup || bloodGroup },
+        user,
+        true
+      );
+      window.OBMS_UI.showToast('Donor profile saved. You can now book a donation slot.', 'success');
+      document.getElementById('apptBankSelect')?.focus();
+    } catch (err) {
+      if (msgBox) {
+        const esc = window.OBMS_UI?.escapeHtml || ((s) => String(s));
+        msgBox.innerHTML = `<div class="auth-alert auth-alert-error show"><i class="fa-solid fa-circle-exclamation"></i><span>${esc(err?.message || 'Unable to save donor profile.')}</span></div>`;
+      }
+      window.OBMS_UI?.showToast?.(err?.message || 'Unable to save donor profile.', 'error');
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = '<i class="fa-solid fa-check"></i> Save Donor Profile';
+      }
+    }
+  });
+}
 
 function resetDefaultDate() {
   const d = new Date(Date.now() + 86400000);
@@ -33,11 +134,17 @@ async function loadDonationPageData() {
   if (historyContainer) window.OBMS_UI.UIState.renderLoading(historyContainer, 'Loading recorded donations...');
 
   try {
-    const [appointments, donations, banks] = await Promise.all([
+    const user = window.OBMS_AUTH ? window.OBMS_AUTH.getCurrentUser() : null;
+    const isPublic = !user || (window.OBMS_AUTH && window.OBMS_AUTH.isPublicRole ? window.OBMS_AUTH.isPublicRole(user.role) : ['USER', 'DONOR', 'RECIPIENT'].includes(String(user?.role || '').toUpperCase()));
+
+    const [appointments, donations, banks, donorProfile] = await Promise.all([
       window.OBMS_API.getAppointments(),
       window.OBMS_API.getDonations(),
-      window.OBMS_API.getBloodBanks({ verifiedOnly: 'true' })
+      window.OBMS_API.getBloodBanks({ verifiedOnly: 'true' }),
+      isPublic ? window.OBMS_API.getDonorProfile().catch(() => null) : Promise.resolve({ hasDonorProfile: true, bloodGroup: user?.bloodGroup || '' })
     ]);
+
+    applyDonorOnboardingState(donorProfile, user, isPublic);
 
     if (bankDropdown) {
       const openBanks = (banks || []).filter(
@@ -48,9 +155,21 @@ async function loadDonationPageData() {
           !/^(test|demo|sample|dummy)[_-]?bank/i.test(String(b.id || '')) &&
           String(b.operatingStatus || '').toUpperCase() !== 'CLOSED'
       );
+      let noBankNotice = document.getElementById('noVerifiedBanksDonationAlert');
       if (openBanks.length === 0) {
-        bankDropdown.innerHTML = '<option value="">No verified open blood banks available</option>';
+        bankDropdown.innerHTML = '<option value="">No verified facilities available</option>';
+        if (!noBankNotice && bankDropdown.parentNode) {
+          noBankNotice = document.createElement('div');
+          noBankNotice.id = 'noVerifiedBanksDonationAlert';
+          noBankNotice.className = 'alert alert-warning small py-2 mt-2 mb-0';
+          noBankNotice.setAttribute('role', 'status');
+          bankDropdown.parentNode.appendChild(noBankNotice);
+        }
+        if (noBankNotice) {
+          noBankNotice.innerHTML = '<strong>No Verified Facilities Available:</strong> Donation bookings require at least one administrator-verified open blood bank.';
+        }
       } else {
+        if (noBankNotice) noBankNotice.remove();
         bankDropdown.innerHTML =
           '<option value="">-- Choose Verified Blood Bank --</option>' +
           openBanks
@@ -200,6 +319,12 @@ function setupAppointmentForm() {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const submitBtn = document.getElementById('apptSubmitBtn');
+    if (!donorOnboardingComplete) {
+      window.OBMS_UI.showToast('Complete your donor profile above before booking a slot.', 'error');
+      document.getElementById('donorOnboardingPanel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      document.getElementById('onboardBloodGroup')?.focus();
+      return;
+    }
     if (submitBtn.disabled) return;
 
     const bloodBankId = document.getElementById('apptBankSelect').value;
@@ -229,13 +354,45 @@ function setupAppointmentForm() {
         notes
       });
       window.OBMS_UI.showToast(res.message || 'Appointment booked successfully!', 'success');
+
+      const confirmCard = document.getElementById('appointmentConfirmationCard');
+      if (confirmCard) {
+        const bankSelect = document.getElementById('apptBankSelect');
+        const bankLabel =
+          (bankSelect && bankSelect.options[bankSelect.selectedIndex] && bankSelect.options[bankSelect.selectedIndex].text) ||
+          bloodBankId;
+        const apptIdEl = document.getElementById('apptConfirmId');
+        const apptBankEl = document.getElementById('apptConfirmBank');
+        const apptSlotEl = document.getElementById('apptConfirmSlot');
+        const step3Chip = document.getElementById('bookStep3Chip');
+        const anotherBtn = document.getElementById('apptConfirmAnotherBtn');
+
+        if (apptIdEl) apptIdEl.textContent = (res && (res.id || res.appointmentId || (res.data && res.data.id))) || 'BOOKED';
+        if (apptBankEl) apptBankEl.textContent = bankLabel;
+        if (apptSlotEl) apptSlotEl.textContent = `${appointmentDate} at ${appointmentTime}`;
+        if (step3Chip) step3Chip.classList.add('done');
+        confirmCard.style.display = 'block';
+        confirmCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (anotherBtn) {
+          anotherBtn.onclick = () => {
+            confirmCard.style.display = 'none';
+            document.getElementById('apptBankSelect')?.focus();
+          };
+        }
+      }
+
       form.reset();
       resetDefaultDate();
       await loadDonationPageData();
     } catch (err) {
+      if (err && (err.code === 'DONOR_PROFILE_REQUIRED' || String(err.message || '').toLowerCase().includes('donor profile'))) {
+        applyDonorOnboardingState({ hasDonorProfile: false }, window.OBMS_AUTH?.getCurrentUser?.(), true);
+        document.getElementById('donorOnboardingPanel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        document.getElementById('onboardBloodGroup')?.focus();
+      }
       window.OBMS_UI.showToast(err.message || 'Failed to book appointment', 'error');
     } finally {
-      submitBtn.disabled = false;
+      submitBtn.disabled = !donorOnboardingComplete;
       submitBtn.innerHTML = orig;
     }
   });

@@ -36,7 +36,19 @@ const createAppointmentValidator = [
     .optional()
     .trim()
     .isLength({ max: 500 })
-    .withMessage('notes cannot exceed 500 characters')
+    .withMessage('notes cannot exceed 500 characters'),
+
+  body('cancellationReason')
+    .optional()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('cancellationReason cannot exceed 500 characters'),
+
+  body('reason')
+    .optional()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('reason cannot exceed 500 characters')
 ];
 
 const updateAppointmentValidator = [
@@ -69,7 +81,19 @@ const updateAppointmentValidator = [
     .optional()
     .trim()
     .isLength({ max: 500 })
-    .withMessage('notes cannot exceed 500 characters')
+    .withMessage('notes cannot exceed 500 characters'),
+
+  body('cancellationReason')
+    .optional()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('cancellationReason cannot exceed 500 characters'),
+
+  body('reason')
+    .optional()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('reason cannot exceed 500 characters')
 ];
 
 module.exports = {

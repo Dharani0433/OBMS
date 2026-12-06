@@ -1,8 +1,10 @@
 const authService = require('../services/authService');
+const otpService = require('../services/otpService');
+const { resolveEmailProviderConfig } = require('../services/emailService');
 const { auth, getDatabaseMode } = require('../config/firebase');
 const { isFirebaseAuthPrimary, isFirebaseAuthRuntimeReady } = require('../middleware/authMiddleware');
 const { verifyToken } = require('../utils/jwt');
-const { sendCreated, sendSuccess, sendForbidden } = require('../utils/response');
+const { sendCreated, sendSuccess, sendForbidden, sendError } = require('../utils/response');
 
 /**
  * Handle public user registration (restricted to DONOR and RECIPIENT in authService).
@@ -174,9 +176,13 @@ const getAuthConfig = async (req, res) => {
       appId
   );
 
+  const emailCfg = resolveEmailProviderConfig();
+
   return sendSuccess(res, 'Authentication configuration retrieved', {
     authProviderMode: firebaseAuthEnabled ? 'firebase' : 'backend-jwt',
     firebaseAuthEnabled,
+    emailOtpEnabled: Boolean(emailCfg.configured),
+    emailVerificationMode: emailCfg.configured ? 'otp' : 'firebase-link',
     authEmulatorUrl: firebaseAuthEnabled ? authEmulatorUrl : null,
     firebaseWebConfig: firebaseAuthEnabled
       ? {
@@ -188,6 +194,76 @@ const getAuthConfig = async (req, res) => {
         }
       : null
   });
+};
+
+/**
+ * Generate & send 6-digit email verification OTP to the authenticated user.
+ */
+const sendEmailOtp = async (req, res, next) => {
+  try {
+    const result = await otpService.sendVerificationOtp(req.user);
+    return sendSuccess(res, 'A 6-digit verification code has been sent to your email.', result);
+  } catch (error) {
+    if (error && error.statusCode) {
+      if (error.retryAfterSeconds) {
+        res.setHeader('Retry-After', String(error.retryAfterSeconds));
+      }
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+        code: error.code || 'OTP_SEND_FAILED',
+        ...(error.retryAfterSeconds ? { retryAfterSeconds: error.retryAfterSeconds } : {}),
+        errors: []
+      });
+    }
+    return next(error);
+  }
+};
+
+/**
+ * Verify submitted 6-digit email OTP atomically.
+ */
+const verifyEmailOtp = async (req, res, next) => {
+  try {
+    const code = (req.body && (req.body.code || req.body.otp)) || '';
+    const result = await otpService.verifyEmailOtp(req.user, code);
+    return sendSuccess(res, 'Email verified successfully.', result);
+  } catch (error) {
+    if (error && error.statusCode) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+        code: error.code || 'OTP_VERIFY_FAILED',
+        ...(typeof error.attemptsRemaining === 'number'
+          ? { attemptsRemaining: error.attemptsRemaining }
+          : {}),
+        ...(error.syncPending ? { syncPending: true } : {}),
+        errors: []
+      });
+    }
+    return next(error);
+  }
+};
+
+/**
+ * Retry auth-provider sync after OTP verification if Firebase Auth update timed out.
+ */
+const syncPendingOtp = async (req, res, next) => {
+  try {
+    const result = await otpService.retryPendingOtpSync(req.user);
+    return sendSuccess(res, 'Email verification synchronization completed.', result);
+  } catch (error) {
+    if (error && error.statusCode) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+        code: error.code || 'OTP_SYNC_FAILED',
+        ...(error.syncPending ? { syncPending: true } : {}),
+        errors: []
+      });
+    }
+    return next(error);
+  }
 };
 
 /**
@@ -223,5 +299,8 @@ module.exports = {
   logout,
   getProfile,
   getAuthConfig,
-  firebaseSync
+  firebaseSync,
+  sendEmailOtp,
+  verifyEmailOtp,
+  syncPendingOtp
 };

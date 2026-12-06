@@ -284,10 +284,27 @@ describe('Frontend returnUrl Open-Redirect Security Validation', () => {
 
   it('enforces role authorization on returnUrl and falls back to the appropriate role dashboard', () => {
     assert.strictEqual(obmsAuth.validateReturnUrl('/pages/admin.html', 'DONOR', ORIGIN), null);
+    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/admin.html', 'USER', ORIGIN), null);
     assert.strictEqual(obmsAuth.validateReturnUrl('/pages/admin.html', 'STAFF', ORIGIN), null);
     assert.strictEqual(obmsAuth.validateReturnUrl('/pages/staff.html', 'RECIPIENT', ORIGIN), null);
-    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/donor.html', 'RECIPIENT', ORIGIN), null);
+    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/staff.html', 'USER', ORIGIN), null);
+    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/donor.html', 'HOSPITAL', ORIGIN), null);
+    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/donation.html', 'HOSPITAL', ORIGIN), null);
     assert.strictEqual(obmsAuth.validateReturnUrl('/pages/donor.html', null, ORIGIN), null);
+
+    // Unified public roles access both donation & blood request destinations cleanly
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl('/pages/donor.html', 'RECIPIENT', ORIGIN),
+      `${ORIGIN}/pages/donor.html`
+    );
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl('/pages/donation.html', 'USER', ORIGIN),
+      `${ORIGIN}/pages/donation.html`
+    );
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl('/pages/blood-request.html', 'DONOR', ORIGIN),
+      `${ORIGIN}/pages/blood-request.html`
+    );
 
     // Public destinations remain accessible across authenticated roles
     assert.strictEqual(
@@ -296,14 +313,15 @@ describe('Frontend returnUrl Open-Redirect Security Validation', () => {
     );
 
     // Missing/empty/unauthorized returnUrl falls back to each role's canonical dashboard
-    assert.strictEqual(obmsAuth.resolveRedirectDestination('DONOR', '', ORIGIN), `${ORIGIN}/pages/donor.html`);
-    assert.strictEqual(obmsAuth.resolveRedirectDestination('DONOR', null, ORIGIN), `${ORIGIN}/pages/donor.html`);
-    assert.strictEqual(obmsAuth.resolveRedirectDestination('DONOR', '/pages/admin.html', ORIGIN), `${ORIGIN}/pages/donor.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('USER', '', ORIGIN), `${ORIGIN}/pages/dashboard.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('DONOR', '', ORIGIN), `${ORIGIN}/pages/dashboard.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('DONOR', null, ORIGIN), `${ORIGIN}/pages/dashboard.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('DONOR', '/pages/admin.html', ORIGIN), `${ORIGIN}/pages/dashboard.html`);
     assert.strictEqual(obmsAuth.resolveRedirectDestination('ADMIN', null, ORIGIN), `${ORIGIN}/pages/admin.html`);
     assert.strictEqual(obmsAuth.resolveRedirectDestination('STAFF', 'https://evil.com', ORIGIN), `${ORIGIN}/pages/staff.html`);
     assert.strictEqual(obmsAuth.resolveRedirectDestination('BLOOD_BANK', '//evil.com', ORIGIN), `${ORIGIN}/pages/staff.html`);
-    assert.strictEqual(obmsAuth.resolveRedirectDestination('RECIPIENT', '/pages/staff.html', ORIGIN), `${ORIGIN}/pages/recipient.html`);
-    assert.strictEqual(obmsAuth.resolveRedirectDestination('HOSPITAL', '/\\evil.com', ORIGIN), `${ORIGIN}/pages/recipient.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('RECIPIENT', '/pages/staff.html', ORIGIN), `${ORIGIN}/pages/dashboard.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('HOSPITAL', '/\\evil.com', ORIGIN), `${ORIGIN}/pages/hospital.html`);
     assert.strictEqual(obmsAuth.resolveRedirectDestination('UNKNOWN_ROLE', null, ORIGIN), `${ORIGIN}/pages/dashboard.html`);
   });
 });

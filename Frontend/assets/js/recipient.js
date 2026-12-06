@@ -6,7 +6,10 @@
 let recipientRequestsCache = [];
 
 document.addEventListener('DOMContentLoaded', () => {
-  if (window.OBMS_AUTH && !window.OBMS_AUTH.requireAuth(['RECIPIENT', 'HOSPITAL', 'ADMIN'])) {
+  const allowedRoles = window.OBMS_AUTH && window.OBMS_AUTH.PUBLIC_ROLES
+    ? [...window.OBMS_AUTH.PUBLIC_ROLES, 'HOSPITAL', 'ADMIN']
+    : ['USER', 'DONOR', 'RECIPIENT', 'HOSPITAL', 'ADMIN'];
+  if (window.OBMS_AUTH && !window.OBMS_AUTH.requireAuth(allowedRoles)) {
     return;
   }
   loadRecipientData();
@@ -225,16 +228,39 @@ function showRequestDetailModal(requestId) {
   const body = document.getElementById('requestDetailBody');
   if (!req || !body) return;
   const esc = window.OBMS_UI.escapeHtml;
+  const statusVal = String(req.requestStatus || req.status || 'PENDING').toUpperCase();
+  const isRejectedOrCancelled = statusVal === 'REJECTED' || statusVal === 'CANCELLED';
+  const step1Cls = 'reached';
+  const step2Cls = isRejectedOrCancelled
+    ? 'rejected'
+    : ['APPROVED', 'FULFILLED', 'COMPLETED'].includes(statusVal)
+    ? 'completed'
+    : '';
+  const step3Cls = isRejectedOrCancelled
+    ? ''
+    : ['FULFILLED', 'COMPLETED'].includes(statusVal)
+    ? 'completed'
+    : '';
 
   body.innerHTML = `
     <div style="background:var(--bg-body);padding:1rem;border-radius:var(--radius-sm);font-size:0.9rem;">
+      <div class="mb-3">
+        <div class="small fw-semibold text-muted mb-1">Requisition Timeline</div>
+        <div class="obms-timeline">
+          <span class="obms-timeline-step ${step1Cls}">1. Requested</span>
+          <span class="obms-timeline-step ${step2Cls}">${isRejectedOrCancelled ? `2. ${esc(statusVal)}` : '2. Approved'}</span>
+          ${isRejectedOrCancelled ? '' : `<span class="obms-timeline-step ${step3Cls}">3. Fulfilled</span>`}
+        </div>
+      </div>
       <p class="mb-2"><strong>Request ID:</strong> ${esc(req.id)}</p>
       <p class="mb-2"><strong>Blood Group &amp; Component:</strong> ${esc(req.bloodGroup)} (${esc(req.componentType)})</p>
       <p class="mb-2"><strong>Required Units:</strong> ${esc(req.requiredQuantity)}</p>
       <p class="mb-2"><strong>Hospital:</strong> ${esc(req.hospital || '—')} (${esc(req.location || '—')})</p>
       <p class="mb-2"><strong>Blood Bank:</strong> ${esc(req.bloodBankName || req.bloodBankId || 'Any Verified Bank')}</p>
       <p class="mb-2"><strong>Urgency:</strong> ${window.OBMS_UI.renderUrgencyBadge(req.urgency)}</p>
-      <p class="mb-2"><strong>Status:</strong> ${window.OBMS_UI.renderStatusBadge(req.requestStatus || req.status)}</p>
+      <p class="mb-2"><strong>Status:</strong> ${window.OBMS_UI.renderStatusBadge(req.requestStatus || req.status)} <span class="badge bg-light text-dark border ms-1">${esc(String(req.coordinationStatus || req.requestStatus || 'SUBMITTED').replace(/_/g, ' '))}</span></p>
+      ${req.responseSummary ? `<p class="mb-2"><strong>Facility Response:</strong> ${esc(req.responseSummary)}</p>` : ''}
+      ${req.rejectionReason ? `<p class="mb-2 text-danger"><strong>Rejection Reason:</strong> ${esc(req.rejectionReason)}</p>` : ''}
       <p class="mb-2"><strong>Requested At:</strong> ${esc(req.requestedAt || '—')}</p>
       <p class="mb-2"><strong>Approved At:</strong> ${esc(req.approvedAt || '—')}</p>
       <p class="mb-2"><strong>Fulfilled At:</strong> ${esc(req.fulfilledAt || '—')}</p>
@@ -248,6 +274,10 @@ function renderInventorySnapshot(inventory) {
   const container = document.getElementById('recipientBloodAvailability');
   if (!container) return;
   const esc = window.OBMS_UI.escapeHtml;
+  const updatedEl = document.getElementById('recipientAvailabilityUpdatedAt');
+  if (updatedEl) {
+    updatedEl.textContent = `Last updated: ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  }
 
   if (!inventory || inventory.length === 0) {
     window.OBMS_UI.UIState.renderEmpty(

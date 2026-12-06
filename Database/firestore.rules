@@ -45,5 +45,25 @@ service cloud.firestore {
     match /auditLogs/{logId} {
       allow read, write: if false;
     }
+
+    match /emailOtpChallenges/{challengeId} {
+      allow read, write: if false;
+    }
+
+    match /organizations/{orgId} {
+      allow read, write: if false;
+    }
+
+    match /organizationMembers/{memberId} {
+      allow read, write: if false;
+    }
+
+    match /organizationInvitations/{inviteId} {
+      allow read, write: if false;
+    }
+
+    match /bloodRequestMessages/{messageId} {
+      allow read, write: if false;
+    }
   }
 }

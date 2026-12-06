@@ -220,9 +220,11 @@ class CDPBrowser {
 
   async waitForUrl(fragment, timeoutMs = 15000) {
     await this.waitFor(async () => {
-      const href = await this.eval('window.location.href');
+      const target = String(fragment || '').includes('?')
+        ? await this.eval('window.location.href')
+        : await this.eval('window.location.pathname');
       const ready = await this.eval('document.readyState');
-      return String(href || '').includes(fragment) && ready === 'complete';
+      return String(target || '').includes(fragment) && ready === 'complete';
     }, timeoutMs);
   }
 
@@ -370,7 +372,9 @@ describe('OBMS Firebase-Enabled Browser E2E Suite (Auth & Firestore Emulators)',
     await browser.click('#loginSubmitBtn');
 
     await browser.waitForUrl('admin.html');
+    await browser.click('[data-admin-view-target="profile"]');
     await browser.waitForText('#adminSystemHealthBadge', 'Firebase Auth');
+    await browser.click('[data-admin-view-target="overview"]');
 
     // Verify POST /api/auth/login was NEVER called
     assert.strictEqual(
@@ -387,6 +391,7 @@ describe('OBMS Firebase-Enabled Browser E2E Suite (Auth & Firestore Emulators)',
     // Reload protected dashboard to verify session restoration & token refresh
     await browser.send('Page.reload', { ignoreCache: true });
     await browser.waitForUrl('admin.html');
+    await browser.click('[data-admin-view-target="profile"]');
     await browser.waitForText('#adminSystemHealthBadge', 'Firebase Auth');
 
     const storedUser = await db.collection('users').doc(fbAdmin.uid).get();
@@ -401,31 +406,32 @@ describe('OBMS Firebase-Enabled Browser E2E Suite (Auth & Firestore Emulators)',
     assert.strictEqual(browser.exceptions.length, 0);
   });
 
-  test('Donor registers via register.html in Firebase Auth, verifies email + resend, and logs into donor.html', async () => {
-    const donorEmail = `fb.e2e.donor.${Date.now()}@obms.test`;
-    const donorPass = 'DonorPass@123!';
+  test('Public member registers via unified register.html in Firebase Auth, verifies email + resend, and logs into dashboard.html', async () => {
+    const memberEmail = `fb.e2e.member.${Date.now()}@obms.test`;
+    const memberPass = 'MemberPass@123!';
 
     browser.apiRequests = [];
     browser.exceptions = [];
     await browser.navigate(`http://127.0.0.1:${fePort}/pages/register.html`);
     await browser.waitForFirebaseReady();
 
-    await browser.setValue('#regFullName', 'E2E Firebase Donor');
-    await browser.setValue('#regEmail', donorEmail);
+    assert.strictEqual(
+      await browser.eval('Boolean(document.querySelector("input[name=role]"))'),
+      false,
+      'Unified register page must not ask for permanent Donor vs Recipient role'
+    );
+
+    await browser.setValue('#regFullName', 'E2E Firebase Member');
+    await browser.setValue('#regEmail', memberEmail);
     await browser.setValue('#regPhone', '+91 9811122233');
-    await browser.setValue('#regDob', '1997-04-12');
-    await browser.setValue('#regGender', 'FEMALE');
-    await browser.setValue('#regAddress', '101 Firebase Ave');
     await browser.setValue('#regCity', 'Pune');
-    await browser.setValue('#regState', 'Maharashtra');
-    await browser.setValue('#regPincode', '411001');
-    await browser.setValue('#regPassword', donorPass);
-    await browser.setValue('#regConfirmPassword', donorPass);
+    await browser.setValue('#regPassword', memberPass);
+    await browser.setValue('#regConfirmPassword', memberPass);
     await browser.eval('document.getElementById("termsConsent").checked = true;');
     await browser.click('#registerSubmitBtn');
 
-    await browser.waitForText('#registerAlertMsg', 'verify your address');
-    await browser.waitForUrl('login.html');
+    await browser.waitForUrl('verify-email.html');
+    await browser.waitForText('#verifyOtpPageTitle', 'Verify Your Email');
 
     assert.strictEqual(
       browser.apiRequests.some((r) => r.method === 'POST' && r.url.includes('/auth/register')),
@@ -433,15 +439,16 @@ describe('OBMS Firebase-Enabled Browser E2E Suite (Auth & Firestore Emulators)',
       'POST /api/auth/register must NEVER be called when Firebase Auth is enabled'
     );
 
-    // Attempt login BEFORE email verification -> blocked with Resend Verification action
+    // Navigate to login.html BEFORE verifying email -> blocked with Resend Verification action
+    await browser.navigate(`http://127.0.0.1:${fePort}/pages/login.html`);
     await browser.waitForFirebaseReady();
-    await browser.setValue('#loginEmail', donorEmail);
-    await browser.setValue('#loginPassword', donorPass);
+    await browser.setValue('#loginEmail', memberEmail);
+    await browser.setValue('#loginPassword', memberPass);
     await browser.click('#loginSubmitBtn');
-    await browser.waitForText('#loginAlertMsg', 'not verified');
+    await browser.waitForText('#loginAlertMsg', 'not been verified');
 
     const resendVisible = await browser.eval(
-      '!document.getElementById("resendVerificationBtn").classList.contains("d-none")'
+      'getComputedStyle(document.getElementById("resendVerificationWrap")).display !== "none"'
     );
     assert.strictEqual(resendVisible, true);
 
@@ -449,47 +456,47 @@ describe('OBMS Firebase-Enabled Browser E2E Suite (Auth & Firestore Emulators)',
     await browser.waitForText('#loginAlertMsg', 'Verification email sent');
 
     // Apply genuine Firebase Auth Emulator verification code from OOB log
-    await applyEmulatorOobVerification(donorEmail);
+    await applyEmulatorOobVerification(memberEmail);
 
-    // Now login succeeds and redirects to donor.html
+    // Now login succeeds and redirects to unified dashboard.html
     await browser.click('#loginSubmitBtn');
-    await browser.waitForUrl('donor.html');
-    await browser.waitForText('#donorProfileName', 'E2E Firebase Donor');
+    await browser.waitForUrl('dashboard.html');
+    await browser.waitForText('#dashWelcomeName', 'E2E');
+    assert.strictEqual(
+      await browser.eval('Boolean(document.getElementById("topbarDonateBtn")) && Boolean(document.getElementById("topbarRequestBtn")) && document.querySelectorAll("#dashWelcomeCard a").length === 0'),
+      true,
+      'Unified Dashboard must show Donate & Request CTAs in topbar without duplicating inside welcome card'
+    );
     assert.strictEqual(browser.exceptions.length, 0);
 
-    // Clean logout before next test
-    await browser.click('a[onclick*="logout"]');
+    // Clean logout via shared #obmsSignOutModal before next test
+    await browser.click('[data-obms-signout="true"]');
+    await browser.click('#confirmObmsSignOutBtn');
     await browser.waitForUrl('login.html');
   });
 
-  test('Recipient registers, tests forgot-password via Firebase Auth, verifies email, and logs into recipient.html', async () => {
-    const recipEmail = `fb.e2e.recip.${Date.now()}@obms.test`;
-    const recipPass = 'RecipPass@123!';
+  test('Public member preserves blood-request returnUrl intent, tests forgot-password via Firebase Auth, and completes request access', async () => {
+    const reqEmail = `fb.e2e.req.${Date.now()}@obms.test`;
+    const reqPass = 'ReqPass@123!';
 
     browser.apiRequests = [];
-    await browser.navigate(`http://127.0.0.1:${fePort}/pages/register.html`);
+    await browser.navigate(`http://127.0.0.1:${fePort}/pages/register.html?returnUrl=${encodeURIComponent('/pages/blood-request.html')}`);
     await browser.waitForFirebaseReady();
 
-    await browser.eval('document.querySelector("input[name=role][value=RECIPIENT]").click();');
-    await browser.setValue('#regFullName', 'E2E Firebase Recipient');
-    await browser.setValue('#regEmail', recipEmail);
+    await browser.setValue('#regFullName', 'E2E Firebase Intent User');
+    await browser.setValue('#regEmail', reqEmail);
     await browser.setValue('#regPhone', '+91 9822233344');
-    await browser.setValue('#regDob', '1993-08-20');
-    await browser.setValue('#regGender', 'MALE');
-    await browser.setValue('#regAddress', '202 Recipient St');
     await browser.setValue('#regCity', 'Mumbai');
-    await browser.setValue('#regState', 'Maharashtra');
-    await browser.setValue('#regPincode', '400001');
-    await browser.setValue('#regPassword', recipPass);
-    await browser.setValue('#regConfirmPassword', recipPass);
+    await browser.setValue('#regPassword', reqPass);
+    await browser.setValue('#regConfirmPassword', reqPass);
     await browser.eval('document.getElementById("termsConsent").checked = true;');
     await browser.click('#registerSubmitBtn');
-    await browser.waitForUrl('login.html');
+    await browser.waitForUrl('verify-email.html');
 
     // Test Forgot Password via Firebase SDK
     await browser.navigate(`http://127.0.0.1:${fePort}/pages/forgot-password.html`);
     await browser.waitForFirebaseReady();
-    await browser.setValue('#resetEmail', recipEmail);
+    await browser.setValue('#resetEmail', reqEmail);
     await browser.click('#resetSubmitBtn');
     await browser.waitForText('#forgotAlertMsg', 'password reset email has been sent');
     assert.strictEqual(
@@ -499,25 +506,26 @@ describe('OBMS Firebase-Enabled Browser E2E Suite (Auth & Firestore Emulators)',
 
     const oobCodes = await getEmulatorOobCodes();
     assert.ok(
-      oobCodes.some((c) => c.email === recipEmail && c.requestType === 'PASSWORD_RESET'),
+      oobCodes.some((c) => c.email === reqEmail && c.requestType === 'PASSWORD_RESET'),
       'Expected PASSWORD_RESET OOB code in Firebase Auth Emulator'
     );
 
-    await applyEmulatorOobVerification(recipEmail);
+    await applyEmulatorOobVerification(reqEmail);
 
-    await browser.navigate(`http://127.0.0.1:${fePort}/pages/login.html`);
+    await browser.navigate(`http://127.0.0.1:${fePort}/pages/login.html?returnUrl=${encodeURIComponent('/pages/blood-request.html')}`);
     await browser.waitForFirebaseReady();
-    await browser.setValue('#loginEmail', recipEmail);
-    await browser.setValue('#loginPassword', recipPass);
+    await browser.setValue('#loginEmail', reqEmail);
+    await browser.setValue('#loginPassword', reqPass);
     await browser.click('#loginSubmitBtn');
-    await browser.waitForUrl('recipient.html');
+    await browser.waitForUrl('blood-request.html');
 
     assert.strictEqual(
       browser.apiRequests.some((r) => r.method === 'POST' && r.url.includes('/auth/login')),
       false
     );
 
-    await browser.click('a[onclick*="logout"]');
+    await browser.click('[data-obms-signout="true"]');
+    await browser.click('#confirmObmsSignOutBtn');
     await browser.waitForUrl('login.html');
   });
 
@@ -604,7 +612,10 @@ describe('OBMS Firebase-Enabled Browser E2E Suite (Auth & Firestore Emulators)',
     await browser.setValue('#loginPassword', adminPass);
     await browser.click('#loginSubmitBtn');
     await browser.waitForUrl('admin.html');
+    await browser.waitForText('#adminWelcomeName', 'Layout Audit Admin');
+    await browser.click('[data-admin-view-target="profile"]');
     await browser.waitForText('#adminSystemHealthBadge', 'Firebase Auth');
+    await browser.click('[data-admin-view-target="overview"]');
     await browser.waitFor(async () => {
       return await browser.eval(`!document.getElementById('inventoryChartEmpty').classList.contains('d-none')`);
     });
@@ -739,48 +750,69 @@ describe('OBMS Firebase-Enabled Browser E2E Suite (Auth & Firestore Emulators)',
     await browser.click('#overviewViewAllRequestsBtn');
     await browser.waitForText('#adminRequestsTable', 'Metro General');
 
-    const sidebarViews = ['users', 'banks', 'inventory', 'requests', 'donations', 'appointments', 'audit-logs', 'notifications', 'profile', 'overview'];
+    const sidebarViews = ['users', 'banks', 'organizations', 'org-operations', 'inventory', 'requests', 'donations', 'appointments', 'audit-logs', 'notifications', 'profile', 'overview'];
     for (const v of sidebarViews) {
       await browser.click(`[data-admin-view-target="${v}"]`);
       const visible = await browser.eval(`!document.querySelector('[data-admin-view="${v}"]').classList.contains('d-none')`);
       assert.strictEqual(visible, true, `Sidebar click failed to reveal view ${v}`);
     }
+    const adminSidebarFit = await browser.eval(`(() => {
+      const el = document.querySelector('.dashboard-sidebar .sidebar-content');
+      return el ? (el.scrollHeight <= el.clientHeight + 2) : true;
+    })()`);
+    assert.strictEqual(adminSidebarFit, true, 'Admin sidebar should fit compactly without scrolling on laptop viewport');
 
-    // Users governance checks: Email Verified distinct badge + self-Suspend disabled
+    // Users governance checks: Email Verified distinct badge + self-Suspend replaced with explicit visible explanation
     await browser.click('[data-admin-view-target="users"]');
     await browser.waitForText('#adminUsersTable', 'Email Verified');
-    const selfSuspendDisabled = await browser.eval(`(() => {
-      const btn = Array.from(document.querySelectorAll('#adminUsersTable button')).find((b) => b.textContent.trim() === 'Suspend');
-      return btn ? btn.disabled : false;
+    const selfSuspendGuarded = await browser.eval(`(() => {
+      const rows = Array.from(document.querySelectorAll('#adminUsersTable tr'));
+      const selfRow = rows.find((r) => r.innerText.includes('You'));
+      const suspendBtn = selfRow ? Array.from(selfRow.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Suspend') : null;
+      return !suspendBtn && Boolean(selfRow && /Current session/i.test(selfRow.innerText));
     })()`);
-    assert.strictEqual(selfSuspendDisabled, true, 'Logged-in admin must not be able to click Suspend on self');
+    assert.strictEqual(selfSuspendGuarded, true, 'Logged-in admin row must explain current session restriction instead of rendering an actionable or confusing Suspend button');
 
-    // Audit logs checks: non-wrapping UTC time, raw action ID, expandable readable details with redacted sensitive key, accurate wording
+    // Audit logs checks: non-wrapping UTC time, raw action ID, structured modal details with redacted sensitive key, accurate wording
     await browser.click('[data-admin-view-target="audit-logs"]');
     await browser.waitForText('#adminAuditLogsTable', 'PROVISION_ADMIN_FIREBASE');
+    await browser.eval(`(() => {
+      const rows = Array.from(document.querySelectorAll('#adminAuditLogsTable tr'));
+      const targetRow = rows.find((r) => r.innerText.includes('PROVISION_ADMIN_FIREBASE'));
+      targetRow?.querySelector('button')?.click();
+    })()`);
+    await browser.waitFor(async () => await browser.eval(`document.getElementById('auditDetailModal')?.classList.contains('show') === true`));
     const auditChecks = JSON.parse(await browser.eval(`JSON.stringify({
-      hasDetails: !!document.querySelector('#adminAuditLogsTable details.audit-details'),
-      detailsText: document.querySelector('#adminAuditLogsTable details.audit-details')?.innerText || '',
+      hasDetails: !!document.querySelector('#auditDetailModal .audit-modal-kv-table'),
+      detailsText: document.getElementById('auditDetailModalBody')?.innerText || '',
       hasImmutableClaim: /\\bimmutable\\b/i.test(document.querySelector('[data-admin-view="audit-logs"]')?.innerText || '')
     })`));
-    assert.strictEqual(auditChecks.hasDetails, true, 'Expected expandable metadata details in Audit Logs');
+    assert.strictEqual(auditChecks.hasDetails, true, 'Expected structured metadata details in Audit Detail Modal');
+    assert.ok(auditChecks.detailsText.includes('[REDACTED]'), 'Sensitive metadata value must render as [REDACTED]');
     assert.ok(!auditChecks.detailsText.includes('secret_should_be_redacted'), 'Sensitive metadata value must be redacted');
     assert.strictEqual(auditChecks.hasImmutableClaim, false, 'Audit Logs UI must not overclaim absolute immutability');
+    await browser.click('#auditDetailModal .modal-close-btn');
 
-    // Blood Banks checks: Close Bank label + disabled Verify on TEST_BANK_001
+    // Blood Banks checks: Close Bank label + explicit Test record explanation (no confusing disabled Verify button)
     await browser.click('[data-admin-view-target="banks"]');
     await browser.waitForText('#adminBanksTable', 'TEST RECORD');
     const bankChecks = JSON.parse(await browser.eval(`JSON.stringify({
       text: document.getElementById('adminBanksTable')?.innerText || '',
-      testVerifyDisabled: (() => {
+      hasTestExplanation: (() => {
         const rows = Array.from(document.querySelectorAll('#adminBanksTable tr'));
         const testRow = rows.find((r) => r.innerText.includes('TEST_BANK_001') || r.innerText.includes('TEST RECORD'));
-        const verifyBtn = testRow ? Array.from(testRow.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Verify') : null;
-        return verifyBtn ? verifyBtn.disabled : false;
+        const txt = testRow ? testRow.innerText : '';
+        return /Test record/i.test(txt) && /cannot be verified/i.test(txt);
+      })(),
+      hasVerifyButtonOnTestRow: (() => {
+        const rows = Array.from(document.querySelectorAll('#adminBanksTable tr'));
+        const testRow = rows.find((r) => r.innerText.includes('TEST_BANK_001') || r.innerText.includes('TEST RECORD'));
+        return Boolean(testRow && Array.from(testRow.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Verify'));
       })()
     })`));
     assert.ok(bankChecks.text.includes('Close Bank'), `Expected readable Close Bank action label, got: ${bankChecks.text}`);
-    assert.strictEqual(bankChecks.testVerifyDisabled, true, 'Verify button on TEST_BANK_001 must be disabled');
+    assert.strictEqual(bankChecks.hasTestExplanation, true, 'TEST_BANK_001 row must display clear visible Test record explanation');
+    assert.strictEqual(bankChecks.hasVerifyButtonOnTestRow, false, 'TEST_BANK_001 row must not render a confusing disabled Verify button');
 
     // Inventory Monitoring checks at 1280x720 & 1366x768: readable labels + zero desktop horizontal scroll
     await browser.click('[data-admin-view-target="inventory"]');
@@ -800,33 +832,41 @@ describe('OBMS Firebase-Enabled Browser E2E Suite (Auth & Firestore Emulators)',
       assert.ok(invOverflow.tableOverflow <= 2, `Inventory table horizontal overflow at ${laptopVp.w}x${laptopVp.h}: ${invOverflow.tableOverflow}`);
     }
 
-    // Blood Requests checks: No Stock disabled Approve for AB+ request, active Approve for O+ request
+    // Blood Requests checks: clear visible Insufficient eligible stock notice for AB+ request, active Approve for O+ request
     await browser.click('[data-admin-view-target="requests"]');
-    await browser.waitForText('#adminRequestsTable', 'No Stock');
+    await browser.waitForText('#adminRequestsTable', 'Insufficient eligible stock');
     await browser.waitForText('#adminRequestsTable', 'Approve');
     const reqBtnsOk = await browser.eval(`(() => {
       const rows = Array.from(document.querySelectorAll('#adminRequestsTable tr'));
       const noStockRow = rows.find((r) => r.innerText.includes('City Care'));
       const okRow = rows.find((r) => r.innerText.includes('Metro General'));
-      const disBtn = noStockRow?.querySelector('button[disabled]');
+      const hasStockNote = Boolean(noStockRow && /Insufficient eligible stock/i.test(noStockRow.innerText) && noStockRow.innerText.includes('Details & Respond'));
+      const hasFakeApproveOnNoStock = Boolean(noStockRow && Array.from(noStockRow.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Approve'));
       const enBtn = Array.from(okRow?.querySelectorAll('button') || []).find((b) => b.textContent.trim() === 'Approve');
-      return !!disBtn && !!enBtn && !enBtn.disabled;
+      return hasStockNote && !hasFakeApproveOnNoStock && !!enBtn && !enBtn.disabled;
     })()`);
-    assert.strictEqual(reqBtnsOk, true, 'Expected unavailable Approve button disabled with No Stock and O+ Approve enabled');
+    assert.strictEqual(reqBtnsOk, true, 'Expected clear Insufficient eligible stock explanation on unstocked request and enabled Approve on O+ request');
 
-    // Donations & Appointments OVERDUE checks + Confirm disabled on past appointment
+    // Donations & Appointments OVERDUE checks + Reschedule action replaces disabled Confirm on past appointment
     await browser.click('[data-admin-view-target="donations"]');
     await browser.waitForText('#adminDonationsTable', 'OVERDUE');
     await browser.click('[data-admin-view-target="appointments"]');
     await browser.waitForText('#adminAppointmentsTable', 'SCHEDULED');
     await browser.waitForText('#adminAppointmentsTable', 'OVERDUE');
-    const pastApptConfirmDisabled = await browser.eval(`(() => {
+    const pastApptActionCheck = JSON.parse(await browser.eval(`JSON.stringify((() => {
       const rows = Array.from(document.querySelectorAll('#adminAppointmentsTable tr'));
       const pastRow = rows.find((r) => r.innerText.includes('2020-02-10') || r.innerText.includes('OVERDUE'));
       const confirmBtn = Array.from(pastRow?.querySelectorAll('button') || []).find((b) => b.textContent.trim() === 'Confirm');
-      return confirmBtn ? confirmBtn.disabled : false;
-    })()`);
-    assert.strictEqual(pastApptConfirmDisabled, true, 'Confirm button on past OVERDUE appointment must be disabled');
+      const reschedBtn = Array.from(pastRow?.querySelectorAll('button') || []).find((b) => b.textContent.trim() === 'Reschedule');
+      return {
+        hasConfirmBtn: Boolean(confirmBtn),
+        hasReschedBtn: Boolean(reschedBtn && !reschedBtn.disabled),
+        hasExpiredNote: Boolean(pastRow && /Expired slot/i.test(pastRow.innerText))
+      };
+    })())`));
+    assert.strictEqual(pastApptActionCheck.hasConfirmBtn, false, 'Past OVERDUE appointment must not display a confusing disabled Confirm button');
+    assert.strictEqual(pastApptActionCheck.hasReschedBtn, true, 'Past OVERDUE appointment must display a clearly visible Reschedule button');
+    assert.strictEqual(pastApptActionCheck.hasExpiredNote, true, 'Past OVERDUE appointment must show readable expired-slot guidance');
 
     // 5. Verify responsive widths across laptop (1280x720, 1366x768), desktop (1440x900, 1920x1080), tablet (768x1024), mobile (390x844)
     await browser.click('[data-admin-view-target="overview"]');
@@ -910,10 +950,19 @@ describe('OBMS Firebase-Enabled Browser E2E Suite (Auth & Firestore Emulators)',
     assert.strictEqual(banksDirectoryCheck.placeholder, 'Search name or city...');
     assert.ok(banksDirectoryCheck.sidebarW >= 220 && banksDirectoryCheck.sidebarW <= 240);
 
-    // Return to admin.html to complete Admin logout flow cleanly
+    // Return to admin.html to complete Admin logout flow cleanly + inspect opaque modal styling
     await browser.navigate(`http://127.0.0.1:${fePort}/pages/admin.html`);
-    await browser.waitForText('#adminSystemHealthBadge', 'Firebase Auth');
+    await browser.waitForText('#adminWelcomeName', 'Layout Audit Admin');
     await browser.click('#sidebarFooterLogoutBtn');
+    await browser.waitFor(async () => await browser.eval(`document.getElementById('adminLogoutModal')?.classList.contains('show') === true`));
+    const emuLogoutModal = JSON.parse(await browser.eval(`JSON.stringify({
+      hdrBg: getComputedStyle(document.querySelector('#adminLogoutModal .obms-modal-header')).backgroundColor,
+      bodyBg: getComputedStyle(document.querySelector('#adminLogoutModal .obms-modal-body')).backgroundColor,
+      zIndex: Number(getComputedStyle(document.getElementById('adminLogoutModal')).zIndex || 0)
+    })`));
+    assert.strictEqual(emuLogoutModal.hdrBg, 'rgb(255, 255, 255)');
+    assert.strictEqual(emuLogoutModal.bodyBg, 'rgb(255, 255, 255)');
+    assert.ok(emuLogoutModal.zIndex >= 1090);
     await browser.click('#confirmAdminLogoutBtn');
     await browser.waitForUrl('login.html');
 

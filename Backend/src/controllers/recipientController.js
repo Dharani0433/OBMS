@@ -2,10 +2,10 @@ const { admin, db, assertDatabaseAvailable } = require('../config/firebase');
 const { sendSuccess, sendNotFound, sendBadRequest, sendForbidden } = require('../utils/response');
 const { getBloodRequests } = require('../services/bloodRequestService');
 const { toIsoString } = require('../services/authService');
-const { ROLES } = require('../middleware/roleMiddleware');
+const { ROLES, isPublicRole } = require('../middleware/roleMiddleware');
 
 const resolveAuthorizedRecipientId = (req) => {
-  if (req.user.role === ROLES.RECIPIENT || req.user.role === ROLES.HOSPITAL) {
+  if (isPublicRole(req.user.role) || req.user.role === ROLES.HOSPITAL) {
     if (req.query.recipientId && String(req.query.recipientId) !== String(req.user.id)) {
       return null;
     }

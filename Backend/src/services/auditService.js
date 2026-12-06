@@ -2,7 +2,7 @@ const { admin, db } = require('../config/firebase');
 
 const AUDIT_COLLECTION = 'auditLogs';
 
-const SENSITIVE_KEY_PATTERN = /(password|passhash|token|secret|authorization|privatekey|apikey|cookie)/i;
+const SENSITIVE_KEY_PATTERN = /(password|passhash|token|secret|authorization|privatekey|apikey|cookie|invitecode|invitetoken|tokenhash|otp|codehash)/i;
 
 /**
  * Recursively sanitize audit metadata so passwords, tokens, and secrets are never persisted
@@ -84,7 +84,7 @@ const resolveIsoTimestamp = (value) => {
 };
 
 /**
- * Read-only audit log query for ADMIN inspection
+ * Read-only audit log query for ADMIN inspection with actor metadata resolution & pagination
  */
 const getAuditLogs = async (filters = {}) => {
   if (!db) return [];
@@ -96,6 +96,7 @@ const getAuditLogs = async (filters = {}) => {
     queryRef = queryRef.where('userId', '==', String(filters.userId));
   }
   const snapshot = await queryRef.get();
+  const actorIds = new Set();
   const list = [];
   snapshot.forEach((doc) => {
     const d = doc.data();
@@ -104,6 +105,9 @@ const getAuditLogs = async (filters = {}) => {
       resolveIsoTimestamp(d.createdAt) ||
       resolveIsoTimestamp(d.updatedAt) ||
       null;
+    if (d.userId && d.userId !== 'SYSTEM' && d.userId !== 'SELF_REGISTER') {
+      actorIds.add(String(d.userId));
+    }
     list.push({
       id: doc.id,
       logId: doc.id,
@@ -111,19 +115,61 @@ const getAuditLogs = async (filters = {}) => {
       action: d.action,
       entity: d.entity,
       entityId: d.entityId,
-      metadata: d.metadata || {},
+      metadata: sanitizeMetadata(d.metadata || {}),
       timestamp: ts,
       createdAt: ts
     });
   });
 
-  list.sort((a, b) => {
+  const actorMap = {};
+  for (const uid of actorIds) {
+    try {
+      const uDoc = await db.collection('users').doc(uid).get();
+      if (uDoc.exists) {
+        const ud = uDoc.data();
+        actorMap[uid] = {
+          name: ud.name || null,
+          role: ud.role || null,
+          organizationName: ud.organizationName || null
+        };
+      }
+    } catch (_) {}
+  }
+
+  let enriched = list.map((item) => {
+    const actor = actorMap[String(item.userId)] || null;
+    return {
+      ...item,
+      actorName: actor ? actor.name : (item.userId === 'SYSTEM' ? 'System' : null),
+      actorRole: actor ? actor.role : null,
+      organizationName: actor ? actor.organizationName : null
+    };
+  });
+
+  if (filters.action) {
+    const actionLower = String(filters.action).trim().toLowerCase();
+    enriched = enriched.filter((l) => String(l.action || '').toLowerCase().includes(actionLower));
+  }
+
+  if (filters.search) {
+    const q = String(filters.search).trim().toLowerCase();
+    enriched = enriched.filter((l) =>
+      [l.action, l.entity, l.entityId, l.userId, l.actorName, l.actorRole]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q))
+    );
+  }
+
+  enriched.sort((a, b) => {
     const ta = a.timestamp ? Date.parse(a.timestamp) : 0;
     const tb = b.timestamp ? Date.parse(b.timestamp) : 0;
     return tb - ta;
   });
+
   const limit = Math.min(Math.max(parseInt(filters.limit, 10) || 100, 1), 500);
-  return list.slice(0, limit);
+  const page = Math.max(parseInt(filters.page, 10) || 1, 1);
+  const start = (page - 1) * limit;
+  return enriched.slice(start, start + limit);
 };
 
 module.exports = {
