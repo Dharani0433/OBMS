@@ -3,37 +3,28 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Blood Inventory & Availability - OBMS</title>
-  <meta name="description" content="Check real-time blood stock availability across certified blood banks and storage facilities.">
+  <title>Blood Inventory &amp; Availability - OBMS</title>
+  <meta name="description" content="Check cleared blood stock availability at verified blood banks.">
 
-  <!-- Google Fonts Inter -->
+  <link rel="icon" type="image/x-icon" href="../favicon.ico">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-
-  <!-- Font Awesome Icons -->
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
-  <!-- Bootstrap 5 CSS -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-
-  <!-- Custom Stylesheets -->
-  <link rel="stylesheet" href="../assets/css/style.css">
-  <link rel="stylesheet" href="../assets/css/dashboard.css">
-  <link rel="stylesheet" href="../assets/css/responsive.css">
+  <link rel="stylesheet" href="../assets/css/style.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/dashboard.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261211">
 </head>
-<body>
+<body class="directory-shell">
 
-  <!-- Backdrop for Mobile Sidebar Drawer -->
   <div class="sidebar-backdrop"></div>
 
   <div class="dashboard-layout">
-    <!-- SIDEBAR -->
     <aside class="dashboard-sidebar">
       <div class="sidebar-brand">
-        <a href="index.html" class="brand-logo">
-          <div class="brand-icon">
-            <i class="fa-solid fa-droplet"></i>
-          </div>
+        <a href="../index.html" class="brand-logo">
+          <div class="brand-icon"><i class="fa-solid fa-droplet"></i></div>
           <div>
             <span>OBMS<span class="text-crimson">.</span></span>
             <span class="brand-tagline">Stock Registry</span>
@@ -44,145 +35,118 @@
       <div class="sidebar-content">
         <div class="sidebar-section-title">Navigation</div>
         <ul class="sidebar-menu">
-          <li>
-            <a href="dashboard.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-gauge-high"></i><span>Dashboard</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="donor.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-hand-holding-heart"></i><span>Donor Portal</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="recipient.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-hospital-user"></i><span>Recipient Portal</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="blood-request.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-truck-medical"></i><span>Blood Requests</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="donation.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-calendar-check"></i><span>Donations</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="inventory.html" class="sidebar-link active">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-boxes-stacked"></i><span>Blood Availability</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="blood-banks.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-hospital"></i><span>Blood Banks</span></span>
-            </a>
-          </li>
+          <li><a href="dashboard.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-gauge-high"></i><span>Dashboard</span></span></a></li>
+          <li><a href="donor.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-hand-holding-heart"></i><span>Donor Portal</span></span></a></li>
+          <li><a href="recipient.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-hospital-user"></i><span>Recipient Portal</span></span></a></li>
+          <li><a href="staff.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-user-nurse"></i><span>Staff Portal</span></span></a></li>
+          <li><a href="hospital.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-hospital-user"></i><span>Hospital Portal</span></span></a></li>
+          <li><a href="admin.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-shield-halved"></i><span>Admin Console</span></span></a></li>
+          <li><a href="blood-request.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-truck-medical"></i><span>Request Blood</span></span></a></li>
+          <li><a href="donation.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-calendar-check"></i><span>Donate Blood</span></span></a></li>
+          <li><a href="inventory.html" class="sidebar-link active"><span class="sidebar-link-inner"><i class="fa-solid fa-boxes-stacked"></i><span>Blood Availability</span></span></a></li>
+          <li><a href="blood-banks.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-hospital"></i><span>Blood Banks</span></span></a></li>
+        </ul>
+
+        <div class="sidebar-section-title">Account</div>
+        <ul class="sidebar-menu">
+          <li class="sidebar-guest-only"><a href="login.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-right-to-bracket"></i><span>Sign In</span></span></a></li>
+          <li class="sidebar-guest-only"><a href="register.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-user-plus"></i><span>Create Account</span></span></a></li>
+          <li class="sidebar-auth-only d-none"><button type="button" class="sidebar-link" data-obms-signout="true" style="width:100%;background:none;border:none;text-align:left;"><span class="sidebar-link-inner"><i class="fa-solid fa-arrow-right-from-bracket" style="color:var(--brand-primary);"></i><span style="color:var(--brand-primary);font-weight:600;">Sign Out</span></span></button></li>
         </ul>
       </div>
 
       <div class="sidebar-footer">
-        <div class="sidebar-user-card">
-          <div class="sidebar-user-avatar user-display-avatar">U</div>
-          <div class="sidebar-user-info">
-            <h5 class="sidebar-user-name user-display-name">Hospital Staff</h5>
-            <p class="sidebar-user-role user-display-role">Inventory Observer</p>
+        <div class="sidebar-footer-row">
+          <div class="sidebar-user-card" style="min-width:0;flex:1;">
+            <div class="sidebar-user-avatar user-display-avatar">U</div>
+            <div class="sidebar-user-info">
+              <h5 class="sidebar-user-name user-display-name">Guest Visitor</h5>
+              <p class="sidebar-user-role user-display-role">Public Access</p>
+            </div>
           </div>
+          <button type="button" class="sidebar-footer-logout sidebar-auth-only d-none" data-obms-signout="true" title="Sign Out" aria-label="Sign Out">
+            <i class="fa-solid fa-arrow-right-from-bracket"></i>
+          </button>
         </div>
       </div>
     </aside>
 
-    <!-- MAIN INVENTORY VIEW -->
     <div class="dashboard-main">
       <header class="dashboard-topbar">
         <div class="topbar-left">
-          <button class="btn btn-sm btn-outline-secondary d-lg-none" id="sidebarToggle" aria-label="Toggle navigation drawer">
+          <button type="button" class="topbar-icon-btn d-lg-none" id="sidebarToggle" aria-label="Toggle navigation drawer">
             <i class="fa-solid fa-bars"></i>
           </button>
-          <h4 class="mb-0 fw-bold">Real-Time Blood Stock & Availability</h4>
+          <h4 class="topbar-title">Blood Stock &amp; Availability</h4>
         </div>
         <div class="topbar-right">
-          <a href="blood-request.html" class="btn-blood-danger btn-sm">
-            <i class="fa-solid fa-truck-medical"></i> Emergency Request
+          <a href="blood-request.html" class="btn-blood-primary btn-sm">
+            <i class="fa-solid fa-truck-medical"></i> Request Blood
           </a>
         </div>
       </header>
 
       <main class="dashboard-content">
-        <!-- Page Header -->
         <div class="page-header">
           <div class="page-header-title">
-            <h1>National Blood Inventory</h1>
-            <p>Live monitored blood units across certified blood centers, laboratories, and regional hospitals.</p>
+            <h1>Blood Availability</h1>
+            <p>Displays unexpired, screening-cleared units at verified blood banks. Confirm physical stock directly with the blood bank prior to transfusion.</p>
           </div>
-          <button class="btn-blood-ghost btn-sm" onclick="loadInventory()">
-            <i class="fa-solid fa-rotate-right"></i> Refresh Stock
-          </button>
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="text-muted small" id="inventoryLastUpdated"></span>
+            <button type="button" class="btn-blood-ghost btn-sm" onclick="loadInventory()">
+              <i class="fa-solid fa-rotate-right"></i> Refresh Stock
+            </button>
+          </div>
         </div>
 
-        <!-- 8 Blood Group Summary Cards -->
         <div class="mb-4">
-          <h5 style="font-size:0.95rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:1rem;">
-            Stock Levels by Blood Group
+          <h5 class="section-overline">
+            Cleared Units by Blood Group
           </h5>
-          <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(130px, 1fr));gap:0.75rem;" id="inventoryCardsGrid">
-            <!-- Rendered by inventory.js -->
-          </div>
+          <div class="inventory-summary-grid" id="inventoryCardsGrid"></div>
         </div>
 
-        <!-- Filter Toolbar -->
         <div class="filter-toolbar">
-          <div class="filter-group">
-            <input type="text" id="inventorySearch" class="obms-input" placeholder="Search by group or component..." style="padding-left:1rem;min-width:260px;">
+          <div class="filter-group" style="width:100%;">
+            <input type="text" id="inventorySearch" aria-label="Search blood group, component, or blood bank" class="obms-input" placeholder="Search group or bank..." style="padding-left:1rem;flex:1 1 220px;min-width:210px;">
 
-            <select id="filterBloodGroup" class="filter-select">
+            <select id="filterBloodGroup" aria-label="Filter by blood group" class="filter-select">
               <option value="">All Blood Groups</option>
-              <option value="A+">A+</option>
-              <option value="A-">A-</option>
-              <option value="B+">B+</option>
-              <option value="B-">B-</option>
-              <option value="AB+">AB+</option>
-              <option value="AB-">AB-</option>
-              <option value="O+">O+</option>
-              <option value="O-">O-</option>
+              <option value="A+">A+</option><option value="A-">A-</option>
+              <option value="B+">B+</option><option value="B-">B-</option>
+              <option value="AB+">AB+</option><option value="AB-">AB-</option>
+              <option value="O+">O+</option><option value="O-">O-</option>
             </select>
 
-            <select id="filterComponent" class="filter-select">
+            <select id="filterComponent" aria-label="Filter by component type" class="filter-select">
               <option value="">All Components</option>
               <option value="Whole Blood">Whole Blood</option>
-              <option value="Packed Red Cells">Packed Red Cells</option>
+              <option value="Red Blood Cells">Red Blood Cells</option>
               <option value="Platelets">Platelets</option>
-              <option value="Fresh Frozen Plasma">Fresh Frozen Plasma</option>
-              <option value="Cryoprecipitate">Cryoprecipitate</option>
+              <option value="Plasma">Plasma</option>
             </select>
 
-            <select id="filterStatus" class="filter-select">
-              <option value="">All Stock Statuses</option>
-              <option value="AVAILABLE">AVAILABLE</option>
-              <option value="LOW">LOW</option>
-              <option value="OUT OF STOCK">OUT OF STOCK</option>
+            <select id="filterBloodBank" aria-label="Filter by verified blood bank" class="filter-select">
+              <option value="">All Verified Blood Banks</option>
             </select>
           </div>
         </div>
 
-        <!-- Inventory Detailed Table -->
         <div class="dashboard-panel">
           <div class="panel-header">
-            <h3><i class="fa-solid fa-boxes-stacked text-primary"></i> Inventory Detail Ledger</h3>
+            <h3><i class="fa-solid fa-boxes-stacked text-primary"></i> Inventory Batch Ledger</h3>
           </div>
-          <div class="panel-body no-padding" id="inventoryTableContainer">
-            <!-- Dynamically populated via inventory.js with loading/empty/error states -->
-          </div>
+          <div class="panel-body no-padding" id="inventoryTableContainer"></div>
         </div>
       </main>
     </div>
   </div>
 
-  <!-- Scripts -->
-  <script src="../assets/js/api.js"></script>
-  <script src="../assets/js/auth.js"></script>
-  <script src="../assets/js/main.js"></script>
-  <script src="../assets/js/inventory.js"></script>
+  <script src="../assets/js/config.js?v=20261211"></script>
+  <script src="../assets/js/api.js?v=20261211"></script>
+  <script src="../assets/js/auth.js?v=20261211"></script>
+  <script src="../assets/js/main.js?v=20261211"></script>
+  <script src="../assets/js/inventory.js?v=20261211"></script>
 </body>
 </html>

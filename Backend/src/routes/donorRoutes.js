@@ -2,22 +2,27 @@ const express = require('express');
 const router = express.Router();
 const donorController = require('../controllers/donorController');
 const authMiddleware = require('../middleware/authMiddleware');
-const requireRole = require('../middleware/roleMiddleware');
+const {
+  requireRole,
+  requireVerifiedPrivilege,
+  PUBLIC_ROLES,
+  BLOOD_BANK_OPERATORS
+} = require('../middleware/roleMiddleware');
 const validate = require('../middleware/validationMiddleware');
 const { updateDonorProfileValidator } = require('../validators/donorValidator');
 
-// All donor routes require authentication
 router.use(authMiddleware);
 
 router.get(
   '/profile',
-  requireRole(['DONOR', 'ADMIN']),
+  requireRole([...PUBLIC_ROLES, ...BLOOD_BANK_OPERATORS]),
   donorController.getDonorProfile
 );
 
 router.put(
   '/profile',
-  requireRole(['DONOR', 'ADMIN']),
+  requireRole([...PUBLIC_ROLES, ...BLOOD_BANK_OPERATORS]),
+  requireVerifiedPrivilege,
   updateDonorProfileValidator,
   validate,
   donorController.updateDonorProfile
@@ -25,13 +30,13 @@ router.put(
 
 router.get(
   '/donations',
-  requireRole(['DONOR', 'ADMIN', 'BLOOD_BANK']),
+  requireRole([...PUBLIC_ROLES, ...BLOOD_BANK_OPERATORS]),
   donorController.getDonorDonations
 );
 
 router.get(
   '/eligibility',
-  requireRole(['DONOR', 'ADMIN', 'BLOOD_BANK']),
+  requireRole([...PUBLIC_ROLES, ...BLOOD_BANK_OPERATORS]),
   donorController.getDonorEligibility
 );
 

@@ -77,21 +77,26 @@ const errorHandler = (err, req, res, next) => {
     }
   }
 
-  // Log only server-side errors (5xx) or unexpected failures to avoid log noise from routine 4xx validation/client errors
+  const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+
+  // Log only server-side errors (5xx) or unexpected failures
   if (statusCode >= 500) {
     console.error('[OBMS Server Error]:', {
       message: err.message,
       method: req.method,
       url: req.originalUrl,
       timestamp: new Date().toISOString(),
-      ...(process.env.NODE_ENV !== 'production' && { stack: err.stack })
+      ...(!isProd && { stack: err.stack })
     });
+    if (isProd) {
+      clientMessage = statusCode === 503 ? clientMessage : 'Internal Server Error';
+    }
   }
 
   return sendError(
     res,
     clientMessage,
-    process.env.NODE_ENV === 'development' && statusCode >= 500 ? [err.stack] : [],
+    !isProd && process.env.NODE_ENV === 'development' && statusCode >= 500 ? [err.stack] : [],
     statusCode
   );
 };

@@ -9,9 +9,9 @@ are meant to be reviewed and then deployed by you.
 
 | File | Purpose |
 |---|---|
-| `firestore-schema.md` | Full documentation of all 7 collections, their fields, types, required/optional status, allowed values, and relationships between collections. |
-| `firestore.rules` | Firestore Security Rules, role-based on `DONOR`, `RECIPIENT`, `ADMIN`, `STAFF`. Default-deny for anything not explicitly covered. |
-| `firestore.indexes.json` | Composite indexes needed for the app's common queries (inventory lookups by blood bank/group/status, requests by urgency/status, donor/donation/appointment history, etc). |
+| `firestore-schema.md` | Full documentation of all collections, their fields, types, required/optional status, allowed values, and relationships between collections. |
+| `firestore.rules` | Strict default-deny Cloud Firestore Security Rules (`allow read, write: if false;` across all 9 collections). All frontend requests route exclusively through the authenticated Express Backend via Firebase Admin SDK. |
+| `firestore.indexes.json` | Composite indexes needed for the app's common queries (inventory lookups by blood bank/group/status/expiry, requests by urgency/status, donor/donation/appointment history, notifications, audit logs). |
 
 ## Where the real data lives
 
@@ -32,9 +32,7 @@ deploy them (see "Applying this" below).
 - All cross-collection references (e.g. `donations.donorId → donors.donorId`)
   are **not** enforced by Firestore itself — the backend is responsible for
   validating that referenced IDs exist before writing.
-- Security is enforced primarily through `firestore.rules`; the backend
-  should not assume it can bypass these rules unless it's running with the
-  Admin SDK on a trusted server.
+- Security and RBAC are enforced exclusively by the Express Backend API (`authMiddleware`, `roleMiddleware`), while `firestore.rules` denies all direct client-SDK reads and writes (`allow read, write: if false;`) across all collections so untrusted browsers cannot bypass server quarantine, PII, or audit-log rules.
 
 ## Applying this
 

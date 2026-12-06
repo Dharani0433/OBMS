@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Staff &amp; Blood Bank Portal - OBMS | Online Blood Management System</title>
+  <meta name="description" content="Manage blood bank appointments, collections, quarantine inventory release, and blood request fulfillment.">
+
+  <link rel="icon" type="image/x-icon" href="../favicon.ico">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="../assets/css/style.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/dashboard.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261211">
+</head>
+<body class="portal-shell">
+
+  <div class="sidebar-backdrop"></div>
+
+  <div class="dashboard-layout">
+    <aside class="dashboard-sidebar">
+      <div class="sidebar-brand">
+        <a href="../index.html" class="brand-logo">
+          <div class="brand-icon"><i class="fa-solid fa-droplet"></i></div>
+          <div>
+            <span>OBMS<span class="text-crimson">.</span></span>
+            <span class="brand-tagline">Blood Bank Portal</span>
+          </div>
+        </a>
+      </div>
+
+      <div class="sidebar-content">
+        <div class="sidebar-section-title">Staff Portal</div>
+        <ul class="sidebar-menu">
+          <li><a href="#all" data-staff-view-target="all" class="sidebar-link active"><span class="sidebar-link-inner"><i class="fa-solid fa-gauge-high"></i><span>Dashboard</span></span></a></li>
+          <li><a href="#appointmentsSection" data-staff-view-target="appointments" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-calendar-check"></i><span>Appointments</span></span></a></li>
+          <li><a href="#donationsSection" data-staff-view-target="donations" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-droplet"></i><span>Donations</span></span></a></li>
+          <li><a href="#inventorySection" data-staff-view-target="inventory" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-boxes-stacked"></i><span>Blood Inventory</span></span></a></li>
+          <li><a href="#requestsSection" data-staff-view-target="requests" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-truck-medical"></i><span>Blood Requests</span></span></a></li>
+          <li><a href="#donorsSection" data-staff-view-target="donors" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-users"></i><span>Donors</span></span></a></li>
+          <li><a href="#reportsSection" data-staff-view-target="reports" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-chart-pie"></i><span>Reports</span></span></a></li>
+          <li id="staffOrgTeamNavItem" class="d-none"><a href="#teamSection" data-staff-view-target="team" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-building-user"></i><span>Org &amp; Team</span></span></a></li>
+          <li><a href="#notificationsSection" data-staff-view-target="notifications" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-regular fa-bell"></i><span>Notifications</span></span><span class="sidebar-badge obms-notif-count" style="display:none;">0</span></a></li>
+        </ul>
+
+        <div class="sidebar-section-title">Directory</div>
+        <ul class="sidebar-menu">
+          <li><a href="inventory.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-magnifying-glass"></i><span>Public Stock View</span></span></a></li>
+          <li><a href="blood-banks.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-building"></i><span>Blood Banks</span></span></a></li>
+          <li>
+            <button type="button" class="sidebar-link" data-obms-signout="true" style="width:100%;background:none;border:none;text-align:left;">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-arrow-right-from-bracket" style="color:var(--brand-primary);"></i><span style="color:var(--brand-primary);font-weight:600;">Sign Out</span></span>
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-footer-row">
+          <div class="sidebar-user-card" style="min-width:0;flex:1;">
+            <div class="sidebar-user-avatar user-display-avatar">S</div>
+            <div class="sidebar-user-info">
+              <h5 class="sidebar-user-name user-display-name">Blood Bank Staff</h5>
+              <p class="sidebar-user-role user-display-role">STAFF</p>
+            </div>
+          </div>
+          <button type="button" class="sidebar-footer-logout" data-obms-signout="true" title="Sign Out" aria-label="Sign Out">
+            <i class="fa-solid fa-arrow-right-from-bracket"></i>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="dashboard-main">
+      <header class="dashboard-topbar">
+        <div class="topbar-left">
+          <button type="button" class="topbar-icon-btn d-lg-none" id="sidebarToggle" aria-label="Toggle navigation drawer">
+            <i class="fa-solid fa-bars"></i>
+          </button>
+          <div class="topbar-title-group">
+            <h4 class="topbar-title">Blood Bank Portal</h4>
+            <div class="topbar-subtitle text-muted" id="staffBankContextLabel">Loading assigned facility...</div>
+          </div>
+        </div>
+        <div class="topbar-right d-flex gap-2 align-items-center flex-wrap">
+          <select id="staffBankSelector" class="form-select form-select-sm topbar-select d-none" aria-label="Select Blood Bank"></select>
+          <button type="button" class="btn-blood-outline btn-sm btn-topbar-action" onclick="window.OBMS_UI.openModal('recordDonationModal')">
+            <i class="fa-solid fa-droplet"></i> Record Donation
+          </button>
+          <button type="button" class="btn-blood-primary btn-sm btn-topbar-action" onclick="window.OBMS_UI.openModal('addInventoryModal')">
+            <i class="fa-solid fa-plus"></i> Add Batch
+          </button>
+          <button type="button" class="btn-blood-ghost btn-sm btn-topbar-action" id="staffRefreshBtn" title="Refresh all operational data">
+            <i class="fa-solid fa-rotate"></i> Refresh
+          </button>
+        </div>
+      </header>
+
+      <main class="dashboard-content">
+        <!-- Personalized Staff Welcome Section -->
+        <div class="portal-welcome-card">
+          <div>
+            <h1 class="dash-welcome-title">Welcome back, <span id="staffWelcomeName">Staff</span>! <span aria-hidden="true">&#128075;</span></h1>
+            <p class="dash-welcome-subtitle">Manage facility appointments, donation screening, inventory release, and blood requests.</p>
+          </div>
+          <div class="dash-meta-pills">
+            <span class="dash-meta-pill blood" id="staffWelcomeRolePill">STAFF</span>
+            <span class="dash-meta-pill" id="staffWelcomeFacilityPill">Assigned Facility</span>
+          </div>
+        </div>
+
+        <!-- Verification / Assignment Alert Banner -->
+        <div id="staffAlertBanner" class="alert alert-warning d-none mb-4" role="alert">
+          <i class="fa-solid fa-triangle-exclamation me-2"></i>
+          <span id="staffAlertBannerText">Account pending verification.</span>
+        </div>
+
+        <!-- Operational Metrics -->
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <div class="metric-header">
+              <span class="metric-title">Available Units</span>
+              <div class="metric-icon-box green"><i class="fa-solid fa-check-double"></i></div>
+            </div>
+            <div class="metric-value" id="staffAvailableUnits">—</div>
+            <div class="metric-trend text-muted">Screened &amp; unexpired</div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-header">
+              <span class="metric-title">Quarantined Units</span>
+              <div class="metric-icon-box amber"><i class="fa-solid fa-shield-virus"></i></div>
+            </div>
+            <div class="metric-value" id="staffQuarantineUnits">—</div>
+            <div class="metric-trend text-muted">Awaiting TTI clearance</div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-header">
+              <span class="metric-title">Active Appointments</span>
+              <div class="metric-icon-box blue"><i class="fa-solid fa-calendar-day"></i></div>
+            </div>
+            <div class="metric-value" id="staffOpenAppointments">—</div>
+            <div class="metric-trend text-muted">Scheduled or confirmed</div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-header">
+              <span class="metric-title">Open Blood Requests</span>
+              <div class="metric-icon-box teal"><i class="fa-solid fa-truck-medical"></i></div>
+            </div>
+            <div class="metric-value" id="staffPendingRequests">—</div>
+            <div class="metric-trend text-muted">Pending or approved</div>
+          </div>
+        </div>
+
+        <!-- Blood Inventory Overview & Recent Requests Summary (Matched to Approved Staff Panel) -->
+        <div class="row g-3 mb-4 portal-view" data-staff-view="inventory">
+          <div class="col-12 col-lg-7">
+            <div class="dashboard-panel mb-0 h-100">
+              <div class="panel-header">
+                <h3><i class="fa-solid fa-chart-pie text-primary"></i> Blood Inventory Overview</h3>
+                <span class="text-muted small" id="staffChartTotalLabel">Cleared &amp; unexpired</span>
+              </div>
+              <div class="panel-body">
+                <div class="row g-3 align-items-center">
+                  <div class="col-12 col-sm-6">
+                    <div id="staffInventoryChartWrapper" style="height:220px;max-height:220px;position:relative;">
+                      <canvas id="staffInventoryChart" aria-label="Cleared blood inventory breakdown chart"></canvas>
+                    </div>
+                  </div>
+                  <div class="col-12 col-sm-6" id="staffInventoryBreakdownLegend"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="col-12 col-lg-5">
+            <div class="dashboard-panel mb-0 h-100">
+              <div class="panel-header">
+                <h3><i class="fa-solid fa-clock text-primary"></i> Recent Requests</h3>
+                <button type="button" class="btn btn-link p-0 text-brand-link small" onclick="document.querySelector('[data-staff-view-target=&quot;requests&quot;]')?.click()">View All &rarr;</button>
+              </div>
+              <div class="panel-body" id="staffOverviewRecentRequests"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Appointments Management -->
+        <div class="dashboard-panel portal-view" data-staff-view="appointments" id="appointmentsSection">
+          <div class="panel-header">
+            <h3><i class="fa-solid fa-calendar-check text-primary"></i> Donation Appointments</h3>
+            <div class="d-flex gap-2 align-items-center">
+              <select id="staffAppointmentStatusFilter" class="form-select form-select-sm" style="width:auto;" aria-label="Filter appointments">
+                <option value="">All Statuses</option>
+                <option value="SCHEDULED">Scheduled</option>
+                <option value="CONFIRMED">Confirmed</option>
+                <option value="COMPLETED">Completed</option>
+                <option value="NO_SHOW">No Show</option>
+                <option value="CANCELLED">Cancelled</option>
+              </select>
+            </div>
+          </div>
+          <div class="panel-body no-padding" id="staffAppointmentsTable"></div>
+        </div>
+
+        <!-- Donation Recording & History -->
+        <div class="dashboard-panel portal-view" data-staff-view="donations" id="donationsSection">
+          <div class="panel-header">
+            <h3><i class="fa-solid fa-hand-holding-medical text-primary"></i> Recorded Donations</h3>
+          </div>
+          <div class="panel-body no-padding" id="staffDonationsTable"></div>
+        </div>
+
+        <!-- Inventory & Quarantine Management -->
+        <div class="dashboard-panel portal-view" data-staff-view="inventory" id="inventorySection">
+          <div class="panel-header">
+            <h3><i class="fa-solid fa-boxes-stacked text-primary"></i> Inventory &amp; Quarantine Ledger</h3>
+            <div class="d-flex gap-2 align-items-center flex-wrap">
+              <select id="staffInventoryStatusFilter" class="form-select form-select-sm" style="width:auto;" aria-label="Filter inventory status">
+                <option value="">All Statuses</option>
+                <option value="QUARANTINE">Quarantine</option>
+                <option value="PENDING_SCREENING">Pending Screening</option>
+                <option value="AVAILABLE">Available</option>
+                <option value="RESERVED">Reserved</option>
+                <option value="EXPIRED">Expired</option>
+                <option value="DISCARDED">Discarded</option>
+              </select>
+            </div>
+          </div>
+          <div class="panel-body no-padding" id="staffInventoryTable"></div>
+        </div>
+
+        <!-- Blood Request Fulfillment -->
+        <div class="dashboard-panel portal-view" data-staff-view="requests" id="requestsSection">
+          <div class="panel-header">
+            <h3><i class="fa-solid fa-truck-medical text-primary"></i> Blood Requests Processing</h3>
+            <select id="staffRequestStatusFilter" class="form-select form-select-sm" style="width:auto;" aria-label="Filter blood requests">
+              <option value="">All Statuses</option>
+              <option value="PENDING">Pending</option>
+              <option value="APPROVED">Approved</option>
+              <option value="FULFILLED">Fulfilled</option>
+              <option value="REJECTED">Rejected</option>
+              <option value="CANCELLED">Cancelled</option>
+            </select>
+          </div>
+          <div class="panel-body no-padding" id="staffRequestsTable"></div>
+        </div>
+
+        <!-- Facility Donors Directory -->
+        <div class="dashboard-panel portal-view" data-staff-view="donors" id="donorsSection">
+          <div class="panel-header">
+            <h3><i class="fa-solid fa-users text-primary"></i> Facility Donors</h3>
+            <span class="text-muted small">Derived from facility appointments &amp; donations</span>
+          </div>
+          <div class="panel-body no-padding" id="staffDonorsTable"></div>
+        </div>
+
+        <!-- Operational Reports & Exports -->
+        <div class="dashboard-panel portal-view" data-staff-view="reports" id="reportsSection">
+          <div class="panel-header">
+            <h3><i class="fa-solid fa-file-csv text-primary"></i> Facility Reports &amp; Exports</h3>
+            <div class="d-flex gap-2 flex-wrap">
+              <button type="button" class="btn-blood-outline btn-sm" id="exportStaffInventoryCsvBtn">
+                <i class="fa-solid fa-download"></i> Export Inventory CSV
+              </button>
+              <button type="button" class="btn-blood-primary btn-sm" id="exportStaffRequestsCsvBtn">
+                <i class="fa-solid fa-download"></i> Export Requests CSV
+              </button>
+            </div>
+          </div>
+          <div class="panel-body" id="staffReportsSummary"></div>
+        </div>
+
+        <!-- Facility Profile & Staff Invitations (Visible to Blood Bank Managers) -->
+        <div class="dashboard-panel portal-view d-none" data-staff-view="team" id="teamSection">
+          <div class="panel-header">
+            <h3><i class="fa-solid fa-building-user text-primary"></i> Organization Profile &amp; Staff Invitations</h3>
+          </div>
+          <div class="panel-body">
+            <div class="row g-4">
+              <div class="col-12 col-lg-6">
+                <form id="staffOrgProfileForm">
+                  <div class="mb-2">
+                    <label for="staffOrgNameInput" class="form-label small fw-semibold">Facility Name</label>
+                    <input type="text" id="staffOrgNameInput" class="form-control form-control-sm" disabled readonly>
+                  </div>
+                  <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                      <label for="staffOrgPhoneInput" class="form-label small fw-semibold">Phone</label>
+                      <input type="tel" id="staffOrgPhoneInput" class="form-control form-control-sm" required>
+                    </div>
+                    <div class="col-md-6">
+                      <label for="staffOrgHoursInput" class="form-label small fw-semibold">Operating Hours</label>
+                      <input type="text" id="staffOrgHoursInput" class="form-control form-control-sm">
+                    </div>
+                  </div>
+                  <button type="submit" class="btn-blood-primary btn-sm" id="staffSaveOrgBtn">Save Facility Info</button>
+                </form>
+              </div>
+              <div class="col-12 col-lg-6">
+                <form id="staffInviteForm" class="d-flex gap-2 mb-3 flex-wrap">
+                  <input type="email" id="staffInviteEmail" class="form-control form-control-sm flex-fill" placeholder="staff@bloodbank.org" required>
+                  <select id="staffInviteRole" class="form-select form-select-sm" style="width:auto;" aria-label="Invited staff role">
+                    <option value="STAFF">STAFF</option>
+                    <option value="BLOOD_BANK">BLOOD_BANK (Manager)</option>
+                  </select>
+                  <button type="submit" class="btn-blood-primary btn-sm" id="staffInviteSubmitBtn">Invite</button>
+                </form>
+                <div id="staffInviteCreatedAlert" class="alert alert-success small d-none mb-2"></div>
+                <div id="staffTeamRosterContainer"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Operational Notifications -->
+        <div class="dashboard-panel portal-view" data-staff-view="notifications" id="notificationsSection">
+          <div class="panel-header">
+            <h3><i class="fa-regular fa-bell text-primary"></i> Notifications <span class="badge ms-1 obms-notif-count" style="display:none;background:var(--brand-primary);color:#fff;">0</span></h3>
+          </div>
+          <div class="panel-body no-padding" data-obms-notifications></div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Record Donation Modal -->
+  <div class="obms-modal-backdrop" id="recordDonationModal">
+    <div class="obms-modal-dialog">
+      <div class="obms-modal-header">
+        <h3><i class="fa-solid fa-droplet text-danger me-2"></i> Record Blood Donation</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('recordDonationModal')">&times;</button>
+      </div>
+      <form id="recordDonationForm">
+        <div class="obms-modal-body">
+          <div class="mb-3">
+            <label for="recDonBankId" class="form-label fw-semibold">Blood Bank <span class="text-danger">*</span></label>
+            <select id="recDonBankId" class="form-select" required></select>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label for="recDonDonorId" class="form-label fw-semibold">Donor User ID (Optional)</label>
+              <input type="text" id="recDonDonorId" class="form-control" placeholder="e.g. usr_... or leave blank for walk-in">
+            </div>
+            <div class="col-md-6">
+              <label for="recDonBloodGroup" class="form-label fw-semibold">Blood Group <span class="text-danger">*</span></label>
+              <select id="recDonBloodGroup" class="form-select" required>
+                <option value="">Select</option>
+                <option value="A+">A+</option><option value="A-">A-</option>
+                <option value="B+">B+</option><option value="B-">B-</option>
+                <option value="AB+">AB+</option><option value="AB-">AB-</option>
+                <option value="O+">O+</option><option value="O-">O-</option>
+              </select>
+            </div>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-md-4">
+              <label for="recDonComponent" class="form-label fw-semibold">Component</label>
+              <select id="recDonComponent" class="form-select">
+                <option value="WHOLE_BLOOD">Whole Blood</option>
+                <option value="RBC">Red Blood Cells</option>
+                <option value="PLASMA">Plasma</option>
+                <option value="PLATELETS">Platelets</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label for="recDonUnits" class="form-label fw-semibold">Units <span class="text-danger">*</span></label>
+              <input type="number" id="recDonUnits" class="form-control" value="1" min="1" max="5" required>
+            </div>
+            <div class="col-md-4">
+              <label for="recDonDate" class="form-label fw-semibold">Donation Date <span class="text-danger">*</span></label>
+              <input type="date" id="recDonDate" class="form-control" required>
+            </div>
+          </div>
+          <div class="mb-3">
+            <label for="recDonStatus" class="form-label fw-semibold">Initial Collection Status</label>
+            <select id="recDonStatus" class="form-select">
+              <option value="COLLECTED">Collected (Pending Lab Screening)</option>
+              <option value="PENDING_SCREENING">Pending Screening</option>
+              <option value="COMPLETED">Completed</option>
+            </select>
+          </div>
+          <div class="mb-0">
+            <label for="recDonNotes" class="form-label fw-semibold">Staff Notes</label>
+            <input type="text" id="recDonNotes" class="form-control" maxlength="500" placeholder="Collection bag/lot reference or screening remarks">
+          </div>
+        </div>
+        <div class="obms-modal-footer">
+          <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.closeModal('recordDonationModal')">Cancel</button>
+          <button type="submit" class="btn-blood-primary btn-sm" id="recDonSubmitBtn">Save Donation</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add Inventory Batch Modal -->
+  <div class="obms-modal-backdrop" id="addInventoryModal">
+    <div class="obms-modal-dialog">
+      <div class="obms-modal-header">
+        <h3><i class="fa-solid fa-boxes-stacked text-primary me-2"></i> Add Inventory Batch</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('addInventoryModal')">&times;</button>
+      </div>
+      <form id="addInventoryForm">
+        <div class="obms-modal-body">
+          <div class="alert alert-info py-2 small">
+            New inventory batches enter <strong>QUARANTINE</strong> automatically and cannot appear publicly until released via TTI screening clearance.
+          </div>
+          <div class="mb-3">
+            <label for="addInvBankId" class="form-label fw-semibold">Blood Bank <span class="text-danger">*</span></label>
+            <select id="addInvBankId" class="form-select" required></select>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-md-4">
+              <label for="addInvBloodGroup" class="form-label fw-semibold">Blood Group <span class="text-danger">*</span></label>
+              <select id="addInvBloodGroup" class="form-select" required>
+                <option value="">Select</option>
+                <option value="A+">A+</option><option value="A-">A-</option>
+                <option value="B+">B+</option><option value="B-">B-</option>
+                <option value="AB+">AB+</option><option value="AB-">AB-</option>
+                <option value="O+">O+</option><option value="O-">O-</option>
+              </select>
+            </div>
+            <div class="col-md-5">
+              <label for="addInvComponent" class="form-label fw-semibold">Component Type <span class="text-danger">*</span></label>
+              <select id="addInvComponent" class="form-select" required>
+                <option value="WHOLE BLOOD">Whole Blood</option>
+                <option value="RED BLOOD CELLS">Red Blood Cells</option>
+                <option value="PLATELETS">Platelets</option>
+                <option value="PLASMA">Plasma</option>
+              </select>
+            </div>
+            <div class="col-md-3">
+              <label for="addInvQuantity" class="form-label fw-semibold">Units <span class="text-danger">*</span></label>
+              <input type="number" id="addInvQuantity" class="form-control" value="1" min="1" max="500" required>
+            </div>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label for="addInvCollectedDate" class="form-label fw-semibold">Collected Date</label>
+              <input type="date" id="addInvCollectedDate" class="form-control">
+            </div>
+            <div class="col-md-6">
+              <label for="addInvExpiryDate" class="form-label fw-semibold">Expiry Date</label>
+              <input type="date" id="addInvExpiryDate" class="form-control">
+            </div>
+          </div>
+          <div class="mb-0">
+            <label for="addInvBatchNumber" class="form-label fw-semibold">Batch / Bag Number (Optional)</label>
+            <input type="text" id="addInvBatchNumber" class="form-control" maxlength="100" placeholder="e.g. BAG-2026-001">
+          </div>
+        </div>
+        <div class="obms-modal-footer">
+          <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.closeModal('addInventoryModal')">Cancel</button>
+          <button type="submit" class="btn-blood-primary btn-sm" id="addInvSubmitBtn">Add to Quarantine</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Quarantine Screening & Release Modal -->
+  <div class="obms-modal-backdrop" id="releaseInventoryModal">
+    <div class="obms-modal-dialog">
+      <div class="obms-modal-header">
+        <h3><i class="fa-solid fa-shield-halved text-success me-2"></i> Release Quarantined Batch</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('releaseInventoryModal')">&times;</button>
+      </div>
+      <form id="releaseInventoryForm">
+        <div class="obms-modal-body">
+          <input type="hidden" id="releaseInvId">
+          <div class="p-3 bg-light rounded border mb-3 small" id="releaseInvSummary">Loading batch info...</div>
+          <div class="alert alert-warning small">
+            <strong>Operational Compliance Notice:</strong> Only release batches after authorized laboratory TTI (HIV, HBV, HCV, Syphilis, Malaria) and ABO/Rh verification have passed offline according to licensed blood bank protocols.
+          </div>
+          <div class="mb-3">
+            <label for="releaseTtiStatus" class="form-label fw-semibold">TTI Screening Result <span class="text-danger">*</span></label>
+            <select id="releaseTtiStatus" class="form-select" required>
+              <option value="NEGATIVE">NEGATIVE (All TTI Tests Non-Reactive)</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label for="releaseScreeningNotes" class="form-label fw-semibold">Laboratory Reference / Screening Notes <span class="text-danger">*</span></label>
+            <input type="text" id="releaseScreeningNotes" class="form-control" required minlength="4" maxlength="500" placeholder="Lab register ID and authorized verifier reference">
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="releaseConfirmCheck" required>
+            <label class="form-check-label small fw-semibold" for="releaseConfirmCheck">
+              I confirm physical blood unit screening has passed and this batch is authorized to transition from QUARANTINE to AVAILABLE.
+            </label>
+          </div>
+        </div>
+        <div class="obms-modal-footer">
+          <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.closeModal('releaseInventoryModal')">Cancel</button>
+          <button type="submit" class="btn-blood-primary btn-sm" id="releaseInvSubmitBtn">Release to Available Stock</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Staff Request Coordination Modal -->
+  <div class="obms-modal-backdrop" id="staffReqCoordModal" role="dialog" aria-modal="true" aria-labelledby="staffReqCoordTitle" aria-hidden="true">
+    <div class="obms-modal-dialog" style="max-width:720px;">
+      <div class="obms-modal-header">
+        <h3 id="staffReqCoordTitle"><i class="fa-solid fa-truck-medical text-danger me-2"></i> Request Coordination &amp; Stock Check</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('staffReqCoordModal')" aria-label="Close modal">&times;</button>
+      </div>
+      <div class="obms-modal-body" id="staffReqCoordBody"></div>
+      <div class="obms-modal-footer">
+        <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.closeModal('staffReqCoordModal')">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Staff Appointment Detail & Reschedule Modal -->
+  <div class="obms-modal-backdrop" id="staffApptDetailModal" role="dialog" aria-modal="true" aria-labelledby="staffApptDetailTitle" aria-hidden="true">
+    <div class="obms-modal-dialog" style="max-width:600px;">
+      <div class="obms-modal-header">
+        <h3 id="staffApptDetailTitle"><i class="fa-solid fa-calendar-check text-primary me-2"></i> Appointment Details &amp; Reschedule</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('staffApptDetailModal')" aria-label="Close modal">&times;</button>
+      </div>
+      <div class="obms-modal-body" id="staffApptDetailBody"></div>
+      <div class="obms-modal-footer">
+        <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.closeModal('staffApptDetailModal')">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../assets/js/config.js?v=20261211"></script>
+  <script src="../assets/js/api.js?v=20261211"></script>
+  <script src="../assets/js/auth.js?v=20261211"></script>
+  <script src="../assets/js/main.js?v=20261211"></script>
+  <script src="../assets/js/staff.js?v=20261211"></script>
+</body>
+</html>

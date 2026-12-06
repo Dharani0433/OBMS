@@ -116,8 +116,16 @@ dist
 # DynamoDB Local files
 .dynamodb/
 
-# Firebase cache directory
+# Firebase cache, debug logs & emulator artifacts
 .firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+pubsub-debug.log*
+auth-debug.log*
+database-debug.log*
+emulator-data/
+firestore-emulator-data/
 
 # TernJS port file
 .tern-port
@@ -141,4 +149,29 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+# Secrets, Firebase credentials, ADC & private keys
 serviceAccountKey.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
+application_default_credentials.json
+*.pem
+*.p12
+*.pfx
+*.key
+
+# Encrypted backups, exports, temporary files & sensitive screenshots
+backups/
+db-backups/
+.obms-backups/
+*.enc.json
+*.bak
+*.dump
+obms-*backup*.json
+firestore-export*
+screenshots/
+screenshots.zip
+*-screenshot.*
+*.screenshot.*
+tmp/
+*.tmp

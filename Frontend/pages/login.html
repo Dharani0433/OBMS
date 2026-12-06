@@ -3,245 +3,352 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Login - OBMS | Online Blood Management System</title>
-  <meta name="description" content="Sign in to your OBMS account to access blood inventory, donation schedules, and emergency requests.">
+  <title>Sign In - OBMS | Online Blood Management System</title>
+  <meta name="description" content="Sign in to your OBMS portal to coordinate blood donations, requests, or blood bank inventory.">
+  <link rel="icon" type="image/x-icon" href="../favicon.ico">
 
-  <!-- Google Fonts Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-
-  <!-- Font Awesome Icons -->
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
-  <!-- Bootstrap 5 CSS -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-
-  <!-- Custom Stylesheets -->
-  <link rel="stylesheet" href="../assets/css/style.css">
-  <link rel="stylesheet" href="../assets/css/auth.css">
-  <link rel="stylesheet" href="../assets/css/responsive.css">
+  <link rel="stylesheet" href="../assets/css/style.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/auth.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261211">
 </head>
 <body>
+  <a href="#mainContent" class="skip-link">Skip to sign-in form</a>
 
-  <!-- Minimal Public Navbar -->
   <header class="obms-navbar">
     <div class="obms-container">
       <div class="nav-wrapper">
-        <a href="index.html" class="brand-logo">
-          <div class="brand-icon">
-            <i class="fa-solid fa-droplet"></i>
-          </div>
+        <a href="../index.html" class="brand-logo">
+          <span class="brand-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2.5C12 2.5 5 10.2 5 14.8C5 18.8 8.1 22 12 22C15.9 22 19 18.8 19 14.8C19 10.2 12 2.5 12 2.5Z" fill="white"/>
+            </svg>
+          </span>
           <div>
             <span>OBMS<span class="text-crimson">.</span></span>
             <span class="brand-tagline">Blood Management</span>
           </div>
         </a>
-
+        <ul class="nav-links-public" id="navLinksPublic">
+          <li><a href="../index.html">Home</a></li>
+          <li><a href="inventory.html">Blood Availability</a></li>
+          <li><a href="blood-banks.html">Blood Banks</a></li>
+          <li class="d-lg-none"><a href="register.html"><i class="fa-solid fa-user-plus me-1" aria-hidden="true"></i> Create Account</a></li>
+        </ul>
         <div class="nav-actions">
-          <span style="font-size: 0.875rem; color: var(--text-muted); display: none; @media(min-width:576px){display:inline;}">New to OBMS?</span>
           <a href="register.html" class="btn-blood-outline btn-sm">
-            <i class="fa-solid fa-user-plus"></i> Create Account
+            <i class="fa-solid fa-user-plus" aria-hidden="true"></i> Create Account
           </a>
         </div>
+        <button type="button" class="mobile-toggle-btn" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="navLinksPublic">
+          <i class="fa-solid fa-bars" aria-hidden="true"></i>
+        </button>
       </div>
     </div>
   </header>
 
-  <main class="auth-page">
-    <div class="auth-card-wrapper">
+  <main id="mainContent" class="auth-page">
+    <div class="auth-card-wrapper auth-card-minimal">
       <div class="auth-card">
         <div class="auth-header">
-          <div class="auth-icon-badge">
-            <i class="fa-solid fa-shield-halved"></i>
+          <div class="auth-brand-badge" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2.5C12 2.5 5 10.2 5 14.8C5 18.8 8.1 22 12 22C15.9 22 19 18.8 19 14.8C19 10.2 12 2.5 12 2.5Z" fill="white"/>
+            </svg>
           </div>
-          <h1>Welcome Back</h1>
-          <p>Sign in with your registered medical credentials</p>
+          <h1>OBMS</h1>
+          <p>Welcome back. Sign in to continue.</p>
         </div>
 
-        <!-- Alert Notification Box -->
-        <div class="auth-alert" id="loginAlertBox" role="alert">
-          <i class="fa-solid fa-circle-exclamation me-2"></i>
-          <span id="loginAlertMsg">Invalid credentials</span>
+        <div class="auth-alert" id="loginAlertBox" role="alert" aria-live="assertive">
+          <i class="fa-solid fa-circle-info me-2" aria-hidden="true"></i>
+          <span id="loginAlertMsg"></span>
+          <div class="mt-2" id="resendVerificationWrap" style="display:none;">
+            <button type="button" class="btn-blood-outline btn-sm" id="resendVerificationBtn">
+              <i class="fa-solid fa-envelope" aria-hidden="true"></i> Resend Verification Email
+            </button>
+            <a href="verify-email.html" class="text-brand-link small ms-2">Open Verification Screen &rarr;</a>
+          </div>
+          <div class="mt-2" id="retryAuthInitWrap" style="display:none;">
+            <button type="button" class="btn-blood-outline btn-sm" id="retryAuthInitBtn">
+              <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Retry Connection
+            </button>
+          </div>
         </div>
 
-        <!-- Login Form -->
         <form id="loginForm" novalidate>
-          <!-- Email Input -->
           <div class="obms-form-group">
             <label for="loginEmail" class="obms-form-label">
               <span>Email Address</span>
-              <span class="required-star">*</span>
+              <span class="required-star" aria-hidden="true">*</span>
             </label>
             <div class="input-with-icon">
-              <i class="fa-regular fa-envelope input-icon-prefix"></i>
-              <input 
-                type="email" 
-                id="loginEmail" 
-                class="obms-input" 
-                placeholder="name@healthcare.org" 
-                autocomplete="email"
-                required
-              >
+              <i class="fa-regular fa-envelope input-icon-prefix" aria-hidden="true"></i>
+              <input type="email" id="loginEmail" class="obms-input" placeholder="name@example.com" autocomplete="email" required>
             </div>
-            <div class="input-error-msg" id="emailError">Please enter a valid email address.</div>
+            <div class="input-error-msg">Please enter a valid email address.</div>
           </div>
 
-          <!-- Password Input -->
           <div class="obms-form-group">
-            <div class="obms-form-label">
+            <label for="loginPassword" class="obms-form-label">
               <span>Password</span>
-              <a href="forgot-password.html" style="font-size: 0.8rem; font-weight: 500;">Forgot Password?</a>
-            </div>
+              <span class="required-star" aria-hidden="true">*</span>
+            </label>
             <div class="input-with-icon">
-              <i class="fa-solid fa-lock input-icon-prefix"></i>
-              <input 
-                type="password" 
-                id="loginPassword" 
-                class="obms-input" 
-                placeholder="Enter your password" 
-                autocomplete="current-password"
-                required
-              >
-              <button type="button" class="password-toggle-btn" id="togglePasswordBtn" aria-label="Toggle password visibility">
-                <i class="fa-regular fa-eye" id="toggleEyeIcon"></i>
+              <i class="fa-solid fa-lock input-icon-prefix" aria-hidden="true"></i>
+              <input type="password" id="loginPassword" class="obms-input" placeholder="Enter your password" autocomplete="current-password" required style="padding-right:2.75rem;">
+              <button type="button" id="togglePasswordBtn" aria-label="Show password" style="position:absolute;right:0.85rem;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-muted);cursor:pointer;">
+                <i class="fa-regular fa-eye" aria-hidden="true"></i>
               </button>
             </div>
-            <div class="input-error-msg" id="passwordError">Password is required.</div>
+            <div class="input-error-msg">Password is required.</div>
           </div>
 
-          <!-- Remember Me Checkbox -->
-          <div class="d-flex justify-content-between align-items-center mb-4">
-            <label class="obms-checkbox-label">
-              <input type="checkbox" id="rememberMe">
-              <span>Remember me on this workstation</span>
+          <div class="auth-remember-row">
+            <label class="d-inline-flex align-items-center gap-2 mb-0" style="cursor:pointer;color:var(--text-secondary);">
+              <input type="checkbox" id="rememberMe" checked style="width:16px;height:16px;accent-color:#C1121F;">
+              <span>Remember me</span>
             </label>
+            <a href="forgot-password.html" class="text-brand-link" style="font-size:0.86rem;">Forgot Password?</a>
           </div>
 
-          <!-- Submit Button -->
-          <button type="submit" class="btn-blood-primary" id="loginSubmitBtn" style="width: 100%; justify-content: center; padding: 0.75rem;">
-            <i class="fa-solid fa-right-to-bracket"></i> Sign In to Account
+          <button type="submit" class="btn-blood-primary" id="loginSubmitBtn" style="width:100%;justify-content:center;padding:0.78rem;">
+            Sign In
           </button>
         </form>
 
-        <!-- Test Portal Shortcut Badges (Useful for QA & Evaluation) -->
-        <div style="margin-top: 1.5rem; padding: 0.85rem; background: var(--bg-body); border-radius: var(--radius-sm); border: 1px dashed var(--border-color); font-size: 0.8rem;">
-          <div style="color: var(--text-muted); font-weight: 600; margin-bottom: 0.4rem;">
-            <i class="fa-solid fa-flask-vial text-primary me-1"></i> Quick Test Profiles (Auto-fills credentials):
-          </div>
-          <div class="d-flex gap-2 flex-wrap">
-            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="fillTestUser('donor@obms.org')">
-              Donor
-            </button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="fillTestUser('recipient@obms.org')">
-              Recipient
-            </button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="fillTestUser('admin@obms.org')">
-              Admin
-            </button>
-          </div>
-        </div>
-
         <div class="auth-footer">
-          Don't have an OBMS account? <a href="register.html">Register as a Donor or Recipient</a>
+          Don't have an account? <a href="register.html">Register</a>
         </div>
       </div>
     </div>
   </main>
 
-  <!-- Scripts -->
-  <script src="../assets/js/api.js"></script>
-  <script src="../assets/js/auth.js"></script>
-  <script src="../assets/js/main.js"></script>
+  <script src="../assets/js/config.js?v=20261211"></script>
+  <script src="../assets/js/api.js?v=20261211"></script>
+  <script src="../assets/js/auth.js?v=20261211"></script>
+  <script src="../assets/js/main.js?v=20261211"></script>
   <script>
-    // Quick Demo autofill helper
-    function fillTestUser(email) {
-      document.getElementById('loginEmail').value = email;
-      document.getElementById('loginPassword').value = 'TestPass@123';
-      window.OBMS_UI.ValidationUtils.clearAllErrors(document.getElementById('loginForm'));
-    }
-
-    document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('DOMContentLoaded', async () => {
       const form = document.getElementById('loginForm');
       const emailInput = document.getElementById('loginEmail');
-      const passwordInput = document.getElementById('loginPassword');
-      const toggleBtn = document.getElementById('togglePasswordBtn');
-      const toggleEye = document.getElementById('toggleEyeIcon');
+      const passInput = document.getElementById('loginPassword');
+      const rememberInput = document.getElementById('rememberMe');
       const alertBox = document.getElementById('loginAlertBox');
       const alertMsg = document.getElementById('loginAlertMsg');
+      const resendWrap = document.getElementById('resendVerificationWrap');
+      const resendBtn = document.getElementById('resendVerificationBtn');
+      const retryAuthInitWrap = document.getElementById('retryAuthInitWrap');
+      const retryAuthInitBtn = document.getElementById('retryAuthInitBtn');
       const submitBtn = document.getElementById('loginSubmitBtn');
+      const togglePassBtn = document.getElementById('togglePasswordBtn');
 
-      // Password Toggle
-      toggleBtn.addEventListener('click', () => {
-        const isPassword = passwordInput.getAttribute('type') === 'password';
-        passwordInput.setAttribute('type', isPassword ? 'text' : 'password');
-        toggleEye.className = isPassword ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye';
+      let unverifiedFirebaseUser = null;
+      let authConfig = null;
+      let authInitError = null;
+      let authInitReady = false;
+
+      if (rememberInput && typeof window.OBMS_AUTH.getRememberPreference === 'function') {
+        rememberInput.checked = window.OBMS_AUTH.getRememberPreference();
+      }
+
+      const showAlert = (msg, type = 'error', allowResend = false, allowRetryInit = false) => {
+        alertBox.className = `auth-alert auth-alert-${type}`;
+        alertMsg.textContent = msg;
+        resendWrap.style.display = allowResend ? 'block' : 'none';
+        retryAuthInitWrap.style.display = allowRetryInit ? 'block' : 'none';
+        alertBox.style.display = 'block';
+        if (window.OBMS_UI && typeof window.OBMS_UI.announceStatus === 'function') {
+          window.OBMS_UI.announceStatus(msg, type === 'error' ? 'assertive' : 'polite');
+        }
+      };
+
+      const ensureAuthInitialized = async () => {
+        authInitError = null;
+        authInitReady = false;
+        retryAuthInitWrap.style.display = 'none';
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Connecting...';
+        try {
+          authConfig = await window.OBMS_AUTH.initFirebaseAuthIfEnabled();
+          authInitReady = true;
+          return true;
+        } catch (err) {
+          authInitError = err;
+          showAlert(
+            (err && err.message) || 'Authentication service initialization failed. Please retry.',
+            'error',
+            false,
+            true
+          );
+          return false;
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = 'Sign In';
+        }
+      };
+
+      const urlParams = new URLSearchParams(window.location.search);
+      const rawReturnUrl = urlParams.get('returnUrl');
+      const safeReturnUrl = rawReturnUrl
+        ? window.OBMS_AUTH.validateReturnUrl(rawReturnUrl, null, window.location.origin, { ignoreRoleCheck: true })
+        : null;
+      if (safeReturnUrl) {
+        document.querySelectorAll('a[href="register.html"]').forEach((a) => {
+          a.href = `register.html?returnUrl=${encodeURIComponent(rawReturnUrl)}`;
+        });
+      }
+      const reason = urlParams.get('reason');
+      if (reason === 'session_expired') {
+        showAlert('Your session expired for security reasons. Please sign in again.', 'info');
+      } else if (urlParams.get('verified') === '1') {
+        showAlert('Email verified successfully. Please sign in to access your portal.', 'success');
+      } else if (urlParams.get('registered') === '1') {
+        showAlert('Account created successfully. Sign in below.', 'success');
+      }
+
+      const authInitPromise = ensureAuthInitialized();
+
+      if (window.OBMS_AUTH.isAuthenticated()) {
+        const user = window.OBMS_AUTH.getCurrentUser();
+        window.OBMS_AUTH.redirectByRole(user.role, rawReturnUrl);
+        return;
+      }
+
+      retryAuthInitBtn.addEventListener('click', async () => {
+        retryAuthInitBtn.disabled = true;
+        await ensureAuthInitialized();
+        retryAuthInitBtn.disabled = false;
       });
 
-      // Live validation clearing
-      emailInput.addEventListener('input', () => window.OBMS_UI.ValidationUtils.clearError(emailInput));
-      passwordInput.addEventListener('input', () => window.OBMS_UI.ValidationUtils.clearError(passwordInput));
+      togglePassBtn.addEventListener('click', () => {
+        const isPassword = passInput.type === 'password';
+        passInput.type = isPassword ? 'text' : 'password';
+        togglePassBtn.setAttribute('aria-label', isPassword ? 'Hide password' : 'Show password');
+        togglePassBtn.innerHTML = isPassword
+          ? '<i class="fa-regular fa-eye-slash" aria-hidden="true"></i>'
+          : '<i class="fa-regular fa-eye" aria-hidden="true"></i>';
+      });
 
-      // Form Submit
+      resendBtn.addEventListener('click', async () => {
+        if (!unverifiedFirebaseUser) return;
+        resendBtn.disabled = true;
+        resendBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Sending...';
+        try {
+          await unverifiedFirebaseUser.sendEmailVerification();
+          showAlert('Verification email sent. Check your inbox and spam folder before signing in again.', 'success');
+        } catch (err) {
+          showAlert(window.OBMS_AUTH.formatFirebaseAuthError(err, 'Failed to resend verification email.'), 'error', true);
+        } finally {
+          resendBtn.disabled = false;
+          resendBtn.innerHTML = '<i class="fa-solid fa-envelope" aria-hidden="true"></i> Resend Verification Email';
+        }
+      });
+
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         window.OBMS_UI.ValidationUtils.clearAllErrors(form);
-        alertBox.className = 'auth-alert';
+        alertBox.style.display = 'none';
+        resendWrap.style.display = 'none';
+        unverifiedFirebaseUser = null;
 
-        let isValid = true;
         const email = emailInput.value.trim();
-        const password = passwordInput.value;
+        const password = passInput.value;
+        const rememberMe = Boolean(rememberInput && rememberInput.checked);
+        let valid = true;
 
-        if (!email) {
-          window.OBMS_UI.ValidationUtils.showError(emailInput, 'Email address is required.');
-          isValid = false;
-        } else if (!window.OBMS_UI.ValidationUtils.validateEmail(email)) {
-          window.OBMS_UI.ValidationUtils.showError(emailInput, 'Please enter a valid email format.');
-          isValid = false;
+        if (!window.OBMS_UI.ValidationUtils.validateEmail(email)) {
+          window.OBMS_UI.ValidationUtils.showError(emailInput, 'Please enter a valid email address.');
+          valid = false;
         }
-
         if (!password) {
-          window.OBMS_UI.ValidationUtils.showError(passwordInput, 'Password is required.');
-          isValid = false;
+          window.OBMS_UI.ValidationUtils.showError(passInput, 'Please enter your password.');
+          valid = false;
         }
+        if (!valid) return;
 
-        if (!isValid) return;
-
-        // Loading State
         submitBtn.disabled = true;
-        const originalContent = submitBtn.innerHTML;
-        submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Authenticating...';
+        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Signing in securely...';
 
         try {
-          // Calling POST /api/auth/login via api.js
-          const response = await window.OBMS_API.login({
-            email,
-            password
-          });
+          if (!authInitReady) {
+            await authInitPromise;
+          }
+          if (!authInitReady || !authConfig) {
+            throw authInitError || new Error('Authentication service initialization failed. Please retry connection.');
+          }
 
-          // Save Session
-          const token = response.token || (response.data && response.data.token) || 'obms-dev-token';
-          const user = response.user || (response.data && response.data.user) || {
-            name: email.split('@')[0],
-            email,
-            role: email.includes('admin') ? 'ADMIN' : email.includes('recipient') ? 'RECIPIENT' : 'DONOR',
-            bloodGroup: 'O+'
-          };
+          await window.OBMS_AUTH.applyAuthPersistence(rememberMe);
 
-          window.OBMS_AUTH.setToken(token);
-          window.OBMS_AUTH.setCurrentUser(user);
+          let loggedInUser = null;
+          let activeToken = null;
 
-          // Success Alert
-          alertBox.className = 'auth-alert auth-alert-success show';
-          alertMsg.textContent = 'Login successful! Redirecting to your healthcare portal...';
+          if (authConfig.firebaseAuthEnabled) {
+            const fbAuth = window.OBMS_AUTH.getFirebaseAuth();
+            if (!fbAuth) {
+              throw new Error('Firebase Auth SDK failed to initialize.');
+            }
 
-          setTimeout(() => {
-            window.OBMS_AUTH.redirectByRole();
-          }, 800);
-        } catch (error) {
-          alertBox.className = 'auth-alert auth-alert-error show';
-          alertMsg.textContent = error.message || 'Login failed. Please verify your email and password.';
+            let cred;
+            try {
+              cred = await fbAuth.signInWithEmailAndPassword(email, password);
+            } catch (fbErr) {
+              throw new Error(window.OBMS_AUTH.formatFirebaseAuthError(fbErr, 'Authentication failed.'));
+            }
+
+            if (!cred.user.emailVerified) {
+              unverifiedFirebaseUser = cred.user;
+              const idTok = await cred.user.getIdToken();
+              window.OBMS_AUTH.setToken(idTok);
+              window.OBMS_AUTH.setPendingVerificationContext({
+                email: cred.user.email,
+                name: cred.user.displayName || '',
+                returnUrl: safeReturnUrl
+              });
+              if (safeReturnUrl) {
+                document.querySelectorAll('a[href="verify-email.html"]').forEach((lnk) => {
+                  lnk.href = `verify-email.html?returnUrl=${encodeURIComponent(rawReturnUrl)}`;
+                });
+              }
+              showAlert(
+                'Your email address has not been verified yet. Check your inbox or verify with a code.',
+                'error',
+                true
+              );
+              submitBtn.disabled = false;
+              submitBtn.innerHTML = 'Sign In';
+              return;
+            }
+
+            const idToken = await cred.user.getIdToken(true);
+            window.OBMS_AUTH.setToken(idToken);
+            const syncRes = await window.OBMS_API.firebaseSync({ name: cred.user.displayName || undefined });
+            loggedInUser = (syncRes && syncRes.user) || syncRes;
+            activeToken = idToken;
+          } else {
+            const res = await window.OBMS_API.login({ email, password });
+            activeToken = res.token || (res.data && res.data.token);
+            loggedInUser = res.user || (res.data && res.data.user);
+            if (!activeToken || !loggedInUser) {
+              throw new Error('Invalid authentication response from server.');
+            }
+          }
+
+          window.OBMS_AUTH.setToken(activeToken);
+          window.OBMS_AUTH.setCurrentUser(loggedInUser);
+          window.OBMS_UI.showToast('Signed in successfully!', 'success');
+          window.OBMS_AUTH.redirectByRole(loggedInUser.role, rawReturnUrl);
+        } catch (err) {
+          const allowRetry = Boolean(authInitError || !authInitReady);
+          showAlert((err && err.message) || 'Invalid credentials or server error.', 'error', false, allowRetry);
           submitBtn.disabled = false;
-          submitBtn.innerHTML = originalContent;
+          submitBtn.innerHTML = 'Sign In';
         }
       });
     });

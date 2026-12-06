@@ -1,24 +1,24 @@
 const donationService = require('../services/donationService');
 const { sendSuccess, sendCreated, sendBadRequest, sendForbidden } = require('../utils/response');
+const { ROLES, isPublicRole, isAuthorizedForBloodBank } = require('../middleware/roleMiddleware');
 
-/**
- * Create a new blood donation
- */
 const createDonation = async (req, res, next) => {
   try {
     let donorId = req.body.donor_id || req.body.donorId;
 
-    // If caller is DONOR, enforce donorId to match their own authenticated account
-    if (req.user.role === 'DONOR') {
+    if (isPublicRole(req.user.role)) {
       donorId = String(req.user.id);
     } else if (!donorId) {
       return sendBadRequest(res, 'donorId is required when creating a donation as staff/admin');
     }
 
-    const donation = await donationService.createDonation({
-      ...req.body,
-      donorId: String(donorId)
-    });
+    const donation = await donationService.createDonation(
+      {
+        ...req.body,
+        donorId: String(donorId)
+      },
+      req.user
+    );
 
     return sendCreated(res, 'Donation registered successfully', donation);
   } catch (error) {
@@ -26,16 +26,17 @@ const createDonation = async (req, res, next) => {
   }
 };
 
-/**
- * Get all donations (filtered by role permissions)
- */
 const getDonations = async (req, res, next) => {
   try {
     const filters = { ...req.query };
 
-    // Donors only see their own donations
-    if (req.user.role === 'DONOR') {
+    if (isPublicRole(req.user.role)) {
       filters.donorId = String(req.user.id);
+    } else if (req.user.role === ROLES.STAFF || req.user.role === ROLES.BLOOD_BANK) {
+      if (!req.user.bloodBankId) {
+        return sendForbidden(res, 'Staff account is not assigned to a blood bank.');
+      }
+      filters.bloodBankId = String(req.user.bloodBankId);
     }
 
     const donations = await donationService.getDonations(filters);
@@ -45,19 +46,19 @@ const getDonations = async (req, res, next) => {
   }
 };
 
-/**
- * Get donation by ID
- */
 const getDonationById = async (req, res, next) => {
   try {
     const { id } = req.params;
     const donation = await donationService.getDonationById(id);
 
-    // If caller is DONOR, verify ownership
-    if (req.user.role === 'DONOR') {
+    if (isPublicRole(req.user.role)) {
       const userUid = String(req.user.id);
       if (String(donation.donorId) !== userUid && String(donation.donor_id) !== userUid) {
         return sendForbidden(res, 'You are not authorized to view this donation');
+      }
+    } else if (req.user.role === ROLES.STAFF || req.user.role === ROLES.BLOOD_BANK) {
+      if (!isAuthorizedForBloodBank(req.user, donation.bloodBankId)) {
+        return sendForbidden(res, 'You are not authorized to view donations for this blood bank');
       }
     }
 
@@ -67,14 +68,10 @@ const getDonationById = async (req, res, next) => {
   }
 };
 
-/**
- * Update donation (status, units, notes)
- * Marking COMPLETED triggers inventory addition transaction
- */
 const updateDonation = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const updated = await donationService.updateDonation(id, req.body);
+    const updated = await donationService.updateDonation(id, req.body, req.user);
     return sendSuccess(res, 'Donation updated successfully', updated);
   } catch (error) {
     next(error);

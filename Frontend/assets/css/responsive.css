@@ -10,7 +10,7 @@
   }
 
   .hero-title {
-    font-size: 3.25rem;
+    font-size: 2.95rem;
   }
 
   .stat-value {
@@ -18,8 +18,39 @@
   }
 }
 
-/* Desktop & Laptop (1024px - 1439px) */
+/* Desktop & Laptop (992px - 1200px) */
 @media (max-width: 1200px) {
+  .obms-container {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .nav-links-public {
+    gap: 0.65rem;
+  }
+
+  .nav-links-public a {
+    font-size: 0.83rem;
+  }
+
+  .brand-logo {
+    font-size: 1.2rem;
+    gap: 0.5rem;
+  }
+
+  .brand-logo .brand-tagline {
+    display: none;
+  }
+
+  .nav-actions {
+    gap: 0.45rem;
+  }
+
+  .nav-actions .btn-sm {
+    padding: 0.35rem 0.65rem;
+    font-size: 0.8rem;
+  }
+
   .hero-grid {
     gap: 2rem;
   }
@@ -85,12 +116,15 @@
     margin: 0 auto;
   }
 
-  /* Stats Grid */
+  /* Stats, Pathways & Features Grid */
   .stats-grid {
     grid-template-columns: repeat(2, 1fr);
   }
 
-  /* Features Grid */
+  .pathways-grid {
+    grid-template-columns: 1fr;
+  }
+
   .features-grid {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -131,7 +165,10 @@
   }
 
   .topbar-search {
-    width: 220px;
+    width: auto;
+    flex: 1 1 200px;
+    min-width: 200px;
+    max-width: none;
   }
 
   .sidebar-backdrop {
@@ -184,9 +221,49 @@
     text-align: center;
   }
 
-  /* Auth Forms on Mobile */
+  /* Auth Forms & Narrow Header Fit on Mobile */
+  .obms-container {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .obms-navbar .nav-wrapper {
+    gap: 0.5rem;
+  }
+
+  .obms-navbar .brand-logo {
+    gap: 0.5rem;
+    font-size: 1.2rem;
+    min-width: 0;
+  }
+
+  .obms-navbar .brand-logo .brand-icon {
+    width: 32px;
+    height: 32px;
+    font-size: 0.95rem;
+    flex-shrink: 0;
+  }
+
+  .obms-navbar .brand-tagline {
+    display: none;
+  }
+
+  .obms-navbar .nav-actions {
+    gap: 0.35rem;
+  }
+
+  .obms-navbar .nav-actions .btn-sm {
+    padding: 0.3rem 0.52rem;
+    font-size: 0.76rem;
+    gap: 0.3rem;
+  }
+
+  .auth-page {
+    padding: 1.25rem 0.85rem 2rem;
+  }
+
   .auth-card {
-    padding: 1.5rem;
+    padding: 1.35rem 1.15rem;
   }
 
   .role-selector-grid {
@@ -257,7 +334,8 @@
   }
 
   .hero-actions .btn-blood-primary,
-  .hero-actions .btn-blood-outline {
+  .hero-actions .btn-blood-outline,
+  .hero-actions .btn-neutral-secondary {
     width: 100%;
     justify-content: center;
   }

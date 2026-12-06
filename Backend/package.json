@@ -6,7 +6,10 @@
   "scripts": {
     "start": "node src/app.js",
     "dev": "nodemon src/app.js",
-    "test": "node --test tests/**/*.test.js",
+    "test": "node scripts/runBackendTests.js",
+    "test:e2e": "node --test tests/e2e/obmsBrowserE2E.mjs",
+    "test:emulator": "npx --yes firebase-tools emulators:exec --config ../firebase.json --project demo-obms-local --only firestore,auth \"node --test --test-concurrency=1 tests/emulator/*.test.mjs\"",
+    "test:restore": "node scripts/testEmulatorRestore.js",
     "seed": "node scripts/seed.js"
   },
   "keywords": [
@@ -14,19 +17,21 @@
     "blood-management",
     "express",
     "rest-api",
-    "mysql"
+    "firestore"
   ],
   "author": "OBMS Team",
   "license": "ISC",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "dependencies": {
-    "bcrypt": "^5.1.1",
+    "bcrypt": "^6.0.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "express-validator": "^7.2.1",
     "firebase-admin": "^14.5.0",
-    "jsonwebtoken": "^9.0.2",
-    "mysql2": "^3.12.0"
+    "jsonwebtoken": "^9.0.2"
   },
   "devDependencies": {
     "nodemon": "^3.1.9",

@@ -4,40 +4,30 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Request Blood - OBMS | Online Blood Management System</title>
-  <meta name="description" content="Submit an official blood component request for hospital patients and emergencies.">
+  <meta name="description" content="Submit a blood component request for hospital patients.">
 
-  <!-- Google Fonts Inter -->
+  <link rel="icon" type="image/x-icon" href="../favicon.ico">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-
-  <!-- Font Awesome Icons -->
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
-  <!-- Bootstrap 5 CSS -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-
-  <!-- Custom Stylesheets -->
-  <link rel="stylesheet" href="../assets/css/style.css">
-  <link rel="stylesheet" href="../assets/css/auth.css">
-  <link rel="stylesheet" href="../assets/css/dashboard.css">
-  <link rel="stylesheet" href="../assets/css/responsive.css">
+  <link rel="stylesheet" href="../assets/css/style.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/dashboard.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261211">
 </head>
-<body>
+<body class="portal-shell">
 
-  <!-- Backdrop for Mobile Sidebar Drawer -->
   <div class="sidebar-backdrop"></div>
 
   <div class="dashboard-layout">
-    <!-- SIDEBAR -->
     <aside class="dashboard-sidebar">
       <div class="sidebar-brand">
-        <a href="index.html" class="brand-logo">
-          <div class="brand-icon">
-            <i class="fa-solid fa-droplet"></i>
-          </div>
+        <a href="../index.html" class="brand-logo">
+          <div class="brand-icon"><i class="fa-solid fa-droplet"></i></div>
           <div>
             <span>OBMS<span class="text-crimson">.</span></span>
-            <span class="brand-tagline">Clinical Desk</span>
+            <span class="brand-tagline">Requisitions</span>
           </div>
         </a>
       </div>
@@ -45,77 +35,50 @@
       <div class="sidebar-content">
         <div class="sidebar-section-title">Navigation</div>
         <ul class="sidebar-menu">
-          <li>
-            <a href="dashboard.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-gauge-high"></i><span>Dashboard</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="donor.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-hand-holding-heart"></i><span>Donor Portal</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="recipient.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-hospital-user"></i><span>Recipient Portal</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="blood-request.html" class="sidebar-link active">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-truck-medical"></i><span>Blood Requests</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="donation.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-calendar-check"></i><span>Donations</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="inventory.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-boxes-stacked"></i><span>Blood Availability</span></span>
-            </a>
-          </li>
-          <li>
-            <a href="blood-banks.html" class="sidebar-link">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-hospital"></i><span>Blood Banks</span></span>
-            </a>
-          </li>
+          <li><a href="dashboard.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-gauge-high"></i><span>Dashboard</span></span></a></li>
+          <li><a href="hospital.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-hospital-user"></i><span>Hospital Portal</span></span></a></li>
+          <li><a href="donation.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-hand-holding-heart"></i><span>Donate Blood</span></span></a></li>
+          <li><a href="blood-request.html" class="sidebar-link active"><span class="sidebar-link-inner"><i class="fa-solid fa-notes-medical"></i><span>Request Blood</span></span></a></li>
+          <li><a href="inventory.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-boxes-stacked"></i><span>Blood Availability</span></span></a></li>
+          <li><a href="blood-banks.html" class="sidebar-link"><span class="sidebar-link-inner"><i class="fa-solid fa-hospital"></i><span>Blood Banks</span></span></a></li>
         </ul>
 
         <div class="sidebar-section-title">Account</div>
         <ul class="sidebar-menu">
           <li>
-            <a href="#" class="sidebar-link text-danger" onclick="window.OBMS_AUTH.logout(); return false;">
-              <span class="sidebar-link-inner"><i class="fa-solid fa-arrow-right-from-bracket text-danger"></i><span class="text-danger">Logout</span></span>
-            </a>
+            <button type="button" class="sidebar-link" data-obms-signout="true" style="width:100%;background:none;border:none;text-align:left;">
+              <span class="sidebar-link-inner"><i class="fa-solid fa-arrow-right-from-bracket" style="color:var(--brand-primary);"></i><span style="color:var(--brand-primary);font-weight:600;">Sign Out</span></span>
+            </button>
           </li>
         </ul>
       </div>
 
       <div class="sidebar-footer">
-        <div class="sidebar-user-card">
-          <div class="sidebar-user-avatar user-display-avatar">U</div>
-          <div class="sidebar-user-info">
-            <h5 class="sidebar-user-name user-display-name">Hospital Staff</h5>
-            <p class="sidebar-user-role user-display-role">Verified Caregiver</p>
+        <div class="sidebar-footer-row">
+          <div class="sidebar-user-card" style="min-width:0;flex:1;">
+            <div class="sidebar-user-avatar user-display-avatar">U</div>
+            <div class="sidebar-user-info">
+              <h5 class="sidebar-user-name user-display-name">OBMS Member</h5>
+              <p class="sidebar-user-role user-display-role">USER</p>
+            </div>
           </div>
+          <button type="button" class="sidebar-footer-logout" data-obms-signout="true" title="Sign Out" aria-label="Sign Out">
+            <i class="fa-solid fa-arrow-right-from-bracket"></i>
+          </button>
         </div>
       </div>
     </aside>
 
-    <!-- MAIN BODY -->
     <div class="dashboard-main">
       <header class="dashboard-topbar">
         <div class="topbar-left">
-          <button class="btn btn-sm btn-outline-secondary d-lg-none" id="sidebarToggle" aria-label="Toggle navigation drawer">
+          <button type="button" class="topbar-icon-btn d-lg-none" id="sidebarToggle" aria-label="Toggle navigation drawer">
             <i class="fa-solid fa-bars"></i>
           </button>
-          <h4 class="mb-0 fw-bold">Official Blood Request Requisition</h4>
+          <h4 class="topbar-title">Blood Component Requisition</h4>
         </div>
         <div class="topbar-right">
-          <a href="inventory.html" class="btn-blood-ghost btn-sm">
-            <i class="fa-solid fa-magnifying-glass"></i> Check Stock First
-          </a>
+          <a href="inventory.html" class="btn-blood-ghost btn-sm"><i class="fa-solid fa-magnifying-glass"></i> Check Availability</a>
         </div>
       </header>
 
@@ -126,170 +89,167 @@
               <div class="panel-header">
                 <div>
                   <h3 class="mb-1"><i class="fa-solid fa-file-medical text-primary"></i> Blood Requirement Form</h3>
-                  <p class="text-muted small mb-0">Fill out patient hospital requirements for automated bank matching.</p>
+                  <p class="text-muted small mb-0">Requests require review and cross-matching confirmation by authorized blood bank personnel.</p>
                 </div>
-                <span class="badge-blood badge-status-available">Standard & Emergency</span>
               </div>
 
               <div class="panel-body">
-                <!-- Notification Alert -->
+                <div id="bloodRequestConfirmationCard" class="obms-confirm-card mb-4" style="display:none;" role="status" aria-live="polite">
+                  <div class="obms-confirm-icon"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i></div>
+                  <h3 class="h5 fw-bold mb-1">Blood Request Submitted</h3>
+                  <p class="small text-secondary mb-3">Your blood requisition is queued for verified blood bank operator review.</p>
+                  <div class="row g-2 text-start mx-auto mb-3 p-3 rounded-3" style="max-width:520px;background:#F8FAFC;border:1px solid #E2E8F0;font-size:0.86rem;">
+                    <div class="col-6"><span class="text-muted d-block">Request Reference</span><strong id="reqConfirmId" class="font-monospace">—</strong></div>
+                    <div class="col-6"><span class="text-muted d-block">Blood Component</span><strong id="reqConfirmSpec">—</strong></div>
+                    <div class="col-6"><span class="text-muted d-block">Hospital</span><strong id="reqConfirmHospital">—</strong></div>
+                    <div class="col-6"><span class="text-muted d-block">Urgency Level</span><strong id="reqConfirmUrgency">—</strong></div>
+                  </div>
+                  <div class="d-flex gap-2 justify-content-center flex-wrap">
+                    <a href="dashboard.html" class="btn-blood-primary btn-sm" id="reqConfirmPortalBtn">Track in My Dashboard &rarr;</a>
+                    <button type="button" class="btn-blood-outline btn-sm" id="reqConfirmAnotherBtn">Submit Another Request</button>
+                  </div>
+                </div>
+
                 <div class="auth-alert" id="reqAlertBox" role="alert">
                   <i class="fa-solid fa-circle-info me-2"></i>
                   <span id="reqAlertMsg"></span>
                 </div>
 
                 <form id="bloodRequestForm" novalidate>
-                  <!-- Clinical Urgency Selection -->
                   <div class="mb-4">
-                    <label class="obms-form-label">
-                      <span>Clinical Urgency Level</span>
-                      <span class="required-star">*</span>
-                    </label>
-                    <div class="row g-2">
-                      <div class="col-md-4">
-                        <label class="w-100 p-3 border rounded text-center cursor-pointer" id="urgencyNormalWrap" style="background:var(--bg-body); cursor:pointer;">
-                          <input type="radio" name="urgency" value="NORMAL" checked style="accent-color:var(--primary-color);">
-                          <div class="fw-bold mt-1">NORMAL</div>
-                          <div class="text-muted small">Standard surgery (24-48 hrs)</div>
+                    <div class="obms-form-label" id="urgencyGroupLabel"><span>Clinical Urgency Level</span><span class="required-star">*</span></div>
+                    <div class="row g-2" role="radiogroup" aria-labelledby="urgencyGroupLabel">
+                      <div class="col-6 col-md-3">
+                        <label class="urgency-pill-card">
+                          <input type="radio" name="urgency" value="LOW">
+                          <div class="fw-bold mt-1">LOW</div>
+                          <div class="text-muted small">Scheduled</div>
                         </label>
                       </div>
-                      <div class="col-md-4">
-                        <label class="w-100 p-3 border rounded text-center cursor-pointer" id="urgencyUrgentWrap" style="background:var(--bg-body); cursor:pointer;">
-                          <input type="radio" name="urgency" value="URGENT" style="accent-color:var(--primary-color);">
-                          <div class="fw-bold text-warning mt-1">URGENT</div>
-                          <div class="text-muted small">Needed within 6-12 hours</div>
+                      <div class="col-6 col-md-3">
+                        <label class="urgency-pill-card">
+                          <input type="radio" name="urgency" value="MEDIUM" checked>
+                          <div class="fw-bold mt-1">MEDIUM</div>
+                          <div class="text-muted small">24–48 hrs</div>
                         </label>
                       </div>
-                      <div class="col-md-4">
-                        <label class="w-100 p-3 border rounded text-center cursor-pointer border-danger" id="urgencyEmergencyWrap" style="background:#fff5f5; cursor:pointer;">
-                          <input type="radio" name="urgency" value="EMERGENCY" style="accent-color:#ef4444;">
-                          <div class="fw-bold text-danger mt-1"><i class="fa-solid fa-truck-medical"></i> EMERGENCY</div>
-                          <div class="text-danger small">Immediate dispatch (<2 hrs)</div>
+                      <div class="col-6 col-md-3">
+                        <label class="urgency-pill-card">
+                          <input type="radio" name="urgency" value="HIGH">
+                          <div class="fw-bold text-warning mt-1">HIGH</div>
+                          <div class="text-muted small">Urgent (6–12 hrs)</div>
+                        </label>
+                      </div>
+                      <div class="col-6 col-md-3">
+                        <label class="urgency-pill-card">
+                          <input type="radio" name="urgency" value="CRITICAL">
+                          <div class="fw-bold text-danger mt-1">CRITICAL</div>
+                          <div class="text-danger small">Immediate</div>
                         </label>
                       </div>
                     </div>
                   </div>
 
-                  <!-- Blood Group & Component -->
                   <div class="row g-3 mb-3">
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                       <div class="obms-form-group">
-                        <label for="reqBloodGroup" class="obms-form-label">
-                          <span>Blood Group Required</span>
-                          <span class="required-star">*</span>
-                        </label>
+                        <label for="reqBloodGroup" class="obms-form-label"><span>Blood Group</span><span class="required-star">*</span></label>
                         <select id="reqBloodGroup" class="obms-input no-prefix" required style="cursor:pointer;">
-                          <option value="">Select Blood Group</option>
-                          <option value="A+">A+</option>
-                          <option value="A-">A-</option>
-                          <option value="B+">B+</option>
-                          <option value="B-">B-</option>
-                          <option value="AB+">AB+</option>
-                          <option value="AB-">AB-</option>
-                          <option value="O+">O+</option>
-                          <option value="O-">O-</option>
+                          <option value="">Select</option>
+                          <option value="A+">A+</option><option value="A-">A-</option>
+                          <option value="B+">B+</option><option value="B-">B-</option>
+                          <option value="AB+">AB+</option><option value="AB-">AB-</option>
+                          <option value="O+">O+</option><option value="O-">O-</option>
                         </select>
-                        <div class="input-error-msg" id="reqGroupError">Blood group is required.</div>
+                        <div class="input-error-msg">Blood group is required.</div>
                       </div>
                     </div>
 
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                       <div class="obms-form-group">
-                        <label for="reqComponent" class="obms-form-label">
-                          <span>Blood Component</span>
-                          <span class="required-star">*</span>
-                        </label>
+                        <label for="reqComponent" class="obms-form-label"><span>Component</span><span class="required-star">*</span></label>
                         <select id="reqComponent" class="obms-input no-prefix" required style="cursor:pointer;">
                           <option value="Whole Blood">Whole Blood</option>
-                          <option value="Packed Red Cells">Packed Red Blood Cells (PRBC)</option>
-                          <option value="Platelets">Platelets / Thrombocytes</option>
-                          <option value="Fresh Frozen Plasma">Fresh Frozen Plasma (FFP)</option>
-                          <option value="Cryoprecipitate">Cryoprecipitate</option>
+                          <option value="Red Blood Cells">Red Blood Cells</option>
+                          <option value="Platelets">Platelets</option>
+                          <option value="Plasma">Plasma</option>
                         </select>
-                        <div class="input-error-msg" id="reqComponentError">Select required component.</div>
+                        <div class="input-error-msg">Select component.</div>
+                      </div>
+                    </div>
+
+                    <div class="col-md-2">
+                      <div class="obms-form-group">
+                        <label for="reqUnits" class="obms-form-label"><span>Units</span><span class="required-star">*</span></label>
+                        <input type="number" id="reqUnits" class="obms-input no-prefix" value="1" min="1" max="50" required>
+                        <div class="input-error-msg">1–50 units.</div>
                       </div>
                     </div>
 
                     <div class="col-md-4">
                       <div class="obms-form-group">
-                        <label for="reqUnits" class="obms-form-label">
-                          <span>Units Required</span>
-                          <span class="required-star">*</span>
-                        </label>
-                        <input type="number" id="reqUnits" class="obms-input no-prefix" value="1" min="1" max="10" required>
-                        <div class="input-error-msg" id="reqUnitsError">Minimum 1 unit required.</div>
+                        <label for="reqBloodBank" class="obms-form-label"><span>Target Verified Blood Bank</span></label>
+                        <select id="reqBloodBank" class="obms-input no-prefix" style="cursor:pointer;">
+                          <option value="">Loading verified banks...</option>
+                        </select>
                       </div>
                     </div>
                   </div>
 
-                  <!-- Hospital & Location -->
                   <div class="row g-3 mb-3">
                     <div class="col-md-6">
                       <div class="obms-form-group">
-                        <label for="reqHospital" class="obms-form-label">
-                          <span>Hospital / Clinic Name</span>
-                          <span class="required-star">*</span>
-                        </label>
+                        <label for="reqHospital" class="obms-form-label"><span>Hospital / Clinic Name</span><span class="required-star">*</span></label>
                         <div class="input-with-icon">
                           <i class="fa-solid fa-hospital input-icon-prefix"></i>
-                          <input type="text" id="reqHospital" class="obms-input" placeholder="e.g. Lilavati Hospital & Research Centre" required>
+                          <input type="text" id="reqHospital" class="obms-input" maxlength="150" placeholder="Hospital name" required>
                         </div>
-                        <div class="input-error-msg" id="reqHospitalError">Hospital name is mandatory.</div>
+                        <div class="input-error-msg">Hospital name is required.</div>
                       </div>
                     </div>
 
                     <div class="col-md-6">
                       <div class="obms-form-group">
-                        <label for="reqLocation" class="obms-form-label">
-                          <span>Hospital City / District</span>
-                          <span class="required-star">*</span>
-                        </label>
+                        <label for="reqLocation" class="obms-form-label"><span>Hospital City / District</span><span class="required-star">*</span></label>
                         <div class="input-with-icon">
                           <i class="fa-solid fa-location-dot input-icon-prefix"></i>
-                          <input type="text" id="reqLocation" class="obms-input" placeholder="e.g. Bandra West, Mumbai" required>
+                          <input type="text" id="reqLocation" class="obms-input" maxlength="150" placeholder="City / District" required>
                         </div>
-                        <div class="input-error-msg" id="reqLocationError">Location is required.</div>
+                        <div class="input-error-msg">Location is required.</div>
                       </div>
                     </div>
                   </div>
 
-                  <!-- Date & Notes -->
                   <div class="row g-3 mb-4">
                     <div class="col-md-6">
                       <div class="obms-form-group">
-                        <label for="reqDate" class="obms-form-label">
-                          <span>Required By Date</span>
-                          <span class="required-star">*</span>
-                        </label>
+                        <label for="reqDate" class="obms-form-label"><span>Required By Date</span><span class="required-star">*</span></label>
                         <div class="input-with-icon">
                           <i class="fa-regular fa-calendar input-icon-prefix"></i>
                           <input type="date" id="reqDate" class="obms-input" required>
                         </div>
-                        <div class="input-error-msg" id="reqDateError">Please enter the required date.</div>
+                        <div class="input-error-msg">Required date is mandatory.</div>
                       </div>
                     </div>
 
                     <div class="col-md-6">
                       <div class="obms-form-group">
-                        <label for="reqNotes" class="obms-form-label">
-                          <span>Additional Clinical Notes</span>
-                        </label>
-                        <input type="text" id="reqNotes" class="obms-input no-prefix" placeholder="e.g. Cardiac surgery patient, ICU Ward 4">
+                        <label for="reqNotes" class="obms-form-label"><span>Clinical Notes</span></label>
+                        <input type="text" id="reqNotes" class="obms-input no-prefix" maxlength="500" placeholder="Optional clinical context">
                       </div>
                     </div>
                   </div>
 
-                  <!-- Consent -->
-                  <div class="form-check mb-4">
-                    <input class="form-check-input" type="checkbox" id="reqDoctorVerified" required checked>
+                  <div class="form-check mb-4 obms-form-group">
+                    <input class="form-check-input" type="checkbox" id="reqDoctorVerified" required>
                     <label class="form-check-label small text-secondary" for="reqDoctorVerified">
-                      I certify that this requisition is ordered under direct supervision of a licensed physician or hospital medical officer.
+                      I confirm this requisition is requested under physician supervision and understand blood bank cross-matching is mandatory.
                     </label>
+                    <div class="input-error-msg">Confirmation is required.</div>
                   </div>
 
-                  <!-- Actions -->
                   <div class="d-flex justify-content-end gap-2">
-                    <a href="recipient.html" class="btn-blood-ghost">Cancel</a>
+                    <a href="dashboard.html" class="btn-blood-ghost">Cancel</a>
                     <button type="submit" class="btn-blood-primary btn-lg" id="submitRequestBtn">
                       <i class="fa-solid fa-paper-plane"></i> Submit Blood Request
                     </button>
@@ -303,16 +263,19 @@
     </div>
   </div>
 
-  <!-- Scripts -->
-  <script src="../assets/js/api.js"></script>
-  <script src="../assets/js/auth.js"></script>
-  <script src="../assets/js/main.js"></script>
+  <script src="../assets/js/config.js?v=20261211"></script>
+  <script src="../assets/js/api.js?v=20261211"></script>
+  <script src="../assets/js/auth.js?v=20261211"></script>
+  <script src="../assets/js/main.js?v=20261211"></script>
   <script>
-    document.addEventListener('DOMContentLoaded', () => {
-      if (window.OBMS_AUTH && !window.OBMS_AUTH.requireAuth(['RECIPIENT', 'ADMIN', 'STAFF', 'HOSPITAL'])) {
+    document.addEventListener('DOMContentLoaded', async () => {
+      const allowedRoles = window.OBMS_AUTH && window.OBMS_AUTH.PUBLIC_ROLES
+        ? [...window.OBMS_AUTH.PUBLIC_ROLES, 'HOSPITAL', 'ADMIN', 'STAFF', 'BLOOD_BANK']
+        : ['USER', 'DONOR', 'RECIPIENT', 'HOSPITAL', 'ADMIN', 'STAFF', 'BLOOD_BANK'];
+      if (window.OBMS_AUTH && !window.OBMS_AUTH.requireAuth(allowedRoles)) {
         return;
       }
-      // Set default date to today
+
       const today = new Date().toISOString().split('T')[0];
       const dateInput = document.getElementById('reqDate');
       if (dateInput) {
@@ -320,28 +283,40 @@
         dateInput.min = today;
       }
 
-      // Check URL query parameters for pre-filling
       const urlParams = new URLSearchParams(window.location.search);
       const urlUrgency = urlParams.get('urgency');
       const urlGroup = urlParams.get('group');
       const urlComp = urlParams.get('component');
-      const urlHospital = urlParams.get('bankName');
+      const urlBankId = urlParams.get('bankId');
 
       if (urlUrgency) {
-        const rad = document.querySelector(`input[name="urgency"][value="${urlUrgency.toUpperCase()}"]`);
+        const mapped = urlUrgency.toUpperCase() === 'EMERGENCY' ? 'CRITICAL' : urlUrgency.toUpperCase() === 'URGENT' ? 'HIGH' : urlUrgency.toUpperCase();
+        const rad = document.querySelector(`input[name="urgency"][value="${mapped}"]`);
         if (rad) rad.checked = true;
       }
-      if (urlGroup) {
-        document.getElementById('reqBloodGroup').value = urlGroup;
-      }
-      if (urlComp) {
-        document.getElementById('reqComponent').value = urlComp;
-      }
-      if (urlHospital) {
-        document.getElementById('reqHospital').value = decodeURIComponent(urlHospital);
+      if (urlGroup) document.getElementById('reqBloodGroup').value = urlGroup;
+      if (urlComp) document.getElementById('reqComponent').value = urlComp;
+
+      // Load verified operational blood banks only
+      const bankSelect = document.getElementById('reqBloodBank');
+      const esc = window.OBMS_UI.escapeHtml;
+      try {
+        const banks = await window.OBMS_API.getBloodBanks({ verifiedOnly: 'true' });
+        const eligibleBanks = (banks || []).filter(
+          (b) => b.isActive !== false && b.isVerified === true && b.isTestFacility !== true && !/^(test|demo|sample|dummy)[_-]?bank/i.test(String(b.id || ''))
+        );
+        bankSelect.innerHTML =
+          '<option value="">-- Any Verified Blood Bank --</option>' +
+          eligibleBanks
+            .map((b) => `<option value="${esc(b.id)}">${esc(b.name)} (${esc(b.city)})</option>`)
+            .join('');
+        if (urlBankId && eligibleBanks.some((b) => String(b.id) === String(urlBankId))) {
+          bankSelect.value = urlBankId;
+        }
+      } catch (_) {
+        bankSelect.innerHTML = '<option value="">-- Any Verified Blood Bank --</option>';
       }
 
-      // Handle Submit
       const form = document.getElementById('bloodRequestForm');
       const alertBox = document.getElementById('reqAlertBox');
       const alertMsg = document.getElementById('reqAlertMsg');
@@ -349,24 +324,28 @@
 
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (submitBtn.disabled) return;
         window.OBMS_UI.ValidationUtils.clearAllErrors(form);
+        alertBox.className = 'auth-alert';
 
-        const urgency = (document.querySelector('input[name="urgency"]:checked') || {}).value || 'NORMAL';
+        const urgency = (document.querySelector('input[name="urgency"]:checked') || {}).value || 'MEDIUM';
         const bloodGroup = document.getElementById('reqBloodGroup').value;
-        const component = document.getElementById('reqComponent').value;
-        const units = document.getElementById('reqUnits').value;
+        const componentType = document.getElementById('reqComponent').value;
+        const units = Number(document.getElementById('reqUnits').value);
+        const bloodBankId = bankSelect.value || undefined;
         const hospital = document.getElementById('reqHospital').value.trim();
         const location = document.getElementById('reqLocation').value.trim();
         const date = document.getElementById('reqDate').value;
         const notes = document.getElementById('reqNotes').value.trim();
+        const doctorChecked = document.getElementById('reqDoctorVerified').checked;
 
         let isValid = true;
         if (!bloodGroup) {
           window.OBMS_UI.ValidationUtils.showError(document.getElementById('reqBloodGroup'), 'Blood group is required.');
           isValid = false;
         }
-        if (!units || Number(units) < 1) {
-          window.OBMS_UI.ValidationUtils.showError(document.getElementById('reqUnits'), 'Minimum 1 unit required.');
+        if (!Number.isInteger(units) || units < 1 || units > 50) {
+          window.OBMS_UI.ValidationUtils.showError(document.getElementById('reqUnits'), 'Units must be an integer between 1 and 50.');
           isValid = false;
         }
         if (!hospital) {
@@ -374,53 +353,70 @@
           isValid = false;
         }
         if (!location) {
-          window.OBMS_UI.ValidationUtils.showError(document.getElementById('reqLocation'), 'Hospital location is required.');
+          window.OBMS_UI.ValidationUtils.showError(document.getElementById('reqLocation'), 'Location is required.');
           isValid = false;
         }
         if (!date) {
           window.OBMS_UI.ValidationUtils.showError(document.getElementById('reqDate'), 'Required date is mandatory.');
           isValid = false;
         }
-
+        if (!doctorChecked) {
+          window.OBMS_UI.ValidationUtils.showError(document.getElementById('reqDoctorVerified'), 'Physician supervision confirmation is required.');
+          isValid = false;
+        }
         if (!isValid) return;
 
         submitBtn.disabled = true;
-        submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Registering Request...';
+        const origHtml = submitBtn.innerHTML;
+        submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Submitting...';
 
         try {
-          // Prepare POST /api/blood-requests
           const payload = {
             urgency,
             bloodGroup,
             blood_group: bloodGroup,
-            component,
-            componentType: component,
-            units: Number(units),
-            units_required: Number(units),
-            requiredQuantity: Number(units),
+            componentType,
+            component: componentType,
+            units_required: units,
+            requiredQuantity: units,
+            bloodBankId,
             hospital,
             location,
-            date,
             required_date: date,
             notes,
             requestReason: notes
           };
 
           const res = await window.OBMS_API.createBloodRequest(payload);
-
+          const reqId = (res && (res.id || res.requestId || (res.data && res.data.id))) || 'SUBMITTED';
           alertBox.className = 'auth-alert auth-alert-success show';
-          alertMsg.textContent = `${res.message || 'Blood request registered successfully!'} Tracking ID: ${res.requestId || 'REQ-8099'}`;
+          alertMsg.textContent = `${res.message || 'Blood request registered.'} Request ID: ${reqId}`;
+          window.OBMS_UI.showToast('Blood Request submitted!', 'success');
 
-          window.OBMS_UI.showToast('Blood Request successfully routed!', 'success');
-
-          setTimeout(() => {
-            window.location.href = 'recipient.html';
-          }, 1500);
+          const confirmCard = document.getElementById('bloodRequestConfirmationCard');
+          if (confirmCard) {
+            document.getElementById('reqConfirmId').textContent = reqId;
+            document.getElementById('reqConfirmSpec').textContent = `${bloodGroup} • ${componentType} (${units} unit${units > 1 ? 's' : ''})`;
+            document.getElementById('reqConfirmHospital').textContent = `${hospital} (${location})`;
+            document.getElementById('reqConfirmUrgency').textContent = urgency;
+            form.style.display = 'none';
+            confirmCard.style.display = 'block';
+            confirmCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            document.getElementById('reqConfirmAnotherBtn')?.addEventListener('click', () => {
+              confirmCard.style.display = 'none';
+              form.reset();
+              form.style.display = 'block';
+              submitBtn.disabled = false;
+              submitBtn.innerHTML = origHtml;
+            }, { once: true });
+          } else {
+            window.location.href = 'dashboard.html';
+          }
         } catch (err) {
           alertBox.className = 'auth-alert auth-alert-error show';
           alertMsg.textContent = err.message || 'Failed to submit blood request.';
           submitBtn.disabled = false;
-          submitBtn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> Submit Blood Request';
+          submitBtn.innerHTML = origHtml;
         }
       });
     });

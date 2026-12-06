@@ -1,13 +1,11 @@
-const { admin, db } = require('../config/firebase');
+const { admin, db, assertDatabaseAvailable } = require('../config/firebase');
 const { toIsoString } = require('./authService');
 
 const NOTIFICATIONS_COLLECTION = 'notifications';
 
-/**
- * Create a new notification for a specific user
- */
 const createNotification = async ({ userId, title, message, type = 'INFO' }) => {
   try {
+    if (!db) return;
     const docRef = db.collection(NOTIFICATIONS_COLLECTION).doc();
     const now = admin.firestore.Timestamp.now();
 
@@ -25,16 +23,15 @@ const createNotification = async ({ userId, title, message, type = 'INFO' }) => 
   }
 };
 
-/**
- * Get user notifications
- */
 const getUserNotifications = async (userId) => {
-  const snapshot = await db.collection(NOTIFICATIONS_COLLECTION)
+  assertDatabaseAvailable();
+  const snapshot = await db
+    .collection(NOTIFICATIONS_COLLECTION)
     .where('userId', '==', String(userId))
     .get();
 
   const list = [];
-  snapshot.forEach(doc => {
+  snapshot.forEach((doc) => {
     const data = doc.data();
     list.push({
       id: doc.id,
@@ -43,20 +40,17 @@ const getUserNotifications = async (userId) => {
       title: data.title,
       message: data.message,
       type: data.type,
-      read: !!data.read,
+      read: Boolean(data.read),
       createdAt: toIsoString(data.createdAt)
     });
   });
 
-  // Sort descending by creation
   list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   return list;
 };
 
-/**
- * Mark a notification as read
- */
 const markNotificationAsRead = async (notificationId, userId) => {
+  assertDatabaseAvailable();
   const docRef = db.collection(NOTIFICATIONS_COLLECTION).doc(String(notificationId));
   const doc = await docRef.get();
 
@@ -67,7 +61,7 @@ const markNotificationAsRead = async (notificationId, userId) => {
   }
 
   if (String(doc.data().userId) !== String(userId)) {
-    const error = new Error('Unauthorized');
+    const error = new Error('You are not authorized to modify this notification');
     error.statusCode = 403;
     throw error;
   }

@@ -3,26 +3,29 @@ const assert = require('node:assert');
 const request = require('supertest');
 const app = require('../src/app');
 const { generateToken } = require('../src/utils/jwt');
-const { testFirestoreConnection, admin, db } = require('../src/config/firebase');
+const { admin, db, getDatabaseMode, hasConfiguredCredentials } = require('../src/config/firebase');
 
 describe('Firebase & Firestore Integration Suite', () => {
-
   const adminToken = generateToken({ id: 'usr_admin_1', email: 'admin@obms.org', role: 'ADMIN' });
   const donorToken = generateToken({ id: 'usr_donor_1', email: 'donor@obms.org', role: 'DONOR' });
   const recipientToken = generateToken({ id: 'usr_recip_1', email: 'recip@obms.org', role: 'RECIPIENT' });
 
-  it('Firebase Admin SDK - successfully initialized with project obms-d42fd', () => {
+  it('Database Mode - initializes isolated mock database in test mode without live Firebase connection', () => {
     assert.ok(admin);
     assert.ok(db);
-    assert.strictEqual(admin.apps.length > 0, true);
+    assert.strictEqual(getDatabaseMode(), 'mock');
+    assert.strictEqual(hasConfiguredCredentials(), false);
+    assert.strictEqual(admin.apps.length, 0);
   });
 
-  it('GET /api/health - returns 200 with service connection status', async () => {
+  it('GET /api/health - returns 200 with accurate mock databaseMode and firestore status', async () => {
     const res = await request(app).get('/api/health');
     assert.strictEqual(res.statusCode, 200);
     assert.strictEqual(res.body.success, true);
     assert.ok(res.body.services);
-    assert.ok(res.body.services.firestore);
+    assert.strictEqual(res.body.services.databaseMode, 'mock');
+    assert.strictEqual(res.body.services.firestore, 'mock');
+    assert.notStrictEqual(res.body.services.firestore, 'connected');
   });
 
   it('POST /api/blood-banks - validates required fields for admin', async () => {
@@ -81,5 +84,4 @@ describe('Firebase & Firestore Integration Suite', () => {
     assert.strictEqual(res.statusCode, 403);
     assert.strictEqual(res.body.success, false);
   });
-
 });

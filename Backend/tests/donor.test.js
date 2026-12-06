@@ -7,17 +7,17 @@ const { generateToken } = require('../src/utils/jwt');
 describe('Donor APIs & Eligibility Logic', () => {
 
   const donorToken = generateToken({ id: 5, email: 'donor5@obms.org', role: 'DONOR', name: 'Donor Five' });
-  const recipientToken = generateToken({ id: 8, email: 'recipient8@obms.org', role: 'RECIPIENT', name: 'Recip Eight' });
+  const hospitalToken = generateToken({ id: 8, email: 'hospital8@obms.org', role: 'HOSPITAL', name: 'Hospital Eight' });
 
   it('GET /api/donors/profile - should return 401 without authentication', async () => {
     const res = await request(app).get('/api/donors/profile');
     assert.strictEqual(res.statusCode, 401);
   });
 
-  it('GET /api/donors/profile - should return 403 when accessed by non-donor/non-admin role', async () => {
+  it('GET /api/donors/profile - should return 403 when accessed by non-public/non-operator role (HOSPITAL)', async () => {
     const res = await request(app)
       .get('/api/donors/profile')
-      .set('Authorization', `Bearer ${recipientToken}`);
+      .set('Authorization', `Bearer ${hospitalToken}`);
 
     assert.strictEqual(res.statusCode, 403);
     assert.strictEqual(res.body.success, false);

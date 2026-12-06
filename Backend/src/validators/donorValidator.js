@@ -20,21 +20,41 @@ const updateDonorProfileValidator = [
     .isIn(BLOOD_GROUPS)
     .withMessage(`Blood group must be one of: ${BLOOD_GROUPS.join(', ')}`),
 
+  body('bloodGroup')
+    .optional({ checkFalsy: true })
+    .toUpperCase()
+    .isIn(BLOOD_GROUPS)
+    .withMessage(`Blood group must be one of: ${BLOOD_GROUPS.join(', ')}`),
+
+  body('weightKg')
+    .optional({ nullable: true })
+    .isFloat({ min: 30, max: 300 })
+    .withMessage('weightKg must be between 30 and 300'),
+
   body('gender')
     .optional({ checkFalsy: true })
-    .isIn(['MALE', 'FEMALE', 'OTHER', 'Male', 'Female', 'Other'])
-    .withMessage('Gender must be Male, Female, or Other'),
+    .toUpperCase()
+    .isIn(['MALE', 'FEMALE', 'OTHER'])
+    .withMessage('Gender must be MALE, FEMALE, or OTHER'),
 
   body('date_of_birth')
     .optional({ checkFalsy: true })
     .isISO8601()
     .withMessage('Date of birth must be a valid date (YYYY-MM-DD)'),
 
+  body('dateOfBirth')
+    .optional({ checkFalsy: true })
+    .isISO8601()
+    .withMessage('dateOfBirth must be a valid date (YYYY-MM-DD)'),
+
   body('address')
     .optional()
-    .trim()
-    .isLength({ max: 255 })
-    .withMessage('Address cannot exceed 255 characters'),
+    .custom((val) => {
+      if (typeof val === 'string' && val.trim().length > 255) {
+        throw new Error('Address cannot exceed 255 characters');
+      }
+      return true;
+    }),
 
   body('city')
     .optional()
@@ -52,7 +72,19 @@ const updateDonorProfileValidator = [
     .optional()
     .trim()
     .matches(/^[0-9A-Za-z\s-]{4,10}$/)
-    .withMessage('Pincode must be valid')
+    .withMessage('Pincode must be valid'),
+
+  body('preferredBloodBankId')
+    .optional({ nullable: true })
+    .trim()
+    .isLength({ max: 128 })
+    .withMessage('preferredBloodBankId is invalid'),
+
+  body('medicalNotes')
+    .optional()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('medicalNotes cannot exceed 500 characters')
 ];
 
 module.exports = {

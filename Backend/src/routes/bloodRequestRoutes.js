@@ -2,32 +2,89 @@ const express = require('express');
 const router = express.Router();
 const bloodRequestController = require('../controllers/bloodRequestController');
 const authMiddleware = require('../middleware/authMiddleware');
-const requireRole = require('../middleware/roleMiddleware');
+const {
+  requireRole,
+  requireVerifiedPrivilege,
+  ROLES,
+  PUBLIC_ROLES,
+  BLOOD_BANK_OPERATORS
+} = require('../middleware/roleMiddleware');
 const validate = require('../middleware/validationMiddleware');
-const { createBloodRequestValidator, updateBloodRequestValidator } = require('../validators/bloodRequestValidator');
+const {
+  createBloodRequestValidator,
+  updateBloodRequestValidator,
+  respondBloodRequestValidator,
+  postRequestMessageValidator
+} = require('../validators/bloodRequestValidator');
 
-// All blood request routes require authentication
 router.use(authMiddleware);
 
 router.post(
   '/',
-  requireRole(['RECIPIENT', 'ADMIN', 'STAFF', 'HOSPITAL', 'BLOOD_BANK']),
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
+  requireVerifiedPrivilege,
   createBloodRequestValidator,
   validate,
   bloodRequestController.createBloodRequest
 );
 
-router.get('/', bloodRequestController.getBloodRequests);
-router.get('/:id', bloodRequestController.getBloodRequestById);
+router.get(
+  '/',
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
+  bloodRequestController.getBloodRequests
+);
+
+router.get(
+  '/:id/details',
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
+  bloodRequestController.getBloodRequestDetails
+);
+
+router.post(
+  '/:id/respond',
+  requireRole([...BLOOD_BANK_OPERATORS]),
+  requireVerifiedPrivilege,
+  respondBloodRequestValidator,
+  validate,
+  bloodRequestController.respondToBloodRequest
+);
+
+router.post(
+  '/:id/messages',
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
+  requireVerifiedPrivilege,
+  postRequestMessageValidator,
+  validate,
+  bloodRequestController.postBloodRequestMessage
+);
+
+router.post(
+  '/:id/confirm-receipt',
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ROLES.ADMIN]),
+  requireVerifiedPrivilege,
+  bloodRequestController.confirmHospitalReceipt
+);
+
+router.get(
+  '/:id',
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
+  bloodRequestController.getBloodRequestById
+);
 
 router.put(
   '/:id',
-  requireRole(['ADMIN', 'STAFF', 'BLOOD_BANK', 'HOSPITAL', 'RECIPIENT']),
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ...BLOOD_BANK_OPERATORS]),
+  requireVerifiedPrivilege,
   updateBloodRequestValidator,
   validate,
   bloodRequestController.updateBloodRequest
 );
 
-router.delete('/:id', bloodRequestController.deleteBloodRequest);
+router.delete(
+  '/:id',
+  requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ROLES.ADMIN]),
+  requireVerifiedPrivilege,
+  bloodRequestController.deleteBloodRequest
+);
 
 module.exports = router;

@@ -121,4 +121,349 @@ describe('Authentication & System APIs', () => {
     assert.ok(res.body.message.includes('not authorized'));
   });
 
+  it('POST /api/auth/register - successfully registers a new donor user', async () => {
+    const res = await request(app)
+      .post('/api/auth/register')
+      .send({
+        name: 'Suresh Raina',
+        email: 'suresh.raina@example.com',
+        phone: '+91 98765 22222',
+        password: 'Password123',
+        role: 'DONOR',
+        bloodGroup: 'B+'
+      });
+
+    assert.strictEqual(res.statusCode, 201);
+    assert.strictEqual(res.body.success, true);
+    assert.ok(res.body.data.token);
+    assert.strictEqual(res.body.data.user.email, 'suresh.raina@example.com');
+    assert.strictEqual(res.body.data.user.role, 'DONOR');
+  });
+
+  it('POST /api/auth/login - successfully logs in an existing user with valid credentials', async () => {
+    const res = await request(app)
+      .post('/api/auth/login')
+      .send({
+        email: 'donor@obms.org',
+        password: 'TestPass@123'
+      });
+
+    assert.strictEqual(res.statusCode, 200);
+    assert.strictEqual(res.body.success, true);
+    assert.ok(res.body.data.token);
+    assert.strictEqual(res.body.data.user.role, 'DONOR');
+  });
+
+});
+
+describe('Frontend returnUrl Open-Redirect Security Validation', () => {
+  const obmsAuth = require('../../Frontend/assets/js/auth');
+  const ORIGIN = 'http://localhost:5500';
+
+  it('accepts valid internal OBMS URLs and preserves query parameters and fragments as absolute same-origin URLs', () => {
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl('/', 'DONOR', ORIGIN),
+      `${ORIGIN}/`
+    );
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl('/index.html?from=hero#stats', 'DONOR', ORIGIN),
+      `${ORIGIN}/index.html?from=hero#stats`
+    );
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl('/pages/donor.html', 'DONOR', ORIGIN),
+      `${ORIGIN}/pages/donor.html`
+    );
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl('/pages/donor.html?tab=appointments&blood=O%2B#upcoming', 'DONOR', ORIGIN),
+      `${ORIGIN}/pages/donor.html?tab=appointments&blood=O%2B#upcoming`
+    );
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl(`${ORIGIN}/pages/inventory.html?city=Mumbai#results`, 'RECIPIENT', ORIGIN),
+      `${ORIGIN}/pages/inventory.html?city=Mumbai#results`
+    );
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl('/pages/admin.html?view=audit-logs#latest', 'ADMIN', ORIGIN),
+      `${ORIGIN}/pages/admin.html?view=audit-logs#latest`
+    );
+  });
+
+  it('rejects external URLs and protocol-relative URLs', () => {
+    const vectors = [
+      'https://evil.com/pages/donor.html',
+      'http://evil.com/',
+      'https://localhost:5500@evil.com/pages/donor.html',
+      'javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'vbscript:msgbox(1)',
+      '//evil.com',
+      '//evil.com/pages/donor.html',
+      '//localhost:5500/pages/donor.html',
+      '///evil.com',
+      '////evil.com/pages/donor.html'
+    ];
+    for (const v of vectors) {
+      assert.strictEqual(obmsAuth.validateReturnUrl(v, 'ADMIN', ORIGIN), null, `Expected rejection for ${v}`);
+      assert.strictEqual(
+        obmsAuth.resolveRedirectDestination('ADMIN', v, ORIGIN),
+        `${ORIGIN}/pages/admin.html`
+      );
+    }
+  });
+
+  it('rejects backslash, ASCII control-character, and whitespace-based bypasses', () => {
+    const vectors = [
+      '/\\evil.com',
+      '/\\\\evil.com',
+      '\\/evil.com',
+      '\\evil.com',
+      '\\\\evil.com',
+      '/pages\\donor.html',
+      '/\t/evil.com',
+      '/\n/evil.com',
+      '/\r/evil.com',
+      '/\t\\evil.com',
+      '/\x00/evil.com',
+      '/pages/donor.html?tab=\t1',
+      '/pages/donor.html?tab=%09',
+      '/pages/donor.html?tab=%0a',
+      '/pages/donor.html?tab=%0d%0a',
+      ' /pages/donor.html',
+      '/pages/donor.html ',
+      '\t/pages/donor.html',
+      '/pages/\u00a0donor.html'
+    ];
+    for (const v of vectors) {
+      assert.strictEqual(obmsAuth.validateReturnUrl(v, 'ADMIN', ORIGIN), null, `Expected rejection for ${JSON.stringify(v)}`);
+    }
+  });
+
+  it('rejects percent-encoded path tricks, repeatedly encoded malicious inputs, and malformed URLs', () => {
+    const vectors = [
+      '%2Fpages%2Fdonor.html',
+      '%2F%2Fevil.com',
+      '%252F%252Fevil.com',
+      '/%252F%252Fevil.com',
+      '/pages/%2fdonor.html',
+      '/pages/%64onor.html',
+      '/pages/donor.html?next=%252F%252Fevil.com',
+      '/pages/donor.html?next=%255cevil.com',
+      '/pages/donor.html#%2509%252Fevil.com',
+      '/pages/donor.html?bad=%ZZ',
+      '/pages/donor.html?bad=%E0%A4%A',
+      '/pages/donor.html?bad=\ufffd',
+      'donor.html',
+      'pages/donor.html',
+      'http://[::1/pages/donor.html'
+    ];
+    for (const v of vectors) {
+      assert.strictEqual(obmsAuth.validateReturnUrl(v, 'ADMIN', ORIGIN), null, `Expected rejection for ${v}`);
+    }
+  });
+
+  it('rejects same-origin URLs containing unsafe double-slash paths, dot-segments, auth loops, or unknown routes', () => {
+    const vectors = [
+      `${ORIGIN}/pages//donor.html`,
+      `${ORIGIN}//pages/donor.html`,
+      `${ORIGIN}///pages/donor.html`,
+      '/pages//donor.html',
+      '/pages///donor.html',
+      '/pages/../index.html',
+      '/pages/./donor.html',
+      '/pages/login.html',
+      '/pages/register.html',
+      '/pages/forgot-password.html',
+      '/pages/index.html',
+      '/assets/js/auth.js',
+      '/api/admin/dashboard',
+      '/unknown-page.html'
+    ];
+    for (const v of vectors) {
+      assert.strictEqual(obmsAuth.validateReturnUrl(v, 'ADMIN', ORIGIN), null, `Expected rejection for ${v}`);
+    }
+  });
+
+  it('enforces role authorization on returnUrl and falls back to the appropriate role dashboard', () => {
+    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/admin.html', 'DONOR', ORIGIN), null);
+    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/admin.html', 'USER', ORIGIN), null);
+    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/admin.html', 'STAFF', ORIGIN), null);
+    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/staff.html', 'RECIPIENT', ORIGIN), null);
+    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/staff.html', 'USER', ORIGIN), null);
+    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/donor.html', 'HOSPITAL', ORIGIN), null);
+    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/donation.html', 'HOSPITAL', ORIGIN), null);
+    assert.strictEqual(obmsAuth.validateReturnUrl('/pages/donor.html', null, ORIGIN), null);
+
+    // Unified public roles access both donation & blood request destinations cleanly
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl('/pages/donor.html', 'RECIPIENT', ORIGIN),
+      `${ORIGIN}/pages/donor.html`
+    );
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl('/pages/donation.html', 'USER', ORIGIN),
+      `${ORIGIN}/pages/donation.html`
+    );
+    assert.strictEqual(
+      obmsAuth.validateReturnUrl('/pages/blood-request.html', 'DONOR', ORIGIN),
+      `${ORIGIN}/pages/blood-request.html`
+    );
+
+    // Public destinations remain accessible across authenticated roles
+    assert.strictEqual(
+      obmsAuth.resolveRedirectDestination('RECIPIENT', '/pages/blood-banks.html?city=Pune', ORIGIN),
+      `${ORIGIN}/pages/blood-banks.html?city=Pune`
+    );
+
+    // Missing/empty/unauthorized returnUrl falls back to each role's canonical dashboard
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('USER', '', ORIGIN), `${ORIGIN}/pages/dashboard.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('DONOR', '', ORIGIN), `${ORIGIN}/pages/dashboard.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('DONOR', null, ORIGIN), `${ORIGIN}/pages/dashboard.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('DONOR', '/pages/admin.html', ORIGIN), `${ORIGIN}/pages/dashboard.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('ADMIN', null, ORIGIN), `${ORIGIN}/pages/admin.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('STAFF', 'https://evil.com', ORIGIN), `${ORIGIN}/pages/staff.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('BLOOD_BANK', '//evil.com', ORIGIN), `${ORIGIN}/pages/staff.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('RECIPIENT', '/pages/staff.html', ORIGIN), `${ORIGIN}/pages/dashboard.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('HOSPITAL', '/\\evil.com', ORIGIN), `${ORIGIN}/pages/hospital.html`);
+    assert.strictEqual(obmsAuth.resolveRedirectDestination('UNKNOWN_ROLE', null, ORIGIN), `${ORIGIN}/pages/dashboard.html`);
+  });
+});
+
+describe('Frontend Environment Config, Script Ordering & Cold-Start Resilience', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const feConfig = require('../../Frontend/assets/js/config');
+  const feApi = require('../../Frontend/assets/js/api');
+
+  it('resolves environment API base URLs safely and preserves explicit overrides without duplicate /api', () => {
+    assert.strictEqual(
+      feConfig.resolveApiBaseUrl({ location: { hostname: 'localhost' } }),
+      'http://localhost:5000/api'
+    );
+    assert.strictEqual(
+      feConfig.resolveApiBaseUrl({ location: { hostname: '127.0.0.1' } }),
+      'http://localhost:5000/api'
+    );
+    assert.strictEqual(
+      feConfig.resolveApiBaseUrl({ location: { hostname: 'obms-d42fd.web.app' } }),
+      'https://obms-backend-0k6j.onrender.com/api'
+    );
+    assert.strictEqual(
+      feConfig.resolveApiBaseUrl({ location: { hostname: 'obms-d42fd.firebaseapp.com' } }),
+      'https://obms-backend-0k6j.onrender.com/api'
+    );
+    assert.strictEqual(
+      feConfig.resolveApiBaseUrl({ location: { hostname: 'custom.example.org' } }),
+      '/api'
+    );
+
+    // Explicit runtime overrides (e.g., E2E or emulator ports) are preserved and deduplicated
+    assert.strictEqual(
+      feConfig.resolveApiBaseUrl({
+        OBMS_API_BASE_URL: 'http://127.0.0.1:49123/api',
+        location: { hostname: 'obms-d42fd.web.app' }
+      }),
+      'http://127.0.0.1:49123/api'
+    );
+    assert.strictEqual(
+      feConfig.resolveApiBaseUrl({
+        OBMS_API_BASE_URL: 'https://obms-backend-0k6j.onrender.com/api/api/',
+        location: { hostname: 'obms-d42fd.web.app' }
+      }),
+      'https://obms-backend-0k6j.onrender.com/api'
+    );
+  });
+
+  it('prevents duplicate /api segments in buildApiUrl across all endpoint forms', () => {
+    assert.strictEqual(
+      feApi.buildApiUrl('https://obms-backend-0k6j.onrender.com/api', '/api/health'),
+      'https://obms-backend-0k6j.onrender.com/api/health'
+    );
+    assert.strictEqual(
+      feApi.buildApiUrl('https://obms-backend-0k6j.onrender.com/api/', 'public/stats'),
+      'https://obms-backend-0k6j.onrender.com/api/public/stats'
+    );
+    assert.strictEqual(
+      feApi.buildApiUrl('https://obms-backend-0k6j.onrender.com/api/api', '/auth/config'),
+      'https://obms-backend-0k6j.onrender.com/api/auth/config'
+    );
+    assert.strictEqual(feApi.isIdempotentReadMethod('GET'), true);
+    assert.strictEqual(feApi.isIdempotentReadMethod('HEAD'), true);
+    assert.strictEqual(feApi.isIdempotentReadMethod('POST'), false);
+    assert.strictEqual(feApi.isIdempotentReadMethod('PUT'), false);
+    assert.strictEqual(feApi.isIdempotentReadMethod('DELETE'), false);
+  });
+
+  it('loads Frontend/assets/js/config.js before api.js and auth.js in every HTML entry point', () => {
+    const frontendDir = path.resolve(__dirname, '..', '..', 'Frontend');
+    const htmlFiles = [
+      path.join(frontendDir, 'index.html'),
+      ...fs.readdirSync(path.join(frontendDir, 'pages')).map((f) => path.join(frontendDir, 'pages', f))
+    ];
+
+    for (const file of htmlFiles) {
+      const html = fs.readFileSync(file, 'utf8');
+      const srcs = [...html.matchAll(/<script[^>]*src=["']([^"']+)["'][^>]*>/gi)].map((m) => m[1]);
+      const cfgIdx = srcs.findIndex((s) => /assets\/js\/config\.js(\?|$)/.test(s));
+      const apiIdx = srcs.findIndex((s) => /assets\/js\/api\.js(\?|$)/.test(s));
+      const authIdx = srcs.findIndex((s) => /assets\/js\/auth\.js(\?|$)/.test(s));
+      assert.ok(cfgIdx !== -1, `Expected config.js script in ${file}`);
+      assert.ok(apiIdx > cfgIdx, `Expected config.js before api.js in ${file}`);
+      assert.ok(authIdx > cfgIdx, `Expected config.js before auth.js in ${file}`);
+    }
+  });
+
+  it('retries remote idempotent GET on gateway 502 wake-up but never retries non-idempotent writes', async () => {
+    const origFetch = global.fetch;
+    const origWindow = global.window;
+    const origLocalStorage = global.localStorage;
+    feApi.CONFIG.COLD_START_RETRY_DELAY_MS = 10;
+
+    try {
+      global.localStorage = { getItem: () => null };
+      global.window = { OBMS_API_BASE_URL: 'https://obms-backend-0k6j.onrender.com/api' };
+
+      // 1. Remote GET retries once on non-JSON 502 wake-up and succeeds
+      let getCalls = 0;
+      global.fetch = async () => {
+        getCalls += 1;
+        if (getCalls === 1) {
+          return {
+            ok: false,
+            status: 502,
+            statusText: 'Bad Gateway',
+            headers: { get: () => null },
+            json: async () => {
+              throw new Error('non-json gateway page');
+            }
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({ success: true, data: { registeredDonors: 2 } })
+        };
+      };
+
+      const stats = await feApi.getPublicStats();
+      assert.strictEqual(getCalls, 2);
+      assert.strictEqual(stats.registeredDonors, 2);
+
+      // 2. Non-idempotent POST must NEVER be automatically retried even on transient failure
+      let postCalls = 0;
+      global.fetch = async () => {
+        postCalls += 1;
+        throw new Error('socket hang up');
+      };
+
+      await assert.rejects(
+        () => feApi.apiRequest('/blood-requests', { method: 'POST', body: { unitsRequired: 1 }, skipAuth: true }),
+        /wake from inactivity|Unable to reach/i
+      );
+      assert.strictEqual(postCalls, 1, 'Non-idempotent POST write must never retry automatically');
+    } finally {
+      global.fetch = origFetch;
+      global.window = origWindow;
+      global.localStorage = origLocalStorage;
+      feApi.CONFIG.COLD_START_RETRY_DELAY_MS = 1500;
+    }
+  });
 });

@@ -1,10 +1,7 @@
-const { admin, db } = require('../config/firebase');
+const { admin, db, assertDatabaseAvailable } = require('../config/firebase');
 const { sendSuccess, sendBadRequest, sendNotFound } = require('../utils/response');
 const { getUserProfile } = require('../services/authService');
 
-/**
- * Get profile of authenticated user
- */
 const getProfile = async (req, res, next) => {
   try {
     const user = await getUserProfile(req.user.id);
@@ -14,18 +11,25 @@ const getProfile = async (req, res, next) => {
   }
 };
 
-/**
- * Update authenticated user's profile
- * Security constraint: Cannot change user role through normal profile update
- */
 const updateProfile = async (req, res, next) => {
   try {
+    assertDatabaseAvailable();
     const userId = req.user.id;
     const { name, phone, address, dateOfBirth, gender, profileImageUrl } = req.body;
 
-    // Prevent unauthorized role manipulation
-    if (req.body.role) {
-      return sendBadRequest(res, 'Role cannot be changed via profile update');
+    // Prevent unauthorized privilege or status manipulation
+    if (
+      req.body.role !== undefined ||
+      req.body.isActive !== undefined ||
+      req.body.isVerified !== undefined ||
+      req.body.bloodBankId !== undefined ||
+      req.body.tokenVersion !== undefined ||
+      req.body.passwordHash !== undefined
+    ) {
+      return sendBadRequest(
+        res,
+        'Role, verification, and account status fields cannot be modified via profile update'
+      );
     }
 
     const userRef = db.collection('users').doc(String(userId));
@@ -39,8 +43,8 @@ const updateProfile = async (req, res, next) => {
       updatedAt: admin.firestore.Timestamp.now()
     };
 
-    if (name) updates.name = name.trim();
-    if (phone) updates.phone = phone.trim();
+    if (name) updates.name = String(name).trim();
+    if (phone) updates.phone = String(phone).trim();
     if (profileImageUrl !== undefined) updates.profileImageUrl = profileImageUrl;
     if (gender) updates.gender = String(gender).toUpperCase();
     if (dateOfBirth) {
@@ -52,7 +56,6 @@ const updateProfile = async (req, res, next) => {
 
     await userRef.update(updates);
 
-    // Fetch and return updated profile
     const updatedUser = await getUserProfile(userId);
     return sendSuccess(res, 'Profile updated successfully', updatedUser);
   } catch (error) {

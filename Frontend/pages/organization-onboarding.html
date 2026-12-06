@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Register Your Organization - OBMS | Online Blood Management System</title>
+  <meta name="description" content="Apply for official blood bank or hospital onboarding on OBMS, track administrator verification, and manage authorized organization staff.">
+
+  <link rel="icon" type="image/x-icon" href="../favicon.ico">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="../assets/css/style.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/dashboard.css?v=20261211">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=20261211">
+</head>
+<body class="bg-light">
+  <aside class="obms-notice-bar" role="note" aria-label="Organization verification notice">
+    <i class="fa-solid fa-shield-halved me-1" aria-hidden="true"></i>
+    Governance Notice: Submitting an onboarding application is not proof of licensing. Privileged access requires independent administrator verification.
+  </aside>
+
+  <header class="obms-navbar">
+    <div class="obms-container">
+      <div class="nav-wrapper">
+        <a href="../index.html" class="brand-logo">
+          <span class="brand-icon" aria-hidden="true"><i class="fa-solid fa-droplet"></i></span>
+          <div>
+            <span>OBMS<span class="text-crimson">.</span></span>
+            <span class="brand-tagline">Organization Onboarding</span>
+          </div>
+        </a>
+
+        <ul class="nav-links-public">
+          <li><a href="../index.html">Home</a></li>
+          <li><a href="inventory.html">Blood Availability</a></li>
+          <li><a href="blood-banks.html">Blood Banks</a></li>
+          <li><a href="organization-onboarding.html" class="active">Organizations</a></li>
+        </ul>
+
+        <div class="nav-actions nav-actions-auth">
+          <a href="login.html?returnUrl=%2Fpages%2Forganization-onboarding.html" class="btn-blood-ghost btn-sm">Login</a>
+          <a href="register.html?returnUrl=%2Fpages%2Forganization-onboarding.html" class="btn-blood-primary btn-sm">Create Account</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="obms-container py-4 py-lg-5" id="mainContent">
+    <div class="portal-welcome-card">
+      <div>
+        <h1 class="dash-welcome-title">Register Your Blood Bank or Hospital</h1>
+        <p class="dash-welcome-subtitle">Licensed healthcare institutions can apply for OBMS verification, receive official coordination tools, and invite authorized staff once approved.</p>
+        <div class="dash-meta-pills mt-2">
+          <span class="dash-meta-pill"><i class="fa-solid fa-circle-1"></i> Submit Application</span>
+          <span class="dash-meta-pill"><i class="fa-solid fa-shield-check"></i> Independent Admin Review</span>
+          <span class="dash-meta-pill blood"><i class="fa-solid fa-hospital-user"></i> Scoped Portal Activation</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Guest Prompt -->
+    <div id="orgGuestNotice" class="dashboard-panel d-none">
+      <div class="panel-body p-4 p-lg-5 text-center">
+        <div class="mx-auto mb-3 d-inline-flex align-items-center justify-content-center rounded-circle" style="width:60px;height:60px;background:#FEF2F2;color:#C1121F;font-size:1.5rem;">
+          <i class="fa-solid fa-building-shield"></i>
+        </div>
+        <h2 class="h4 fw-bold mb-2">Sign In With a Verified OBMS Account to Apply</h2>
+        <p class="text-secondary mx-auto mb-4" style="max-width:560px;">
+          Every organization application is linked to a verified contact account for accountability and status notifications. Sign in or create a free OBMS account first, then complete your institutional onboarding details.
+        </p>
+        <div class="d-flex gap-3 justify-content-center flex-wrap">
+          <a href="login.html?returnUrl=%2Fpages%2Forganization-onboarding.html" class="btn-blood-primary">
+            <i class="fa-solid fa-right-to-bracket"></i> Sign In to Continue
+          </a>
+          <a href="register.html?returnUrl=%2Fpages%2Forganization-onboarding.html" class="btn-blood-outline">
+            <i class="fa-solid fa-user-plus"></i> Create Contact Account
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Unverified Account Warning -->
+    <div id="orgUnverifiedNotice" class="alert alert-warning d-none mb-4" role="alert">
+      <i class="fa-solid fa-triangle-exclamation me-2"></i>
+      Please verify your email address before submitting an organization application. <a href="verify-email.html" class="fw-semibold text-decoration-underline">Complete email verification &rarr;</a>
+    </div>
+
+    <div class="row g-4" id="orgAuthenticatedGrid">
+      <!-- Left: Onboarding Form -->
+      <div class="col-12 col-lg-7">
+        <div class="dashboard-panel mb-0">
+          <div class="panel-header">
+            <h3 id="orgFormHeading"><i class="fa-solid fa-file-signature text-primary"></i> Organization Onboarding Application</h3>
+            <span class="badge bg-light text-secondary border" id="orgFormModeBadge">New Application</span>
+          </div>
+          <div class="panel-body">
+            <form id="orgOnboardingForm">
+              <input type="hidden" id="editingOrgId">
+              <div class="row g-3 mb-3">
+                <div class="col-md-7">
+                  <label for="orgName" class="form-label fw-semibold">Organization / Facility Name <span class="text-danger">*</span></label>
+                  <input type="text" id="orgName" class="form-control" required minlength="3" maxlength="200" placeholder="e.g. Sahyadri Specialty Blood Centre">
+                </div>
+                <div class="col-md-5">
+                  <label for="orgType" class="form-label fw-semibold">Organization Type <span class="text-danger">*</span></label>
+                  <select id="orgType" class="form-select" required>
+                    <option value="BLOOD_BANK">Blood Bank / Component Centre</option>
+                    <option value="HOSPITAL">Hospital / Clinical Facility</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="row g-3 mb-3">
+                <div class="col-md-6">
+                  <label for="orgOfficialEmail" class="form-label fw-semibold">Official Institutional Email <span class="text-danger">*</span></label>
+                  <input type="email" id="orgOfficialEmail" class="form-control" required placeholder="bloodbank@institution.org">
+                </div>
+                <div class="col-md-6">
+                  <label for="orgPhone" class="form-label fw-semibold">Official Phone Number <span class="text-danger">*</span></label>
+                  <input type="tel" id="orgPhone" class="form-control" required minlength="7" maxlength="25" placeholder="+91 20 2500 1000">
+                </div>
+              </div>
+
+              <div class="row g-3 mb-3">
+                <div class="col-md-6">
+                  <label for="orgLicenseNumber" class="form-label fw-semibold">License / Registration Number <span class="text-danger">*</span></label>
+                  <input type="text" id="orgLicenseNumber" class="form-control" required maxlength="120" placeholder="e.g. MH-SBTC-2026-441">
+                </div>
+                <div class="col-md-6">
+                  <label for="orgAuthority" class="form-label fw-semibold">Licensing / Accrediting Authority</label>
+                  <input type="text" id="orgAuthority" class="form-control" maxlength="140" placeholder="e.g. State Blood Transfusion Council / CDSCO">
+                </div>
+              </div>
+
+              <div class="row g-3 mb-3">
+                <div class="col-md-6">
+                  <label for="orgStreet" class="form-label fw-semibold">Street Address</label>
+                  <input type="text" id="orgStreet" class="form-control" maxlength="200" placeholder="Building / Campus address">
+                </div>
+                <div class="col-md-3">
+                  <label for="orgCity" class="form-label fw-semibold">City <span class="text-danger">*</span></label>
+                  <input type="text" id="orgCity" class="form-control" required maxlength="100" placeholder="Pune">
+                </div>
+                <div class="col-md-3">
+                  <label for="orgState" class="form-label fw-semibold">State</label>
+                  <input type="text" id="orgState" class="form-control" maxlength="100" placeholder="Maharashtra">
+                </div>
+              </div>
+
+              <div class="row g-3 mb-3">
+                <div class="col-md-4">
+                  <label for="orgPincode" class="form-label fw-semibold">Postal Code</label>
+                  <input type="text" id="orgPincode" class="form-control" maxlength="20" placeholder="411001">
+                </div>
+                <div class="col-md-8">
+                  <label for="orgHours" class="form-label fw-semibold">Operating Hours <span class="text-danger">*</span></label>
+                  <input type="text" id="orgHours" class="form-control" required maxlength="160" placeholder="24 Hours Emergency & Mon-Sat 08:00-20:00">
+                </div>
+              </div>
+
+              <hr class="my-4" style="border-color:var(--border-subtle);">
+              <h4 class="h6 fw-bold mb-3 text-dark">Authorized Contact Person</h4>
+
+              <div class="row g-3 mb-3">
+                <div class="col-md-6">
+                  <label for="orgContactName" class="form-label fw-semibold">Contact Name</label>
+                  <input type="text" id="orgContactName" class="form-control" maxlength="120" placeholder="Dr. / Coordinator Name">
+                </div>
+                <div class="col-md-6">
+                  <label for="orgContactTitle" class="form-label fw-semibold">Designation / Title</label>
+                  <input type="text" id="orgContactTitle" class="form-control" maxlength="120" placeholder="Medical Officer / Transfusion Lead">
+                </div>
+              </div>
+
+              <div class="row g-3 mb-4">
+                <div class="col-md-6">
+                  <label for="orgContactEmail" class="form-label fw-semibold">Contact Email</label>
+                  <input type="email" id="orgContactEmail" class="form-control" placeholder="coordinator@institution.org">
+                </div>
+                <div class="col-md-6">
+                  <label for="orgContactPhone" class="form-label fw-semibold">Contact Phone</label>
+                  <input type="tel" id="orgContactPhone" class="form-control" maxlength="25" placeholder="+91 98...">
+                </div>
+              </div>
+
+              <div class="alert alert-light border small text-secondary mb-4" role="note">
+                <i class="fa-solid fa-info-circle me-1" style="color:#C1121F;"></i>
+                Applying does <strong>not</strong> grant staff, blood bank, or hospital operational privileges automatically. An OBMS administrator reviews licensing details before activating your organization manager role.
+              </div>
+
+              <div class="d-flex gap-2 flex-wrap">
+                <button type="submit" class="btn-blood-primary" id="orgSubmitBtn">
+                  <i class="fa-solid fa-paper-plane"></i> Submit Onboarding Application
+                </button>
+                <button type="button" class="btn-blood-ghost d-none" id="orgCancelEditBtn">Cancel Correction</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Application Status Tracking -->
+      <div class="col-12 col-lg-5">
+        <div class="dashboard-panel mb-0">
+          <div class="panel-header">
+            <h3><i class="fa-solid fa-clipboard-check text-primary"></i> My Applications &amp; Status</h3>
+            <button type="button" class="btn-blood-ghost btn-sm" id="refreshMyOrgsBtn"><i class="fa-solid fa-rotate"></i> Refresh</button>
+          </div>
+          <div class="panel-body" id="myApplicationsContainer"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="../assets/js/config.js?v=20261211"></script>
+  <script src="../assets/js/api.js?v=20261211"></script>
+  <script src="../assets/js/auth.js?v=20261211"></script>
+  <script src="../assets/js/main.js?v=20261211"></script>
+  <script src="../assets/js/organization-onboarding.js?v=20261211"></script>
+</body>
+</html>
