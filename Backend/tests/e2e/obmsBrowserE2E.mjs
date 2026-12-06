@@ -17,7 +17,7 @@ process.env.JWT_SECRET = 'e2e_browser_test_secret_key_for_obms_123456';
 
 const app = require('../../src/app');
 const { db, admin } = require('../../src/config/firebase');
-const { createUserAccount } = require('../../src/services/authService');
+const { createUserAccount, loginUser } = require('../../src/services/authService');
 
 const FRONTEND_ROOT = path.resolve(process.cwd(), '..', 'Frontend');
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
@@ -870,13 +870,93 @@ describe('OBMS Browser E2E Suite (Edge Headless + Mock Backend)', () => {
     assert.strictEqual(browser.exceptions.length, 0);
   });
 
-  test('All target viewports (320px-1920px) and zoom levels (100%-200%) render without horizontal overflow or clipped headers', async () => {
+  const HEADER_GEOMETRY_SCRIPT = `(() => {
+    const header = document.querySelector('.obms-navbar, .dashboard-topbar');
+    const vw = window.innerWidth;
+    const sw = document.documentElement.scrollWidth;
+    if (!header) return JSON.stringify({ hasHeader: false, docOverflow: sw > vw + 2, sw, vw, overlaps: [], outOfBounds: [], clipped: [] });
+
+    const hRect = header.getBoundingClientRect();
+    const isVisible = (el) => {
+      if (!el) return false;
+      const st = getComputedStyle(el);
+      if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0.5 && r.height > 0.5;
+    };
+
+    const rawItems = Array.from(header.querySelectorAll(
+      '.brand-logo, .nav-links-public a, .nav-actions > a, .nav-actions > button, .mobile-toggle-btn, ' +
+      '.topbar-left > button, .topbar-left > .topbar-title, .topbar-left > .topbar-title-group, .topbar-left > .topbar-search, ' +
+      '.topbar-right > a, .topbar-right > button, .topbar-right > select'
+    ));
+
+    const items = rawItems.filter(isVisible).map((el) => {
+      const r = el.getBoundingClientRect();
+      let visLeft = r.left;
+      let visRight = r.right;
+      let visTop = r.top;
+      let visBottom = r.bottom;
+      if (el.classList.contains('brand-logo') || el.classList.contains('topbar-title-group')) {
+        for (const child of el.querySelectorAll('*')) {
+          if (!isVisible(child)) continue;
+          const cr = child.getBoundingClientRect();
+          visLeft = Math.min(visLeft, cr.left);
+          visRight = Math.max(visRight, cr.right);
+          visTop = Math.min(visTop, cr.top);
+          visBottom = Math.max(visBottom, cr.bottom);
+        }
+      }
+      const cls = (el.className || '').toString().trim();
+      const label = (el.innerText || el.getAttribute('aria-label') || el.id || cls).trim().replace(/\\s+/g, ' ').slice(0, 48);
+      return {
+        label,
+        cls,
+        left: Math.round(visLeft * 10) / 10,
+        right: Math.round(visRight * 10) / 10,
+        top: Math.round(visTop * 10) / 10,
+        bottom: Math.round(visBottom * 10) / 10,
+        textClipped: el.scrollWidth > el.clientWidth + 2 && getComputedStyle(el).overflowX !== 'visible'
+      };
+    });
+
+    const overlaps = [];
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const a = items[i];
+        const b = items[j];
+        const xOverlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const yOverlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (xOverlap > 1 && yOverlap > 1) {
+          overlaps.push({ a: a.label, b: b.label, xOverlap: Math.round(xOverlap), yOverlap: Math.round(yOverlap) });
+        }
+      }
+    }
+
+    const outOfBounds = items.filter((it) => it.right > vw + 1 || it.left < -1 || it.right > hRect.right + 2);
+    const clipped = items.filter((it) => it.textClipped).map((it) => it.label);
+    return JSON.stringify({
+      hasHeader: true,
+      sw,
+      vw,
+      docOverflow: sw > vw + 2,
+      headerOverflow: header.scrollWidth > header.clientWidth + 2,
+      overlaps,
+      outOfBounds,
+      clipped
+    });
+  })()`;
+
+  test('All target viewports (320px-1920px) and zoom levels (100%-200%) render without horizontal overflow, element overlap, or clipped headers', async () => {
     browser.exceptions = [];
     const checks = [
       { w: 320, h: 700, mobile: true },
       { w: 360, h: 800, mobile: true },
+      { w: 375, h: 812, mobile: true },
       { w: 390, h: 844, mobile: true },
-      { w: 414, h: 896, mobile: true },
+      { w: 393, h: 851, mobile: true },
+      { w: 412, h: 915, mobile: true },
+      { w: 430, h: 932, mobile: true },
       { w: 768, h: 1024, mobile: false },
       { w: 1024, h: 768, mobile: false },
       { w: 1280, h: 720, mobile: false },
@@ -896,20 +976,15 @@ describe('OBMS Browser E2E Suite (Edge Headless + Mock Backend)', () => {
         });
         for (const relUrl of ['/', '/pages/inventory.html', '/pages/blood-banks.html', '/pages/organization-onboarding.html', '/pages/login.html', '/pages/register.html', '/pages/verify-email.html', '/pages/forgot-password.html']) {
           await browser.navigate(`http://127.0.0.1:${fePort}${relUrl}`);
-          const metrics = await browser.eval(`JSON.stringify({
-            scrollWidth: document.documentElement.scrollWidth,
-            innerWidth: window.innerWidth,
-            navOverflow: Array.from(document.querySelectorAll('.obms-navbar a, .obms-navbar button')).some((el) => {
-              const r = el.getBoundingClientRect();
-              return r.width > 0 && (r.right > window.innerWidth + 1 || r.left < -1);
-            })
-          })`);
-          const parsed = JSON.parse(metrics);
+          const parsed = JSON.parse(await browser.eval(HEADER_GEOMETRY_SCRIPT));
           assert.ok(
-            parsed.scrollWidth <= parsed.innerWidth + 2,
-            `Horizontal overflow on ${relUrl} at ${vp.w}x${vp.h}: scrollWidth=${parsed.scrollWidth} > innerWidth=${parsed.innerWidth}`
+            !parsed.docOverflow,
+            `Horizontal overflow on ${relUrl} at ${vp.w}x${vp.h}: scrollWidth=${parsed.sw} > innerWidth=${parsed.vw}`
           );
-          assert.strictEqual(parsed.navOverflow, false, `Header control clipped on ${relUrl} at ${vp.w}x${vp.h}`);
+          assert.strictEqual(parsed.headerOverflow, false, `Header scroll overflow on ${relUrl} at ${vp.w}x${vp.h}`);
+          assert.deepStrictEqual(parsed.overlaps, [], `Header elements overlapped on ${relUrl} at ${vp.w}x${vp.h}: ${JSON.stringify(parsed.overlaps)}`);
+          assert.deepStrictEqual(parsed.outOfBounds, [], `Header control clipped/out-of-bounds on ${relUrl} at ${vp.w}x${vp.h}: ${JSON.stringify(parsed.outOfBounds)}`);
+          assert.deepStrictEqual(parsed.clipped, [], `Header text clipped on ${relUrl} at ${vp.w}x${vp.h}: ${JSON.stringify(parsed.clipped)}`);
         }
       }
 
@@ -922,15 +997,192 @@ describe('OBMS Browser E2E Suite (Edge Headless + Mock Backend)', () => {
           deviceScaleFactor: zoomPct / 100,
           mobile: false
         });
-        for (const relUrl of ['/', '/pages/login.html', '/pages/inventory.html']) {
+        for (const relUrl of ['/', '/pages/organization-onboarding.html', '/pages/login.html', '/pages/inventory.html', '/pages/blood-banks.html']) {
           await browser.navigate(`http://127.0.0.1:${fePort}${relUrl}`);
-          const z = JSON.parse(await browser.eval(`JSON.stringify({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })`));
-          assert.ok(z.sw <= z.iw + 2, `Horizontal overflow at ${zoomPct}% zoom (${logicalW}px) on ${relUrl}: ${z.sw} > ${z.iw}`);
+          const z = JSON.parse(await browser.eval(HEADER_GEOMETRY_SCRIPT));
+          assert.ok(!z.docOverflow, `Horizontal overflow at ${zoomPct}% zoom (${logicalW}px) on ${relUrl}: ${z.sw} > ${z.vw}`);
+          assert.deepStrictEqual(z.overlaps, [], `Header overlap at ${zoomPct}% zoom (${logicalW}px) on ${relUrl}: ${JSON.stringify(z.overlaps)}`);
+          assert.deepStrictEqual(z.outOfBounds, [], `Header outOfBounds at ${zoomPct}% zoom (${logicalW}px) on ${relUrl}: ${JSON.stringify(z.outOfBounds)}`);
         }
       }
       assert.strictEqual(browser.exceptions.length, 0);
       assert.strictEqual(browser.consoleErrors.length, 0);
     } finally {
+      await browser.send('Emulation.clearDeviceMetricsOverride');
+    }
+  });
+
+  test('Mobile navbar shows Logo, Login, and Hamburger without overlap, preserves desktop navbar, supports text scaling, mobile menu interactions, and authenticated portals', async () => {
+    browser.exceptions = [];
+    const mobileUserEmail = `mobile.nav.${Date.now()}@obms.test`;
+    await createUserAccount({
+      name: 'Kiran Verma',
+      email: mobileUserEmail,
+      phone: '+91 98100 55443',
+      password: 'Password@123',
+      role: 'USER',
+      isVerified: true
+    });
+    const loginRes = await loginUser(mobileUserEmail, 'Password@123');
+    const authToken = loginRes.token;
+    const authUser = loginRes.user;
+
+    try {
+      // 1. Desktop (1024px, 1440px): desktop navbar design preserved (Logo + inline links + Login + Create Account, no hamburger)
+      for (const vp of [{ w: 1024, h: 768 }, { w: 1440, h: 900 }]) {
+        await browser.send('Emulation.setDeviceMetricsOverride', { width: vp.w, height: vp.h, deviceScaleFactor: 1, mobile: false });
+        for (const relUrl of ['/index.html', '/pages/organization-onboarding.html']) {
+          await browser.navigate(`http://127.0.0.1:${fePort}${relUrl}`);
+          const desktopVis = JSON.parse(await browser.eval(`(() => {
+            const vis = (el) => !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0;
+            return JSON.stringify({
+              loginVisible: vis(document.querySelector('.nav-actions-auth a[href*="login.html"]')),
+              registerVisible: vis(document.querySelector('.nav-actions-auth a[href*="register.html"]')),
+              toggleHidden: !vis(document.querySelector('.mobile-toggle-btn')),
+              inlineLinks: Array.from(document.querySelectorAll('#navLinksPublic > li:not(.d-lg-none) > a')).filter(vis).length
+            });
+          })()`));
+          const desktopGeo = JSON.parse(await browser.eval(HEADER_GEOMETRY_SCRIPT));
+          assert.strictEqual(desktopVis.loginVisible, true, `Desktop Login must be visible on ${relUrl} at ${vp.w}px`);
+          assert.strictEqual(desktopVis.registerVisible, true, `Desktop Create Account must be visible on ${relUrl} at ${vp.w}px`);
+          assert.strictEqual(desktopVis.toggleHidden, true, `Mobile hamburger must stay hidden on ${relUrl} at ${vp.w}px`);
+          assert.ok(desktopVis.inlineLinks >= 4, `Desktop nav links must be visible inline on ${relUrl} at ${vp.w}px`);
+          assert.deepStrictEqual(desktopGeo.overlaps, [], `Desktop navbar overlap on ${relUrl} at ${vp.w}px`);
+          assert.deepStrictEqual(desktopGeo.outOfBounds, [], `Desktop navbar outOfBounds on ${relUrl} at ${vp.w}px`);
+        }
+      }
+
+      // 2. Narrow mobile viewports (320px-430px) logged-out: only Logo, Login, Hamburger visible + drawer interaction + text scaling
+      for (const vp of [
+        { w: 320, h: 700 },
+        { w: 360, h: 800 },
+        { w: 375, h: 812 },
+        { w: 390, h: 844 },
+        { w: 393, h: 851 },
+        { w: 412, h: 915 },
+        { w: 430, h: 932 }
+      ]) {
+        await browser.send('Emulation.setDeviceMetricsOverride', { width: vp.w, height: vp.h, deviceScaleFactor: 2, mobile: true });
+        for (const relUrl of ['/index.html', '/pages/organization-onboarding.html']) {
+          await browser.navigate(`http://127.0.0.1:${fePort}${relUrl}`);
+          const mobileState = JSON.parse(await browser.eval(`(() => {
+            const vis = (el) => !!el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden' && el.getBoundingClientRect().width > 0;
+            const logo = document.querySelector('.obms-navbar .brand-logo');
+            const loginBtn = document.querySelector('.obms-navbar .nav-actions-auth a[href*="login.html"]');
+            const regBtn = document.querySelector('.obms-navbar .nav-actions-auth a[href*="register.html"]');
+            const toggleBtn = document.querySelector('.obms-navbar .mobile-toggle-btn');
+            const drawerReg = document.querySelector('#navLinksPublic a[href*="register.html"]');
+            return JSON.stringify({
+              logoVisible: vis(logo),
+              loginVisible: vis(loginBtn),
+              regTopbarHidden: !vis(regBtn),
+              toggleVisible: vis(toggleBtn),
+              hasDrawerCreateAccount: !!drawerReg
+            });
+          })()`));
+          const mobileGeo = JSON.parse(await browser.eval(HEADER_GEOMETRY_SCRIPT));
+          assert.strictEqual(mobileState.logoVisible, true, `Logo missing on ${relUrl} at ${vp.w}px`);
+          assert.strictEqual(mobileState.loginVisible, true, `Login button missing on ${relUrl} at ${vp.w}px`);
+          assert.strictEqual(mobileState.regTopbarHidden, true, `Create Account must move out of topbar into drawer on ${relUrl} at ${vp.w}px`);
+          assert.strictEqual(mobileState.toggleVisible, true, `Hamburger button missing on ${relUrl} at ${vp.w}px`);
+          assert.strictEqual(mobileState.hasDrawerCreateAccount, true, `Create Account link must exist in mobile menu on ${relUrl} at ${vp.w}px`);
+          assert.strictEqual(mobileGeo.docOverflow, false, `Horizontal overflow on ${relUrl} at ${vp.w}px`);
+          assert.deepStrictEqual(mobileGeo.overlaps, [], `Mobile navbar overlap on ${relUrl} at ${vp.w}px`);
+          assert.deepStrictEqual(mobileGeo.outOfBounds, [], `Mobile navbar clipping/outOfBounds on ${relUrl} at ${vp.w}px`);
+        }
+      }
+
+      // 3. Mobile menu open/close accessibility, Escape handling & positioning below sticky navbar (even with notice bar above)
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 2, mobile: true });
+      await browser.navigate(`http://127.0.0.1:${fePort}/index.html`);
+      await browser.click('.mobile-toggle-btn');
+      await browser.waitFor(() => browser.eval('(() => { const d = document.getElementById("navLinksPublic"); return !!d && d.classList.contains("open") && parseFloat(getComputedStyle(d).opacity) >= 0.99; })()'));
+      const drawerAudit = JSON.parse(await browser.eval(`(() => {
+        const nav = document.querySelector('.obms-navbar')?.getBoundingClientRect();
+        const drawer = document.getElementById('navLinksPublic')?.getBoundingClientRect();
+        const toggle = document.querySelector('.mobile-toggle-btn');
+        const createAcc = document.querySelector('#navLinksPublic a[href*="register.html"]');
+        const cr = createAcc?.getBoundingClientRect();
+        return JSON.stringify({
+          expanded: toggle?.getAttribute('aria-expanded'),
+          drawerBelowNavbar: !!nav && !!drawer && drawer.top >= nav.bottom - 2,
+          drawerFitsWidth: !!drawer && drawer.right <= window.innerWidth + 1 && drawer.left >= -1,
+          drawerCreateAccountVisible: !!cr && cr.height >= 36 && cr.right <= window.innerWidth + 1
+        });
+      })()`));
+      assert.strictEqual(drawerAudit.expanded, 'true', 'Hamburger aria-expanded must become true when opened');
+      assert.strictEqual(drawerAudit.drawerBelowNavbar, true, 'Mobile menu must open cleanly below .obms-navbar without overlapping it');
+      assert.strictEqual(drawerAudit.drawerFitsWidth, true, 'Mobile menu must fit horizontally within 360px viewport');
+      assert.strictEqual(drawerAudit.drawerCreateAccountVisible, true, 'Create Account must be reachable inside open mobile menu');
+      await browser.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+      await browser.waitFor(() => browser.eval('!document.getElementById("navLinksPublic")?.classList.contains("open")'));
+      assert.strictEqual(await browser.eval('document.querySelector(".mobile-toggle-btn")?.getAttribute("aria-expanded")'), 'false');
+
+      // 4. Increased browser text size (125% = 20px and 150% = 24px root font-size) in both logged-out and logged-in states
+      for (const [label, rootPx] of [['125% text', '20px'], ['150% text', '24px']]) {
+        for (const vpW of [320, 360, 390]) {
+          await browser.send('Emulation.setDeviceMetricsOverride', { width: vpW, height: 800, deviceScaleFactor: 2, mobile: true });
+          await browser.navigate(`http://127.0.0.1:${fePort}/index.html`);
+          await browser.eval(`document.documentElement.style.fontSize = ${JSON.stringify(rootPx)}`);
+          const gOut = JSON.parse(await browser.eval(HEADER_GEOMETRY_SCRIPT));
+          assert.strictEqual(gOut.docOverflow, false, `Overflow logged-out at ${vpW}px with ${label}`);
+          assert.deepStrictEqual(gOut.overlaps, [], `Overlap logged-out at ${vpW}px with ${label}: ${JSON.stringify(gOut.overlaps)}`);
+          assert.deepStrictEqual(gOut.outOfBounds, [], `Out-of-bounds logged-out at ${vpW}px with ${label}`);
+        }
+      }
+
+      // 5. Logged-in state across mobile/tablet/desktop viewports + text scaling + authenticated portal headers
+      await browser.navigate(`http://127.0.0.1:${fePort}/index.html`);
+      await browser.eval(`(() => {
+        localStorage.setItem('obms_token', ${JSON.stringify(authToken)});
+        localStorage.setItem('obms_user', ${JSON.stringify(JSON.stringify(authUser))});
+      })()`);
+
+      for (const vpW of [320, 360, 375, 430, 768, 1024, 1440]) {
+        await browser.send('Emulation.setDeviceMetricsOverride', { width: vpW, height: 800, deviceScaleFactor: vpW < 768 ? 2 : 1, mobile: vpW < 768 });
+        for (const relUrl of ['/index.html', '/pages/organization-onboarding.html', '/pages/dashboard.html', '/pages/donation.html', '/pages/blood-request.html', '/pages/inventory.html', '/pages/blood-banks.html']) {
+          await browser.navigate(`http://127.0.0.1:${fePort}${relUrl}`);
+          const authGeo = JSON.parse(await browser.eval(HEADER_GEOMETRY_SCRIPT));
+          assert.strictEqual(authGeo.docOverflow, false, `Auth overflow on ${relUrl} at ${vpW}px: ${authGeo.sw} > ${authGeo.vw}`);
+          assert.deepStrictEqual(authGeo.overlaps, [], `Auth header overlap on ${relUrl} at ${vpW}px: ${JSON.stringify(authGeo.overlaps)}`);
+          assert.deepStrictEqual(authGeo.outOfBounds, [], `Auth header outOfBounds on ${relUrl} at ${vpW}px`);
+          assert.deepStrictEqual(authGeo.clipped, [], `Auth header text clipped on ${relUrl} at ${vpW}px`);
+
+          if (relUrl === '/index.html' || relUrl === '/pages/organization-onboarding.html') {
+            const authNav = JSON.parse(await browser.eval(`(() => {
+              const vis = (el) => !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0;
+              return JSON.stringify({
+                myPortalVisible: vis(document.querySelector('.nav-actions-auth .nav-portal-btn')),
+                logoutVisible: vis(document.querySelector('#navLogoutBtn')),
+                drawerMyPortal: !!document.querySelector('#navLinksPublic a[href*="dashboard.html"]'),
+                drawerSignOut: !!document.querySelector('#mobileNavLogoutBtn')
+              });
+            })()`));
+            assert.strictEqual(authNav.myPortalVisible, true, `My Portal must stay visible on ${relUrl} at ${vpW}px`);
+            assert.strictEqual(authNav.logoutVisible, true, `Logout button must stay visible on ${relUrl} at ${vpW}px`);
+            assert.strictEqual(authNav.drawerMyPortal, true, `My Portal must exist in drawer on ${relUrl} at ${vpW}px`);
+            assert.strictEqual(authNav.drawerSignOut, true, `Sign Out must exist in drawer on ${relUrl} at ${vpW}px`);
+          }
+        }
+      }
+
+      // Logged-in increased text size (125% / 150%) check on mobile index.html
+      for (const [label, rootPx] of [['125% text', '20px'], ['150% text', '24px']]) {
+        for (const vpW of [320, 360, 390]) {
+          await browser.send('Emulation.setDeviceMetricsOverride', { width: vpW, height: 800, deviceScaleFactor: 2, mobile: true });
+          await browser.navigate(`http://127.0.0.1:${fePort}/index.html`);
+          await browser.eval(`document.documentElement.style.fontSize = ${JSON.stringify(rootPx)}`);
+          const gIn = JSON.parse(await browser.eval(HEADER_GEOMETRY_SCRIPT));
+          assert.strictEqual(gIn.docOverflow, false, `Overflow logged-in at ${vpW}px with ${label}`);
+          assert.deepStrictEqual(gIn.overlaps, [], `Overlap logged-in at ${vpW}px with ${label}: ${JSON.stringify(gIn.overlaps)}`);
+          assert.deepStrictEqual(gIn.outOfBounds, [], `Out-of-bounds logged-in at ${vpW}px with ${label}`);
+        }
+      }
+
+      assert.strictEqual(browser.exceptions.length, 0);
+      assert.strictEqual(browser.consoleErrors.length, 0);
+    } finally {
+      await browser.eval('localStorage.clear()').catch(() => {});
       await browser.send('Emulation.clearDeviceMetricsOverride');
     }
   });

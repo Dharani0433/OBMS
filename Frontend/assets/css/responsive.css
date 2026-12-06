@@ -25,12 +25,17 @@
     padding-right: 1rem;
   }
 
+  .obms-navbar .nav-wrapper {
+    gap: 0.45rem;
+  }
+
   .nav-links-public {
-    gap: 0.65rem;
+    gap: 0.55rem;
   }
 
   .nav-links-public a {
-    font-size: 0.83rem;
+    font-size: 0.81rem;
+    padding: 0.45rem 0.12rem;
   }
 
   .brand-logo {
@@ -65,35 +70,85 @@
   }
 }
 
-/* Tablet Screens (768px - 1023px) */
+/* Tablet Screens (768px - 991px) */
 @media (max-width: 991px) {
+  .obms-navbar {
+    height: auto;
+    min-height: var(--navbar-height);
+    padding: 0.45rem 0;
+  }
+
   /* Public Navbar Collapse */
   .mobile-toggle-btn {
-    display: block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 38px;
+    min-height: 38px;
+    flex-shrink: 0;
   }
 
   .nav-links-public {
-    position: fixed;
-    top: var(--navbar-height);
+    position: absolute;
+    top: 100%;
     left: 0;
     right: 0;
     background-color: #ffffff;
     flex-direction: column;
-    padding: 1.5rem;
-    gap: 1rem;
+    align-items: stretch;
+    padding: 0.9rem 1rem 1.15rem;
+    gap: 0.25rem;
+    border-top: 1px solid var(--border-subtle);
     border-bottom: 1px solid var(--border-color);
-    box-shadow: var(--shadow-md);
-    transform: translateY(-150%);
+    box-shadow: var(--shadow-lg);
+    max-height: calc(100vh - var(--navbar-height));
+    overflow-y: auto;
+    transform: translateY(6px);
     opacity: 0;
+    visibility: hidden;
     pointer-events: none;
-    transition: transform var(--transition-base), opacity var(--transition-base);
+    transition: transform var(--transition-base), opacity var(--transition-base), visibility 0s linear 0.25s;
     z-index: 1029;
   }
 
   .nav-links-public.open {
     transform: translateY(0);
     opacity: 1;
+    visibility: visible;
     pointer-events: auto;
+    transition: transform var(--transition-base), opacity var(--transition-base), visibility 0s linear 0s;
+  }
+
+  .nav-links-public > li {
+    width: 100%;
+  }
+
+  .nav-links-public a,
+  .nav-links-public button {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 40px;
+    padding: 0.55rem 0.75rem;
+    border-radius: var(--radius-sm);
+    white-space: normal;
+    font-size: 0.95rem;
+  }
+
+  .nav-links-public a:hover,
+  .nav-links-public a.active {
+    background-color: var(--primary-light);
+    color: var(--primary-color);
+  }
+
+  .nav-links-public a.active::after {
+    display: none;
+  }
+
+  .nav-links-public li:not(.d-lg-none) + li.d-lg-none {
+    margin-top: 0.35rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border-subtle);
   }
 
   /* Hero Section */
@@ -223,18 +278,21 @@
 
   /* Auth Forms & Narrow Header Fit on Mobile */
   .obms-container {
-    padding-left: 1rem;
-    padding-right: 1rem;
+    padding-left: 0.85rem;
+    padding-right: 0.85rem;
   }
 
   .obms-navbar .nav-wrapper {
-    gap: 0.5rem;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    row-gap: 0.45rem;
   }
 
   .obms-navbar .brand-logo {
-    gap: 0.5rem;
-    font-size: 1.2rem;
-    min-width: 0;
+    gap: 0.45rem;
+    font-size: 1.18rem;
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 
   .obms-navbar .brand-logo .brand-icon {
@@ -248,14 +306,33 @@
     display: none;
   }
 
+  /* Move Create Account CTA into the hamburger menu on mobile so Logo + Login + Hamburger never collide */
+  .obms-navbar .nav-actions a[href*="register.html"],
+  .obms-navbar #navRegisterBtn {
+    display: none !important;
+  }
+
   .obms-navbar .nav-actions {
+    margin-left: auto;
     gap: 0.35rem;
+    flex-shrink: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
   }
 
   .obms-navbar .nav-actions .btn-sm {
-    padding: 0.3rem 0.52rem;
-    font-size: 0.76rem;
-    gap: 0.3rem;
+    padding: 0.32rem 0.62rem;
+    font-size: 0.8rem;
+    gap: 0.32rem;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .obms-navbar .mobile-toggle-btn {
+    padding: 0.35rem 0.58rem;
+    min-width: 36px;
+    min-height: 36px;
+    font-size: 1.12rem;
   }
 
   .auth-page {
@@ -276,7 +353,7 @@
 
   /* Dashboard adjustments */
   .dashboard-topbar {
-    padding: 0 1rem;
+    padding: 0.65rem 1rem;
   }
 
   .topbar-search {
@@ -324,6 +401,41 @@
 
 /* Very Small Mobile (320px - 380px) */
 @media (max-width: 380px) {
+  .obms-container {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
+  .obms-navbar .nav-wrapper {
+    gap: 0.35rem;
+  }
+
+  .obms-navbar .brand-logo {
+    gap: 0.4rem;
+    font-size: 1.12rem;
+  }
+
+  .obms-navbar .brand-logo .brand-icon {
+    width: 30px;
+    height: 30px;
+    font-size: 0.9rem;
+  }
+
+  .obms-navbar .nav-actions {
+    gap: 0.28rem;
+  }
+
+  .obms-navbar .nav-actions .btn-sm {
+    padding: 0.28rem 0.5rem;
+    font-size: 0.76rem;
+    gap: 0.25rem;
+  }
+
+  /* Save horizontal room for My Portal + Logout alongside Logo + Hamburger at 320px and scaled fonts */
+  .obms-navbar .nav-actions-auth .nav-portal-btn i {
+    display: none;
+  }
+
   .blood-group-grid {
     grid-template-columns: repeat(2, 1fr);
   }
