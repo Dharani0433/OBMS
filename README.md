@@ -4,7 +4,7 @@
 [![Express.js](https://img.shields.io/badge/Express-4.21%20(%204.22.3%20)-000000?style=flat-square&logo=express&logoColor=white)](https://expressjs.com/)
 [![Firebase Auth](https://img.shields.io/badge/Firebase-Auth%20%26%20Hosting-FFCA28?style=flat-square&logo=firebase&logoColor=black)](https://firebase.google.com/)
 [![Cloud Firestore](https://img.shields.io/badge/Database-Cloud%20Firestore-4285F4?style=flat-square&logo=googlecloud&logoColor=white)](https://cloud.google.com/firestore)
-[![Automated Tests](https://img.shields.io/badge/Tests-130%20Passed-16A34A?style=flat-square)](#automated-testing-results)
+[![Automated Tests](https://img.shields.io/badge/Tests-131%20Passed-16A34A?style=flat-square)](#automated-testing-results)
 [![Release Audit](https://img.shields.io/badge/Release-v3.3.1-C1121F?style=flat-square)](#production-deployment-architecture)
 
 A full-stack blood coordination platform built for controlled production deployment, supporting voluntary donors, patients, administrators, and prospective blood bank and hospital organizations through role-scoped portals, atomic inventory allocation, and audited organizational governance.
@@ -268,20 +268,20 @@ See [Backend/.env.example](Backend/.env.example) for the complete annotated temp
 
 ## Automated Testing Results
 
-All 130 automated verification checks passed across backend, headless browser E2E, and live isolated Firebase Auth + Firestore Emulators:
+All 131 automated verification checks passed across backend, headless browser E2E, and live isolated Firebase Auth + Firestore Emulators:
 
 | Suite | Command | Result | What Was Verified |
 | :--- | :--- | :---: | :--- |
-| **Backend Unit, Validation & Security** | `Set-Location Backend; npm test` | **110 / 110 Passed** | Auth/Firebase sync, OTP lifecycle & fail-closed checks, open-redirect defenses, proxy trust, FEFO transactions, org onboarding/invitations/suspension, cross-org IDOR locks, and audit redaction across 14 suites. |
+| **Backend Unit, Validation & Security** | `Set-Location Backend; npm test` | **111 / 111 Passed** | Auth/Firebase sync, OTP lifecycle & fail-closed checks, open-redirect defenses, proxy trust, release-matched asset versioning & cache headers, FEFO transactions, org onboarding/invitations/suspension, cross-org IDOR locks, and audit redaction across 14 suites. |
 | **Headless Browser E2E** | `Set-Location Backend; npm run test:e2e` | **9 / 9 Passed** | Landing assets & multi-viewport responsiveness (`320px`–`1920px`, `100%`–`200%` zoom, increased text sizes, element-overlap checks, mobile drawer & authenticated nav), login `returnUrl` security, staff screening release, Admin Organization Operations & Hospital coordination UI. |
 | **Firebase Emulator Suite** | `Set-Location Backend; npm run test:emulator` | **11 / 11 Passed** | Live Auth & Firestore Emulator rules denial across 10 collections, encrypted backup/restore, concurrent FEFO contention, production sync recovery, and full 14-step multi-user acceptance workflow. |
-| **Total Automated Checks** | — | **130 / 130 Passed** | Zero failures, zero skipped assertions. |
+| **Total Automated Checks** | — | **131 / 131 Passed** | Zero failures, zero skipped assertions. |
 
 ---
 
 ## Production Deployment Architecture
 
-- **Frontend CDN (`obms-d42fd.web.app`):** Deployed via Firebase Hosting serving `Frontend/` ([firebase.json](firebase.json)), with `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Cache-Control: no-store` on [config.js](Frontend/assets/js/config.js), and `?v=20261211` asset versioning. Root-level `docs/` documentation and screenshots are outside Hosting's `public: "Frontend"` directory.
+- **Frontend CDN (`obms-d42fd.web.app`):** Deployed via Firebase Hosting serving `Frontend/` ([firebase.json](firebase.json)), with `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Cache-Control: no-cache, must-revalidate` for `/` and `**/*.html`, conservative `public, max-age=86400` caching for CSS/JS under `/assets/`, `Cache-Control: no-store, max-age=0` preserved on [config.js](Frontend/assets/js/config.js), and synchronized `?v=3.3.1` asset versioning (every future frontend release must update `?v=<release>` across all 17 HTML entry points, enforced by automated tests). Root-level `docs/` documentation and screenshots are outside Hosting's `public: "Frontend"` directory.
 - **Backend Service (`obms-backend-0k6j.onrender.com`):** Deployed on Render ([render.yaml](Backend/render.yaml)) with `NODE_ENV=production`, `DB_MODE=cloud`, `TRUST_PROXY=1`, strict CORS allowlisting Firebase Hosting origins, and `/api/health` readiness probes.
 - **Database Rules & Indexes:** Managed in [Database/firestore.rules](Database/firestore.rules) and [Database/firestore.indexes.json](Database/firestore.indexes.json); audited via non-mutating dry-run helper [migrateV33DryRun.js](Backend/scripts/migrateV33DryRun.js).
 
