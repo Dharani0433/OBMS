@@ -29,17 +29,59 @@ function initNavbar() {
   const navLinks = document.querySelector('.nav-links-public');
 
   if (toggleBtn && navLinks) {
-    toggleBtn.addEventListener('click', () => {
-      navLinks.classList.toggle('open');
-      const isExpanded = navLinks.classList.contains('open');
-      toggleBtn.setAttribute('aria-expanded', isExpanded);
+    const icon = toggleBtn.querySelector('i');
+    const syncToggleUi = (isOpen) => {
+      toggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      if (icon) {
+        icon.classList.toggle('fa-bars', !isOpen);
+        icon.classList.toggle('fa-xmark', isOpen);
+      }
+    };
+
+    const closeMenu = (restoreFocus = false) => {
+      if (!navLinks.classList.contains('open')) return;
+      navLinks.classList.remove('open');
+      syncToggleUi(false);
+      if (restoreFocus) {
+        toggleBtn.focus({ preventScroll: true });
+      }
+    };
+
+    toggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const isExpanded = navLinks.classList.toggle('open');
+      syncToggleUi(isExpanded);
+    });
+
+    navLinks.addEventListener('click', (e) => {
+      if (e.target.closest('a, button')) {
+        closeMenu(false);
+      }
     });
 
     document.addEventListener('click', (e) => {
       if (!toggleBtn.contains(e.target) && !navLinks.contains(e.target)) {
-        navLinks.classList.remove('open');
+        closeMenu(false);
       }
     });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && navLinks.classList.contains('open')) {
+        closeMenu(true);
+      }
+    });
+
+    if (typeof window.matchMedia === 'function') {
+      const desktopMedia = window.matchMedia('(min-width: 992px)');
+      const onMediaChange = (evt) => {
+        if (evt.matches) closeMenu(false);
+      };
+      if (typeof desktopMedia.addEventListener === 'function') {
+        desktopMedia.addEventListener('change', onMediaChange);
+      } else if (typeof desktopMedia.addListener === 'function') {
+        desktopMedia.addListener(onMediaChange);
+      }
+    }
   }
 }
 
@@ -101,11 +143,11 @@ function initUserSessionBadges() {
         : 'dashboard.html';
       const dashUrl = isPages ? portalFile : `pages/${portalFile}`;
       publicNavAuth.innerHTML = `
-        <a href="${escapeHtml(dashUrl)}" class="btn-blood-outline btn-sm">
-          <i class="fa-solid fa-gauge"></i> My Portal
+        <a href="${escapeHtml(dashUrl)}" class="btn-blood-outline btn-sm nav-portal-btn">
+          <i class="fa-solid fa-gauge" aria-hidden="true"></i> <span>My Portal</span>
         </a>
-        <button type="button" id="navLogoutBtn" class="btn-blood-ghost btn-sm" title="Log Out">
-          <i class="fa-solid fa-arrow-right-from-bracket"></i>
+        <button type="button" id="navLogoutBtn" class="btn-blood-ghost btn-sm" title="Log Out" aria-label="Log Out">
+          <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i>
         </button>
       `;
       const btn = document.getElementById('navLogoutBtn');
