@@ -2,6 +2,7 @@ const { admin, db, assertDatabaseAvailable } = require('../config/firebase');
 const { normalizeComponentType } = require('./inventoryService');
 const { toIsoString } = require('./authService');
 const { recordAuditLog } = require('./auditService');
+const { createNotification } = require('./notificationService');
 const { isAuthorizedForBloodBank, ROLES, isPublicRole } = require('../middleware/roleMiddleware');
 const { isKnownTestFacility } = require('../utils/facilityUtils');
 
@@ -58,6 +59,11 @@ const formatDonation = (docId, data, donorInfo = null, bankInfo = null) => {
     inventoryStatus: data.inventoryStatus || null,
     appointmentId: data.appointmentId || null,
     screeningNotes: data.screeningNotes || data.notes || '',
+    clinicalVitals: data.clinicalVitals || null,
+    deferralType: data.deferralType || null,
+    deferralReason: data.deferralReason || null,
+    deferredUntilDate: toIsoString(data.deferredUntilDate),
+    donorAcknowledgedAt: toIsoString(data.donorAcknowledgedAt),
     notes: data.screeningNotes || data.notes || '',
     donorName: donorInfo ? donorInfo.name : null,
     donor_name: donorInfo ? donorInfo.name : null,
@@ -86,10 +92,81 @@ const checkDonorEligibility = async (donorId) => {
   const eligibilityDays = parseInt(process.env.DONOR_ELIGIBILITY_DAYS, 10) || 90;
   const donorIdStr = String(donorId);
 
-  const donationsSnapshot = await db
-    .collection(DONATIONS_COLLECTION)
-    .where('donorId', '==', donorIdStr)
-    .get();
+  const [donationsSnapshot, donorDoc, userDoc] = await Promise.all([
+    db.collection(DONATIONS_COLLECTION).where('donorId', '==', donorIdStr).get(),
+    db.collection(DONORS_COLLECTION).doc(donorIdStr).get(),
+    db.collection(USERS_COLLECTION).doc(donorIdStr).get()
+  ]);
+
+  const donorData = donorDoc.exists ? donorDoc.data() : {};
+  const userData = userDoc.exists ? userDoc.data() : {};
+
+  // Check active clinical deferral recorded by blood bank personnel
+  if (donorDoc.exists && donorData.isEligible === false) {
+    const defUntilRaw = donorData.deferredUntilDate || null;
+    const defUntilObj = defUntilRaw && typeof defUntilRaw.toDate === 'function'
+      ? defUntilRaw.toDate()
+      : defUntilRaw
+      ? new Date(defUntilRaw)
+      : null;
+    const stillDeferred = !defUntilObj || Number.isNaN(defUntilObj.getTime()) || defUntilObj >= new Date();
+    if (stillDeferred) {
+      return {
+        isEligible: false,
+        preliminaryOnly: true,
+        requiresMedicalScreening: true,
+        deferralType: donorData.deferralType || 'TEMPORARY',
+        disclaimer:
+          'Preliminary check only. Clinical deferral can only be cleared in person by qualified blood bank medical personnel.',
+        reason: donorData.deferralReason
+          ? `Medically deferred: ${donorData.deferralReason}`
+          : 'Currently marked medically deferred by blood bank screening.',
+        lastDonationDate: toIsoString(donorData.lastDonationDate) ? toIsoString(donorData.lastDonationDate).split('T')[0] : null,
+        last_donation_date: toIsoString(donorData.lastDonationDate) ? toIsoString(donorData.lastDonationDate).split('T')[0] : null,
+        nextEligibleDate: defUntilObj && !Number.isNaN(defUntilObj.getTime()) ? defUntilObj.toISOString().split('T')[0] : null,
+        daysUntilEligible: defUntilObj ? Math.max(1, Math.ceil((defUntilObj.getTime() - Date.now()) / 86400000)) : null,
+        configuredIntervalDays: eligibilityDays
+      };
+    }
+  }
+
+  // Basic age & weight preliminary guidance when provided
+  if (userData.dateOfBirth) {
+    const dob = typeof userData.dateOfBirth.toDate === 'function' ? userData.dateOfBirth.toDate() : new Date(userData.dateOfBirth);
+    if (!Number.isNaN(dob.getTime())) {
+      const age = Math.floor((Date.now() - dob.getTime()) / (365.25 * 86400000));
+      if (age < 18 || age > 65) {
+        return {
+          isEligible: false,
+          preliminaryOnly: true,
+          requiresMedicalScreening: true,
+          disclaimer:
+            'Preliminary interval check only. Final eligibility requires in-person clinical screening by authorized blood bank personnel.',
+          reason: `Donor age (${age}) is outside standard 18–65 preliminary eligibility guidance.`,
+          lastDonationDate: null,
+          last_donation_date: null,
+          nextEligibleDate: null,
+          daysUntilEligible: null,
+          configuredIntervalDays: eligibilityDays
+        };
+      }
+    }
+  }
+  if (donorData.weightKg !== undefined && donorData.weightKg !== null && Number(donorData.weightKg) < 45) {
+    return {
+      isEligible: false,
+      preliminaryOnly: true,
+      requiresMedicalScreening: true,
+      disclaimer:
+        'Preliminary interval check only. Final eligibility requires in-person clinical screening by authorized blood bank personnel.',
+      reason: `Recorded weight (${donorData.weightKg} kg) is below 45 kg preliminary blood donation guidance.`,
+      lastDonationDate: null,
+      last_donation_date: null,
+      nextEligibleDate: null,
+      daysUntilEligible: null,
+      configuredIntervalDays: eligibilityDays
+    };
+  }
 
   let latestCompletedDate = null;
   donationsSnapshot.forEach((doc) => {
@@ -108,12 +185,9 @@ const checkDonorEligibility = async (donorId) => {
     }
   });
 
-  if (!latestCompletedDate) {
-    const donorDoc = await db.collection(DONORS_COLLECTION).doc(donorIdStr).get();
-    if (donorDoc.exists && donorDoc.data().lastDonationDate) {
-      const lastDon = donorDoc.data().lastDonationDate;
-      latestCompletedDate = typeof lastDon.toDate === 'function' ? lastDon.toDate() : new Date(lastDon);
-    }
+  if (!latestCompletedDate && donorDoc.exists && donorData.lastDonationDate) {
+    const lastDon = donorData.lastDonationDate;
+    latestCompletedDate = typeof lastDon.toDate === 'function' ? lastDon.toDate() : new Date(lastDon);
   }
 
   if (!latestCompletedDate) {
@@ -260,8 +334,13 @@ const createDonation = async (donationData, actingUser = { id: 'SYSTEM', role: '
     throw error;
   }
 
-  // Validate blood bank existence
-  const bank = await resolveActiveBloodBank(rawBankInput);
+  // Parallelize bank resolution and donor docs
+  const [bank, userDoc, donorDoc, existingSnap] = await Promise.all([
+    resolveActiveBloodBank(rawBankInput),
+    db.collection(USERS_COLLECTION).doc(chosenDonorId).get(),
+    db.collection(DONORS_COLLECTION).doc(chosenDonorId).get(),
+    db.collection(DONATIONS_COLLECTION).where('donorId', '==', chosenDonorId).get()
+  ]);
   const chosenBankId = bank.id;
 
   // Enforce staff/blood-bank scoping
@@ -287,22 +366,13 @@ const createDonation = async (donationData, actingUser = { id: 'SYSTEM', role: '
     }
   }
 
-  // Validate donor existence
-  const userDoc = await db.collection(USERS_COLLECTION).doc(chosenDonorId).get();
-  const donorDoc = await db.collection(DONORS_COLLECTION).doc(chosenDonorId).get();
   if (!userDoc.exists && !donorDoc.exists) {
     const err = new Error(`Donor with ID ${chosenDonorId} not found`);
     err.statusCode = 404;
     throw err;
   }
 
-  // Prevent duplicate SCHEDULED donation on the same date at the same blood bank
-  const existingSnap = await db
-    .collection(DONATIONS_COLLECTION)
-    .where('donorId', '==', chosenDonorId)
-    .where('bloodBankId', '==', chosenBankId)
-    .get();
-
+  // Prevent duplicate donation across ANY blood bank on the same date (SCHEDULED, COLLECTED, COMPLETED)
   const targetDateKey = new Date(chosenDateStr).toISOString().split('T')[0];
   let hasDuplicate = false;
   existingSnap.forEach((doc) => {
@@ -314,14 +384,14 @@ const createDonation = async (donationData, actingUser = { id: 'SYSTEM', role: '
         : d.donationDate
         ? new Date(d.donationDate).toISOString().split('T')[0]
         : null;
-    if (st === 'SCHEDULED' && dDate === targetDateKey) {
+    if (['SCHEDULED', 'COLLECTED', 'PENDING_SCREENING', 'COMPLETED'].includes(st) && dDate === targetDateKey) {
       hasDuplicate = true;
     }
   });
 
   if (hasDuplicate) {
     const err = new Error(
-      `A SCHEDULED donation already exists for this donor at ${bank.data.name} on ${targetDateKey}.`
+      `A donation record (${targetDateKey}) already exists for this donor.`
     );
     err.statusCode = 409;
     throw err;
@@ -345,7 +415,7 @@ const createDonation = async (donationData, actingUser = { id: 'SYSTEM', role: '
     );
   }
 
-  const allowedCreateStatuses = ['SCHEDULED', 'COLLECTED', 'PENDING_SCREENING'];
+  const allowedCreateStatuses = ['SCHEDULED', 'COLLECTED', 'PENDING_SCREENING', 'DEFERRED'];
   const effectiveStatus = allowedCreateStatuses.includes(requestedStatus)
     ? requestedStatus
     : 'SCHEDULED';
@@ -368,6 +438,39 @@ const createDonation = async (donationData, actingUser = { id: 'SYSTEM', role: '
     createdAt: now,
     updatedAt: now
   };
+
+  if (effectiveStatus === 'DEFERRED') {
+    const defType = String(donationData.deferralType || 'TEMPORARY').toUpperCase();
+    const defReason = String(donationData.deferralReason || chosenNotes || 'Deferred during blood bank screening').trim();
+    const defDays = Number(donationData.deferralDays);
+    const defUntil = donationData.deferredUntilDate
+      ? String(donationData.deferredUntilDate).split('T')[0]
+      : Number.isFinite(defDays) && defDays > 0
+      ? new Date(Date.now() + defDays * 86400000).toISOString().split('T')[0]
+      : null;
+
+    newDoc.deferralType = defType;
+    newDoc.deferralReason = defReason;
+    if (defUntil) newDoc.deferredUntilDate = defUntil;
+
+    const donorRef = db.collection(DONORS_COLLECTION).doc(chosenDonorId);
+    if (donorDoc.exists) {
+      await donorRef.update({
+        isEligible: false,
+        deferralType: defType,
+        deferralReason: defReason,
+        deferredUntilDate: defUntil,
+        updatedAt: now
+      });
+    }
+    await createNotification({
+      userId: chosenDonorId,
+      title: 'Donation Screening Outcome: Deferred',
+      message: `Your screening resulted in a ${defType.toLowerCase()} deferral (${defReason}). Consult the blood bank medical officer for follow-up guidance.`,
+      type: 'DONATION_DEFERRED',
+      category: 'donations'
+    });
+  }
 
   await docRef.set(newDoc);
 
@@ -424,20 +527,21 @@ const completeDonationTransaction = async (
     }
 
     const donorRef = db.collection(DONORS_COLLECTION).doc(data.donorId);
-    const donorDoc = await transaction.get(donorRef);
+    const apptRef = data.appointmentId
+      ? db.collection('appointments').doc(String(data.appointmentId))
+      : null;
+
+    const [donorDoc, existingInvSnapshot, apptDoc] = await Promise.all([
+      transaction.get(donorRef),
+      transaction.get(db.collection(BLOOD_INVENTORY_COLLECTION).where('donationId', '==', donationId).limit(1)),
+      apptRef ? transaction.get(apptRef) : Promise.resolve(null)
+    ]);
 
     const collectionDate = data.donationDate ? new Date(data.donationDate) : new Date();
     const expiryDateObj = new Date(collectionDate);
     const comp = normalizeComponentType(data.componentType);
     const daysToAdd = comp === 'Platelets' ? 5 : comp === 'Plasma' ? 365 : 42;
     expiryDateObj.setDate(expiryDateObj.getDate() + daysToAdd);
-
-    // Prevent duplicate inventory creation on retry
-    const existingInvSnapshot = await db
-      .collection(BLOOD_INVENTORY_COLLECTION)
-      .where('donationId', '==', donationId)
-      .limit(1)
-      .get();
 
     let inventoryId = null;
     if (existingInvSnapshot.empty) {
@@ -475,6 +579,7 @@ const completeDonationTransaction = async (
       inventoryStatus: 'QUARANTINE',
       appointmentId: data.appointmentId || null,
       screeningNotes: data.screeningNotes || '',
+      ...(data.clinicalVitals ? { clinicalVitals: data.clinicalVitals } : {}),
       updatedAt: now
     };
 
@@ -494,21 +599,41 @@ const completeDonationTransaction = async (
       });
     }
 
+    if (apptDoc && apptDoc.exists) {
+      const apptSt = String(apptDoc.data().appointmentStatus || '').toUpperCase();
+      if (['BOOKED', 'SCHEDULED', 'CONFIRMED'].includes(apptSt)) {
+        transaction.update(apptRef, {
+          appointmentStatus: 'COMPLETED',
+          completedDonationId: donationId,
+          updatedAt: now
+        });
+      }
+    }
+
     return formatDonation(donationId, donationData);
   });
 
-  await recordAuditLog({
-    userId: actingUser.id,
-    action: 'COMPLETE_DONATION',
-    entity: 'donations',
-    entityId: result.id,
-    metadata: {
-      donorId: result.donorId,
-      bloodBankId: result.bloodBankId,
-      inventoryId: result.inventoryId,
-      inventoryStatus: 'QUARANTINE'
-    }
-  });
+  await Promise.all([
+    recordAuditLog({
+      userId: actingUser.id,
+      action: 'COMPLETE_DONATION',
+      entity: 'donations',
+      entityId: result.id,
+      metadata: {
+        donorId: result.donorId,
+        bloodBankId: result.bloodBankId,
+        inventoryId: result.inventoryId,
+        inventoryStatus: 'QUARANTINE'
+      }
+    }),
+    createNotification({
+      userId: result.donorId,
+      title: 'Donation Recorded',
+      message: `Thank you! Your ${result.bloodGroup} (${result.componentType}) donation has been logged and placed in lab quarantine pending screening clearance.`,
+      type: 'DONATION_COMPLETED',
+      category: 'donations'
+    })
+  ]);
 
   return result;
 };
@@ -592,6 +717,37 @@ const updateDonation = async (id, updateData, actingUser = { id: 'SYSTEM', role:
   if (updateData.screeningNotes !== undefined || updateData.notes !== undefined) {
     updates.screeningNotes = updateData.screeningNotes !== undefined ? updateData.screeningNotes : updateData.notes;
   }
+  if (updateData.clinicalVitals && typeof updateData.clinicalVitals === 'object') {
+    updates.clinicalVitals = updateData.clinicalVitals;
+  }
+
+  if (targetStatus === 'DEFERRED') {
+    const defType = String(updateData.deferralType || 'TEMPORARY').toUpperCase();
+    const defReason = String(updateData.deferralReason || updates.screeningNotes || 'Deferred during blood bank screening').trim();
+    const defUntil = updateData.deferredUntilDate ? String(updateData.deferredUntilDate).split('T')[0] : null;
+    updates.deferralType = defType;
+    updates.deferralReason = defReason;
+    if (defUntil) updates.deferredUntilDate = defUntil;
+
+    const donorRef = db.collection(DONORS_COLLECTION).doc(String(current.donorId));
+    const dSnap = await donorRef.get();
+    if (dSnap.exists) {
+      await donorRef.update({
+        isEligible: false,
+        deferralType: defType,
+        deferralReason: defReason,
+        deferredUntilDate: defUntil,
+        updatedAt: admin.firestore.Timestamp.now()
+      });
+    }
+    await createNotification({
+      userId: current.donorId,
+      title: 'Donation Screening Outcome: Deferred',
+      message: `Your recent screening resulted in a ${defType.toLowerCase()} deferral (${defReason}). Consult the blood bank medical officer for follow-up guidance.`,
+      type: 'DONATION_DEFERRED',
+      category: 'donations'
+    });
+  }
 
   await donationRef.update(updates);
 
@@ -605,6 +761,39 @@ const updateDonation = async (id, updateData, actingUser = { id: 'SYSTEM', role:
 
   const updatedDoc = await donationRef.get();
   return formatDonation(id, updatedDoc.data());
+};
+
+const acknowledgeDonation = async (id, actingUser) => {
+  assertDatabaseAvailable();
+  const donationRef = db.collection(DONATIONS_COLLECTION).doc(String(id));
+  const doc = await donationRef.get();
+  if (!doc.exists) {
+    const err = new Error(`Donation record with ID ${id} not found`);
+    err.statusCode = 404;
+    throw err;
+  }
+  const current = doc.data();
+  if (String(current.donorId) !== String(actingUser.id) && String(actingUser.role).toUpperCase() !== ROLES.ADMIN) {
+    const err = new Error('You may only acknowledge your own donation record.');
+    err.statusCode = 403;
+    throw err;
+  }
+  const st = String(current.donationStatus || current.status || '').toUpperCase();
+  if (st !== 'COMPLETED') {
+    const err = new Error('Only completed donation records can be acknowledged.');
+    err.statusCode = 409;
+    throw err;
+  }
+  const now = admin.firestore.Timestamp.now();
+  await donationRef.update({ donorAcknowledgedAt: now, updatedAt: now });
+  await recordAuditLog({
+    userId: actingUser.id,
+    action: 'ACKNOWLEDGE_DONATION',
+    entity: DONATIONS_COLLECTION,
+    entityId: String(id),
+    metadata: { bloodBankId: current.bloodBankId }
+  });
+  return await getDonationById(id);
 };
 
 const getDonations = async (filters = {}) => {
@@ -632,20 +821,21 @@ const getDonations = async (filters = {}) => {
   });
 
   const donorsMap = {};
-  for (const dId of donorIds) {
-    try {
-      const uDoc = await db.collection(USERS_COLLECTION).doc(dId).get();
-      if (uDoc.exists) donorsMap[dId] = uDoc.data();
-    } catch (_) {}
-  }
-
   const banksMap = {};
-  for (const bId of bankIds) {
-    try {
-      const bDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(bId).get();
-      if (bDoc.exists) banksMap[bId] = bDoc.data();
-    } catch (_) {}
-  }
+  await Promise.all([
+    ...Array.from(donorIds).map(async (dId) => {
+      try {
+        const uDoc = await db.collection(USERS_COLLECTION).doc(dId).get();
+        if (uDoc.exists) donorsMap[dId] = uDoc.data();
+      } catch (_) {}
+    }),
+    ...Array.from(bankIds).map(async (bId) => {
+      try {
+        const bDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(bId).get();
+        if (bDoc.exists) banksMap[bId] = bDoc.data();
+      } catch (_) {}
+    })
+  ]);
 
   const list = [];
   snapshot.forEach((doc) => {
@@ -681,18 +871,12 @@ const getDonationById = async (id) => {
   }
 
   const data = doc.data();
-  let donorInfo = null;
-  let bankInfo = null;
-
-  if (data.donorId) {
-    const uDoc = await db.collection(USERS_COLLECTION).doc(data.donorId).get();
-    if (uDoc.exists) donorInfo = uDoc.data();
-  }
-
-  if (data.bloodBankId) {
-    const bDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(data.bloodBankId).get();
-    if (bDoc.exists) bankInfo = bDoc.data();
-  }
+  const [uDoc, bDoc] = await Promise.all([
+    data.donorId ? db.collection(USERS_COLLECTION).doc(data.donorId).get() : Promise.resolve(null),
+    data.bloodBankId ? db.collection(BLOOD_BANKS_COLLECTION).doc(data.bloodBankId).get() : Promise.resolve(null)
+  ]);
+  const donorInfo = uDoc && uDoc.exists ? uDoc.data() : null;
+  const bankInfo = bDoc && bDoc.exists ? bDoc.data() : null;
 
   return formatDonation(doc.id, data, donorInfo, bankInfo);
 };
@@ -702,6 +886,7 @@ module.exports = {
   checkDonorEligibility,
   createDonation,
   updateDonation,
+  acknowledgeDonation,
   getDonations,
   getDonationById,
   formatDonation

@@ -15,6 +15,7 @@ const HOSP_VIEW_TITLES = {
   requisitions: ['Hospital Blood Requisitions', 'Submit, message, confirm receipt, and monitor status updates'],
   availability: ['Regional Cleared Blood Stock', 'Read-only screening-cleared units across verified facilities'],
   banks: ['Verified Blood Banks', 'Search accredited blood centres and verified contact details'],
+  reports: ['Hospital Reports & Receipt History', 'Organization-scoped requisitions, receipts, and CSV export'],
   organization: ['Organization Profile & Team', 'Manage permitted contact details and staff invitations'],
   notifications: ['Operational Notifications', 'Real-time updates on requests and organization status']
 };
@@ -51,6 +52,25 @@ function bindHospEvents() {
   document.getElementById('hospCreateReqForm')?.addEventListener('submit', handleCreateHospitalRequisition);
   document.getElementById('hospOrgProfileForm')?.addEventListener('submit', handleSaveOrgProfile);
   document.getElementById('hospInviteForm')?.addEventListener('submit', handleSendOrgInvite);
+  document.getElementById('hospReceiptForm')?.addEventListener('submit', handleSubmitHospReceipt);
+  document.getElementById('hospReloadReportBtn')?.addEventListener('click', loadHospitalReports);
+  document.getElementById('hospExportCsvBtn')?.addEventListener('click', exportHospitalReportCsv);
+  document.getElementById('hospMarkAllReadBtn')?.addEventListener('click', async () => {
+    await window.OBMS_API.markAllNotificationsRead().catch(() => {});
+    if (window.OBMS_UI?.initNotificationWidgets) await window.OBMS_UI.initNotificationWidgets({ force: true });
+    window.OBMS_UI.showToast('All notifications marked read.', 'success');
+  });
+  document.getElementById('hospToggleDeactivateBtn')?.addEventListener('click', () => {
+    document.getElementById('hospDeactivatePanel')?.classList.toggle('d-none');
+  });
+  document.getElementById('hospConfirmDeactivateBtn')?.addEventListener('click', async () => {
+    try {
+      await window.OBMS_API.deactivateAccount(document.getElementById('hospDeactivatePwd')?.value || '');
+      await window.OBMS_AUTH.logout();
+    } catch (err) {
+      window.OBMS_UI.showToast(err.message || 'Account deactivation failed.', 'error');
+    }
+  });
 }
 
 window.switchHospView = function (view) {
@@ -141,9 +161,9 @@ async function loadHospitalWorkspace() {
   }
 
   // Metrics
-  const activeCount = hospRequests.filter((r) => ['PENDING', 'APPROVED'].includes(String(r.status || '').toUpperCase())).length;
-  const approvedCount = hospRequests.filter((r) => String(r.status || '').toUpperCase() === 'APPROVED').length;
-  const fulfilledCount = hospRequests.filter((r) => String(r.status || '').toUpperCase() === 'FULFILLED').length;
+  const activeCount = hospRequests.filter((r) => ['PENDING', 'APPROVED'].includes(String(r.requestStatus || r.status || '').toUpperCase())).length;
+  const approvedCount = hospRequests.filter((r) => String(r.requestStatus || r.status || '').toUpperCase() === 'APPROVED').length;
+  const fulfilledCount = hospRequests.filter((r) => String(r.requestStatus || r.status || '').toUpperCase() === 'FULFILLED').length;
   const clearedTotal = hospInventory.reduce((s, item) => s + (Number(item.availableUnits ?? item.quantity) || 0), 0);
 
   document.getElementById('hospStatActiveReqs').textContent = activeCount;
@@ -154,10 +174,11 @@ async function loadHospitalWorkspace() {
   renderHospRequisitionsTable();
   renderHospInventoryTable();
   renderHospBanksTable();
-  await populateOrganizationPanel();
+  await populateOrganizationPanel(orgList);
+  loadHospitalReports();
 
-  if (window.OBMS_UI?.refreshNotifications) {
-    window.OBMS_UI.refreshNotifications();
+  if (window.OBMS_UI?.initNotificationWidgets) {
+    window.OBMS_UI.initNotificationWidgets();
   }
 }
 
@@ -165,7 +186,7 @@ function renderHospRequisitionsTable() {
   const esc = window.OBMS_UI.escapeHtml;
   const filter = document.getElementById('hospReqStatusFilter')?.value || '';
   const list = filter
-    ? hospRequests.filter((r) => String(r.status || '').toUpperCase() === filter)
+    ? hospRequests.filter((r) => String(r.requestStatus || r.status || '').toUpperCase() === filter)
     : hospRequests;
 
   const renderTo = (el, subset, emptyTitle) => {
@@ -305,11 +326,51 @@ function renderHospBanksTable() {
   `;
 }
 
-async function populateOrganizationPanel() {
+async function populateOrganizationPanel(orgList = []) {
+  const multiBox = document.getElementById('hospMultiOrgBox');
+  const activeOrgs = Array.isArray(orgList)
+    ? orgList.filter((o) => o.status === 'VERIFIED' && o.myMembership && o.myMembership.status === 'ACTIVE')
+    : [];
+  if (multiBox) {
+    if (activeOrgs.length > 1) {
+      const esc = window.OBMS_UI.escapeHtml;
+      multiBox.classList.remove('d-none');
+      multiBox.innerHTML = `<div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span class="small fw-semibold">Active Organization Context:</span>
+        <select id="hospOrgSwitchSelect" class="form-select form-select-sm" style="width:auto;" aria-label="Switch organization workspace">
+          ${activeOrgs.map((o) => `<option value="${esc(o.id)}" ${o.isCurrentActive ? 'selected' : ''}>${esc(o.name)} (${esc(o.organizationType)})</option>`).join('')}
+        </select>
+      </div>`;
+      document.getElementById('hospOrgSwitchSelect')?.addEventListener('change', async (e) => {
+        try {
+          const sw = await window.OBMS_API.switchActiveOrganization(e.target.value);
+          const refreshed = await window.OBMS_API.getProfile().catch(() => null);
+          const u = refreshed?.user || refreshed;
+          if (u) window.OBMS_AUTH.setCurrentUser(u);
+          window.OBMS_AUTH.redirectByRole(sw.role || u?.role);
+        } catch (err) {
+          window.OBMS_UI.showToast(err.message || 'Unable to switch organization.', 'error');
+        }
+      });
+    } else {
+      multiBox.classList.add('d-none');
+    }
+  }
+
   if (!hospOrg) {
     document.getElementById('hospTeamContainer').innerHTML = '<p class="text-muted small mb-0">No linked hospital organization record found.</p>';
     return;
   }
+
+  const isManager =
+    String(hospUser?.role || '').toUpperCase() === 'ADMIN' ||
+    !hospOrg.myMembership ||
+    String(hospOrg.myMembership.memberRole || '').toUpperCase() === 'ORG_MANAGER';
+  const inviteForm = document.getElementById('hospInviteForm');
+  const saveOrgBtn = document.getElementById('hospSaveOrgBtn');
+  if (inviteForm) inviteForm.classList.toggle('d-none', !isManager);
+  if (saveOrgBtn) saveOrgBtn.classList.toggle('d-none', !isManager);
+
   document.getElementById('hospOrgNameInput').value = hospOrg.name || '';
   document.getElementById('hospOrgCityInput').value = hospOrg.city || '';
   document.getElementById('hospOrgPhoneInput').value = hospOrg.phone || '';
@@ -319,18 +380,19 @@ async function populateOrganizationPanel() {
   try {
     const [membersRes, invitesRes] = await Promise.all([
       window.OBMS_API.getOrganizationMembers(hospOrg.id),
-      window.OBMS_API.getOrganizationInvitations(hospOrg.id).catch(() => [])
+      isManager ? window.OBMS_API.getOrganizationInvitations(hospOrg.id).catch(() => []) : Promise.resolve([])
     ]);
     const members = Array.isArray(membersRes) ? membersRes : (membersRes?.data || []);
     const invites = Array.isArray(invitesRes) ? invitesRes : (invitesRes?.data || []);
     const esc = window.OBMS_UI.escapeHtml;
     const html = [
+      ...(!isManager ? ['<div class="alert alert-light border small py-2 mb-2">Organization Manager privileges are required to edit hospital contact details or invite/revoke staff.</div>'] : []),
       ...members.map((m) => `
         <div class="d-flex justify-content-between align-items-center border rounded p-2 mb-2 bg-light">
           <div class="small"><strong>${esc(m.name || m.email)}</strong> (${esc(m.memberRole)}) <span class="text-muted">${esc(m.email)}</span></div>
           <div class="d-flex gap-1 align-items-center">
             ${window.OBMS_UI.renderStatusBadge(m.status)}
-            ${m.status === 'ACTIVE' && String(m.userId) !== String(hospUser?.id) ? `<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" onclick="revokeHospMember('${esc(m.id)}')">Revoke Access</button>` : ''}
+            ${isManager && m.status === 'ACTIVE' && String(m.userId) !== String(hospUser?.id) ? `<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" onclick="revokeHospMember('${esc(m.id)}')">Revoke Access</button>` : ''}
           </div>
         </div>
       `),
@@ -339,6 +401,7 @@ async function populateOrganizationPanel() {
           <div class="small">Invite: <strong>${esc(inv.email)}</strong> (${esc(inv.role)})</div>
           <div class="d-flex gap-1 align-items-center">
             ${window.OBMS_UI.renderStatusBadge(inv.status)}
+            ${inv.status === 'PENDING' || inv.status === 'EXPIRED' ? `<button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" onclick="resendHospInvite('${esc(inv.id)}')">Resend</button>` : ''}
             ${inv.status === 'PENDING' ? `<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" onclick="revokeHospInvite('${esc(inv.id)}')">Revoke</button>` : ''}
           </div>
         </div>
@@ -476,14 +539,101 @@ window.openHospitalRequestCoord = async function (reqId) {
   }
 };
 
-window.confirmHospReceiptAction = async function (reqId) {
+window.confirmHospReceiptAction = function (reqId) {
+  const req = hospRequests.find((r) => String(r.id) === String(reqId));
+  document.getElementById('hospReceiptReqId').value = reqId;
+  document.getElementById('hospReceiptQty').value = req ? (req.requiredQuantity || 1) : 1;
+  document.getElementById('hospReceiptDiscrepancy').value = '';
+  window.OBMS_UI.openModal('hospReceiptModal');
+};
+
+async function handleSubmitHospReceipt(e) {
+  e.preventDefault();
+  const reqId = document.getElementById('hospReceiptReqId').value;
+  const receivedQuantity = Number(document.getElementById('hospReceiptQty').value || 1);
+  const note = document.getElementById('hospReceiptNote').value.trim();
+  const discrepancyNote = document.getElementById('hospReceiptDiscrepancy').value.trim();
+  const btn = document.getElementById('hospReceiptSubmitBtn');
+  btn.disabled = true;
   try {
-    await window.OBMS_API.confirmHospitalReceipt(reqId, { note: 'Hospital confirmed physical receipt of allocated units.' });
-    window.OBMS_UI.showToast('Unit receipt confirmed.', 'success');
-    await openHospitalRequestCoord(reqId);
+    await window.OBMS_API.confirmHospitalReceipt(reqId, { receivedQuantity, note, discrepancyNote });
+    window.OBMS_UI.closeModal('hospReceiptModal');
+    window.OBMS_UI.showToast('Physical receipt confirmation recorded.', 'success');
     await loadHospitalWorkspace();
   } catch (err) {
     window.OBMS_UI.showToast(err.message || 'Failed to confirm receipt.', 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+let cachedHospReport = null;
+async function loadHospitalReports() {
+  const body = document.getElementById('hospReportsBody');
+  if (!body || !hospOrg || typeof window.OBMS_API.getOrganizationReports !== 'function') return;
+  try {
+    const rep = await window.OBMS_API.getOrganizationReports(hospOrg.id);
+    cachedHospReport = rep;
+    const sum = rep.requisitionsSummary || {};
+    const esc = window.OBMS_UI.escapeHtml;
+    const rows = (rep.recentRequests || []).map((r) => `
+      <tr>
+        <td class="font-monospace small">${esc(r.id)}</td>
+        <td>${window.OBMS_UI.renderBloodBadge(r.bloodGroup)}</td>
+        <td>${esc(r.componentType)}</td>
+        <td>${esc(r.requiredQuantity)}</td>
+        <td>${window.OBMS_UI.renderStatusBadge(r.requestStatus)}</td>
+        <td>${r.receiptConfirmed ? '<span class="badge bg-success-subtle text-success border">Confirmed</span>' : '<span class="text-muted small">Pending</span>'}</td>
+      </tr>
+    `).join('');
+    body.innerHTML = `
+      <div class="row g-3 mb-3">
+        <div class="col-md-3"><div class="p-3 border rounded bg-light"><div class="small text-muted">Total Requisitions</div><div class="fs-4 fw-bold">${esc(sum.total || 0)}</div></div></div>
+        <div class="col-md-3"><div class="p-3 border rounded bg-light"><div class="small text-muted">Units Requested</div><div class="fs-4 fw-bold">${esc(sum.totalUnitsRequested || 0)}</div></div></div>
+        <div class="col-md-3"><div class="p-3 border rounded bg-light"><div class="small text-muted">Fulfilled</div><div class="fs-4 fw-bold text-success">${esc(sum.byStatus?.FULFILLED || 0)}</div></div></div>
+        <div class="col-md-3"><div class="p-3 border rounded bg-light"><div class="small text-muted">Receipts Confirmed</div><div class="fs-4 fw-bold">${esc(sum.receiptsConfirmed || 0)}</div></div></div>
+      </div>
+      ${rows ? `<div class="table-responsive"><table class="obms-table"><thead><tr><th>Request ID</th><th>Group</th><th>Component</th><th>Units</th><th>Status</th><th>Receipt</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="text-muted small mb-0">No requisition records yet.</p>'}
+    `;
+  } catch (err) {
+    window.OBMS_UI.UIState.renderError(body, 'Unable to load reports', err.message || 'Could not load organization report.');
+  }
+}
+
+function exportHospitalReportCsv() {
+  const list = cachedHospReport?.recentRequests || hospRequests || [];
+  if (!list.length) {
+    window.OBMS_UI.showToast('No requisitions to export.', 'info');
+    return;
+  }
+  const csvSafe = (val) => {
+    const s = String(val ?? '');
+    const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+  const header = ['RequestID', 'BloodGroup', 'Component', 'Quantity', 'Status', 'ReceiptConfirmed', 'RequestedAt'];
+  const lines = [header.join(','), ...list.map((r) => [csvSafe(r.id), csvSafe(r.bloodGroup), csvSafe(r.componentType), csvSafe(r.requiredQuantity), csvSafe(r.requestStatus || r.status), csvSafe(Boolean(r.receiptConfirmed || r.hospitalReceiptConfirmedAt)), csvSafe(r.requestedAt || '')].join(','))];
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `obms-hospital-report-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+window.resendHospInvite = async function (inviteId) {
+  if (!hospOrg) return;
+  try {
+    const res = await window.OBMS_API.resendOrganizationInvitation(hospOrg.id, inviteId);
+    const alertBox = document.getElementById('hospInviteCreatedAlert');
+    if (alertBox) {
+      alertBox.classList.remove('d-none');
+      alertBox.innerHTML = `Invitation reissued for <strong>${window.OBMS_UI.escapeHtml(res.email)}</strong>. One-time code: <code class="fw-bold">${window.OBMS_UI.escapeHtml(res.inviteCode)}</code>`;
+    }
+    await populateOrganizationPanel();
+  } catch (err) {
+    window.OBMS_UI.showToast(err.message || 'Failed to resend invitation.', 'error');
   }
 };
 

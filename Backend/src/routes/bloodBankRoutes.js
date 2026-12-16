@@ -17,7 +17,16 @@ const {
 
 // Public listing and detail (role-aware so admins retain governance visibility over test/unverified entries)
 router.get('/', optionalAuthMiddleware, bloodBankController.getAllBloodBanks);
+router.get('/:id/slots', optionalAuthMiddleware, bloodBankController.getBloodBankSlots);
 router.get('/:id', optionalAuthMiddleware, bloodBankController.getBloodBankById);
+
+router.put(
+  '/:id/slots',
+  authMiddleware,
+  requireRole(BLOOD_BANK_OPERATORS),
+  requireVerifiedPrivilege,
+  bloodBankController.updateBloodBankSlots
+);
 
 // Creation restricted strictly to ADMIN
 router.post(

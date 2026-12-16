@@ -134,8 +134,8 @@ const respondBloodRequestValidator = [
     .trim()
     .notEmpty()
     .toUpperCase()
-    .isIn(['ACKNOWLEDGE', 'WAITING_FOR_STOCK', 'REFER', 'READY_FOR_COLLECTION', 'NOTE'])
-    .withMessage('action must be ACKNOWLEDGE, WAITING_FOR_STOCK, REFER, READY_FOR_COLLECTION, or NOTE'),
+    .isIn(['ACKNOWLEDGE', 'WAITING_FOR_STOCK', 'REFER', 'READY_FOR_COLLECTION', 'REQUEST_INFO', 'NOTE'])
+    .withMessage('action must be ACKNOWLEDGE, WAITING_FOR_STOCK, REFER, READY_FOR_COLLECTION, REQUEST_INFO, or NOTE'),
   body('message').optional().trim().isLength({ max: 1000 }),
   body('referToBankId').optional({ checkFalsy: true }).trim().isLength({ max: 128 }),
   body('assignedBankId').optional({ checkFalsy: true }).trim().isLength({ max: 128 })
@@ -152,11 +152,28 @@ const postRequestMessageValidator = [
   body('messageType').optional({ checkFalsy: true }).trim().toUpperCase().isLength({ max: 60 })
 ];
 
+const confirmReceiptValidator = [
+  param('id').trim().notEmpty().withMessage('Request ID is required'),
+  body('note').optional({ checkFalsy: true }).trim().isLength({ max: 1000 }),
+  body('receivedQuantity').optional({ nullable: true }).isInt({ min: 1, max: 100 }).withMessage('receivedQuantity must be a positive integer'),
+  body('discrepancyNote').optional({ checkFalsy: true }).trim().isLength({ max: 1000 })
+];
+
+const issueBloodRequestValidator = [
+  param('id').trim().notEmpty().withMessage('Request ID is required'),
+  body('issuedTo').optional({ checkFalsy: true }).trim().isLength({ max: 200 }),
+  body('crossMatchRef').optional({ checkFalsy: true }).trim().isLength({ max: 120 }),
+  body('courierName').optional({ checkFalsy: true }).trim().isLength({ max: 120 }),
+  body('notes').optional({ checkFalsy: true }).trim().isLength({ max: 1000 })
+];
+
 module.exports = {
   URGENCIES,
   REQUEST_STATUSES,
   createBloodRequestValidator,
   updateBloodRequestValidator,
   respondBloodRequestValidator,
-  postRequestMessageValidator
+  postRequestMessageValidator,
+  confirmReceiptValidator,
+  issueBloodRequestValidator
 };

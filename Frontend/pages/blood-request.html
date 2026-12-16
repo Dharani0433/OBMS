@@ -12,9 +12,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-  <link rel="stylesheet" href="../assets/css/style.css?v=3.3.1">
-  <link rel="stylesheet" href="../assets/css/dashboard.css?v=3.3.1">
-  <link rel="stylesheet" href="../assets/css/responsive.css?v=3.3.1">
+  <link rel="stylesheet" href="../assets/css/style.css?v=4.0.0">
+  <link rel="stylesheet" href="../assets/css/dashboard.css?v=4.0.0">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=4.0.0">
 </head>
 <body class="portal-shell">
 
@@ -99,10 +99,10 @@
                   <h3 class="h5 fw-bold mb-1">Blood Request Submitted</h3>
                   <p class="small text-secondary mb-3">Your blood requisition is queued for verified blood bank operator review.</p>
                   <div class="row g-2 text-start mx-auto mb-3 p-3 rounded-3" style="max-width:520px;background:#F8FAFC;border:1px solid #E2E8F0;font-size:0.86rem;">
-                    <div class="col-6"><span class="text-muted d-block">Request Reference</span><strong id="reqConfirmId" class="font-monospace">—</strong></div>
-                    <div class="col-6"><span class="text-muted d-block">Blood Component</span><strong id="reqConfirmSpec">—</strong></div>
-                    <div class="col-6"><span class="text-muted d-block">Hospital</span><strong id="reqConfirmHospital">—</strong></div>
-                    <div class="col-6"><span class="text-muted d-block">Urgency Level</span><strong id="reqConfirmUrgency">—</strong></div>
+                    <div class="col-6"><span class="text-muted d-block">Request Reference</span><strong id="reqConfirmId" class="font-monospace">â€”</strong></div>
+                    <div class="col-6"><span class="text-muted d-block">Blood Component</span><strong id="reqConfirmSpec">â€”</strong></div>
+                    <div class="col-6"><span class="text-muted d-block">Hospital</span><strong id="reqConfirmHospital">â€”</strong></div>
+                    <div class="col-6"><span class="text-muted d-block">Urgency Level</span><strong id="reqConfirmUrgency">â€”</strong></div>
                   </div>
                   <div class="d-flex gap-2 justify-content-center flex-wrap">
                     <a href="dashboard.html" class="btn-blood-primary btn-sm" id="reqConfirmPortalBtn">Track in My Dashboard &rarr;</a>
@@ -130,14 +130,14 @@
                         <label class="urgency-pill-card">
                           <input type="radio" name="urgency" value="MEDIUM" checked>
                           <div class="fw-bold mt-1">MEDIUM</div>
-                          <div class="text-muted small">24–48 hrs</div>
+                          <div class="text-muted small">24â€“48 hrs</div>
                         </label>
                       </div>
                       <div class="col-6 col-md-3">
                         <label class="urgency-pill-card">
                           <input type="radio" name="urgency" value="HIGH">
                           <div class="fw-bold text-warning mt-1">HIGH</div>
-                          <div class="text-muted small">Urgent (6–12 hrs)</div>
+                          <div class="text-muted small">Urgent (6â€“12 hrs)</div>
                         </label>
                       </div>
                       <div class="col-6 col-md-3">
@@ -182,7 +182,7 @@
                       <div class="obms-form-group">
                         <label for="reqUnits" class="obms-form-label"><span>Units</span><span class="required-star">*</span></label>
                         <input type="number" id="reqUnits" class="obms-input no-prefix" value="1" min="1" max="50" required>
-                        <div class="input-error-msg">1–50 units.</div>
+                        <div class="input-error-msg">1â€“50 units.</div>
                       </div>
                     </div>
 
@@ -263,10 +263,10 @@
     </div>
   </div>
 
-  <script src="../assets/js/config.js?v=3.3.1"></script>
-  <script src="../assets/js/api.js?v=3.3.1"></script>
-  <script src="../assets/js/auth.js?v=3.3.1"></script>
-  <script src="../assets/js/main.js?v=3.3.1"></script>
+  <script src="../assets/js/config.js?v=4.0.0"></script>
+  <script src="../assets/js/api.js?v=4.0.0"></script>
+  <script src="../assets/js/auth.js?v=4.0.0"></script>
+  <script src="../assets/js/main.js?v=4.0.0"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       const allowedRoles = window.OBMS_AUTH && window.OBMS_AUTH.PUBLIC_ROLES
@@ -396,7 +396,7 @@
           const confirmCard = document.getElementById('bloodRequestConfirmationCard');
           if (confirmCard) {
             document.getElementById('reqConfirmId').textContent = reqId;
-            document.getElementById('reqConfirmSpec').textContent = `${bloodGroup} • ${componentType} (${units} unit${units > 1 ? 's' : ''})`;
+            document.getElementById('reqConfirmSpec').textContent = `${bloodGroup} â€¢ ${componentType} (${units} unit${units > 1 ? 's' : ''})`;
             document.getElementById('reqConfirmHospital').textContent = `${hospital} (${location})`;
             document.getElementById('reqConfirmUrgency').textContent = urgency;
             form.style.display = 'none';

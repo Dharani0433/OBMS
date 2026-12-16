@@ -233,7 +233,18 @@ function bindAdminEvents() {
   document.getElementById('adminApptStatusFilter')?.addEventListener('change', renderAppointmentsTable);
   document.getElementById('adminUserSearch')?.addEventListener('input', () => loadUsersTable({ silent: true }));
   document.getElementById('adminUserRoleFilter')?.addEventListener('change', () => loadUsersTable({ silent: true }));
+  document.getElementById('adminUserStatusFilter')?.addEventListener('change', () => loadUsersTable({ silent: true }));
+  document.getElementById('adminUserVerifyFilter')?.addEventListener('change', () => loadUsersTable({ silent: true }));
   document.getElementById('adminAuditEntityFilter')?.addEventListener('change', () => { auditCurrentPage = 1; loadAuditLogsTable({ silent: true }); });
+  document.getElementById('adminAuditStartDate')?.addEventListener('change', () => { auditCurrentPage = 1; loadAuditLogsTable({ silent: true }); });
+  document.getElementById('adminAuditEndDate')?.addEventListener('change', () => { auditCurrentPage = 1; loadAuditLogsTable({ silent: true }); });
+  document.getElementById('adminExportAuditCsvBtn')?.addEventListener('click', exportAdminAuditCsv);
+  document.getElementById('adminLoadIntegrityBtn')?.addEventListener('click', loadAdminIntegrityDiagnostics);
+  document.getElementById('adminMarkAllReadBtn')?.addEventListener('click', async () => {
+    await window.OBMS_API.markAllNotificationsRead().catch(() => {});
+    if (window.OBMS_UI?.initNotificationWidgets) await window.OBMS_UI.initNotificationWidgets({ force: true });
+    window.OBMS_UI.showToast('All notifications marked read.', 'success');
+  });
   document.getElementById('adminAuditSearch')?.addEventListener('input', () => { auditCurrentPage = 1; renderAuditLogsTable(); });
   document.getElementById('adminAuditPrevBtn')?.addEventListener('click', () => { if (auditCurrentPage > 1) { auditCurrentPage -= 1; renderAuditLogsTable(); } });
   document.getElementById('adminAuditNextBtn')?.addEventListener('click', () => { auditCurrentPage += 1; renderAuditLogsTable(); });
@@ -859,9 +870,11 @@ async function loadUsersTable({ silent = false } = {}) {
 
   const search = document.getElementById('adminUserSearch')?.value.trim() || '';
   const role = document.getElementById('adminUserRoleFilter')?.value || '';
+  const status = document.getElementById('adminUserStatusFilter')?.value || '';
+  const isVerified = document.getElementById('adminUserVerifyFilter')?.value || '';
 
   try {
-    const res = await window.OBMS_API.getAdminUsers({ search, role });
+    const res = await window.OBMS_API.getAdminUsers({ search, role, status, isVerified });
     cachedUsers = Array.isArray(res) ? res : (res?.data || []);
 
     if (!cachedUsers.length) {
@@ -1178,7 +1191,7 @@ function renderAppointmentsTable() {
   if (!container) return;
   const filter = document.getElementById('adminApptStatusFilter')?.value || '';
   const list = filter
-    ? cachedAppointments.filter((a) => String(a.status || '').toUpperCase() === filter)
+    ? cachedAppointments.filter((a) => String(a.appointmentStatus || a.status || '').toUpperCase() === filter)
     : cachedAppointments;
 
   if (!list.length) {
@@ -1258,9 +1271,11 @@ async function loadAuditLogsTable({ silent = false } = {}) {
     window.OBMS_UI.UIState.renderLoading(container, 'Loading audit logs...');
   }
   const entity = document.getElementById('adminAuditEntityFilter')?.value || '';
+  const startDate = document.getElementById('adminAuditStartDate')?.value || '';
+  const endDate = document.getElementById('adminAuditEndDate')?.value || '';
 
   try {
-    const res = await window.OBMS_API.getAdminAuditLogs({ entity, limit: 250 });
+    const res = await window.OBMS_API.getAdminAuditLogs({ entity, startDate, endDate, limit: 250 });
     cachedAuditLogs = Array.isArray(res) ? res : (res?.data || []);
     renderOverviewActivityPreview();
     renderAuditLogsTable();
@@ -1880,6 +1895,7 @@ window.openAdminRequestDetailModal = async function (reqId) {
         <div class="d-flex gap-2 flex-wrap align-items-center mb-2">
           <button type="button" class="btn btn-sm btn-outline-primary" onclick="submitAdminRequestResponse('${e(req.id)}', 'ACKNOWLEDGE')">Acknowledge</button>
           <button type="button" class="btn btn-sm btn-outline-warning" onclick="submitAdminRequestResponse('${e(req.id)}', 'WAITING_FOR_STOCK')">Waiting for Stock</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" onclick="submitAdminRequestResponse('${e(req.id)}', 'REQUEST_INFO')">Request Info</button>
           <button type="button" class="btn btn-sm btn-outline-success" onclick="submitAdminRequestResponse('${e(req.id)}', 'READY_FOR_COLLECTION')">Ready for Collection</button>
         </div>
         <div class="d-flex gap-2 flex-wrap align-items-center">
@@ -2075,10 +2091,21 @@ async function renderSelectedOrgOperations() {
     ? members.map((m) => `
         <div class="d-flex justify-content-between align-items-center border-bottom py-1 small">
           <div><strong>${e(m.name || m.email)}</strong> (${e(m.systemRole)}) <span class="text-muted">${e(m.email)}</span></div>
-          ${window.OBMS_UI.renderStatusBadge(m.status)}
+          <div class="d-flex gap-1 align-items-center">
+            ${window.OBMS_UI.renderStatusBadge(m.status)}
+            ${m.status === 'ACTIVE' ? `<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" onclick="adminRevokeOrgMember('${e(org.id)}','${e(m.id)}')">Revoke</button>` : ''}
+          </div>
         </div>
       `).join('')
     : '<p class="text-muted small mb-0">No active organization members recorded.</p>';
+
+  const invitesHtml = invites.filter((i) => i.status === 'PENDING').length
+    ? `<div class="mt-2 pt-2 border-top"><div class="small fw-semibold mb-1">Pending Invitations</div>${invites.filter((i) => i.status === 'PENDING').map((i) => `
+        <div class="d-flex justify-content-between align-items-center py-1 small">
+          <span>${e(i.email)} (${e(i.role)})</span>
+          <button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" onclick="adminRevokeOrgInvite('${e(org.id)}','${e(i.id)}')">Revoke Invite</button>
+        </div>`).join('')}</div>`
+    : '';
 
   body.innerHTML = `
     <div class="audit-modal-meta-grid mb-3">
@@ -2112,6 +2139,7 @@ async function renderSelectedOrgOperations() {
         <div class="border rounded p-3 bg-white h-100">
           <h4 class="h6 fw-bold mb-2">Authorized Organization Roster</h4>
           ${membersHtml}
+          ${invitesHtml}
         </div>
       </div>
       <div class="col-lg-6">
@@ -2130,4 +2158,83 @@ async function renderSelectedOrgOperations() {
       </div>
     </div>
   `;
+}
+
+window.adminRevokeOrgMember = async function (orgId, memberId) {
+  if (!window.confirm('Revoke this member\'s organization privileges immediately?')) return;
+  try {
+    await window.OBMS_API.revokeOrganizationMember(orgId, memberId);
+    window.OBMS_UI.showToast('Member access revoked.', 'success');
+    await renderSelectedOrgOperations();
+  } catch (err) {
+    window.OBMS_UI.showToast(err.message || 'Member revocation failed.', 'error');
+  }
+};
+
+window.adminRevokeOrgInvite = async function (orgId, inviteId) {
+  try {
+    await window.OBMS_API.revokeOrganizationInvitation(orgId, inviteId);
+    window.OBMS_UI.showToast('Organization invitation revoked.', 'success');
+    await renderSelectedOrgOperations();
+  } catch (err) {
+    window.OBMS_UI.showToast(err.message || 'Failed to revoke invitation.', 'error');
+  }
+};
+
+function exportAdminAuditCsv() {
+  const list = cachedAuditLogs || [];
+  if (!list.length) {
+    window.OBMS_UI.showToast('No audit events to export.', 'info');
+    return;
+  }
+  const csvSafe = (val) => {
+    const s = String(val ?? '');
+    const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+  const header = ['Timestamp', 'Action', 'Entity', 'EntityID', 'Actor', 'Role'];
+  const lines = [
+    header.join(','),
+    ...list.map((l) => [
+      csvSafe(l.timestamp || l.createdAt || ''),
+      csvSafe(l.action),
+      csvSafe(l.entity),
+      csvSafe(l.entityId),
+      csvSafe(l.actorName || l.userId),
+      csvSafe(l.actorRole || '')
+    ].join(','))
+  ];
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `obms-audit-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function loadAdminIntegrityDiagnostics() {
+  const panel = document.getElementById('adminIntegrityPanel');
+  if (!panel) return;
+  panel.textContent = 'Scanning collection integrity and notification delivery logs...';
+  try {
+    const [integrity, failures] = await Promise.all([
+      window.OBMS_API.getAdminIntegrityReport(),
+      window.OBMS_API.getAdminNotificationFailures()
+    ]);
+    const e = window.OBMS_UI.escapeHtml;
+    const sum = integrity.summary || integrity || {};
+    const fList = Array.isArray(failures) ? failures : (failures?.data || []);
+    panel.innerHTML = `
+      <div class="row g-2 mb-2">
+        <div class="col-md-4"><strong>Active Admins:</strong> ${e(String(sum.activeAdmins ?? 0))}</div>
+        <div class="col-md-4"><strong>Orphaned Donors / Reqs:</strong> ${e(String((sum.orphanedDonors || 0) + (sum.orphanedRequests || 0)))}</div>
+        <div class="col-md-4"><strong>Orphaned Notifs / Appts:</strong> ${e(String((sum.orphanedNotifications || 0) + (sum.orphanedAppointments || 0)))}</div>
+      </div>
+      <div class="mb-2"><strong>Synthetic Test Records Detected:</strong> ${e(String(sum.syntheticFixtures ?? 0))} | <strong>Recent Notification Failures:</strong> ${e(String(fList.length))}</div>
+      ${fList.length ? `<div class="border-top pt-2 mt-2">${fList.slice(0, 5).map((f) => `<div class="small text-danger">${e(f.createdAt || '')} · ${e(f.channel || 'IN_APP')}: ${e(f.reason || 'Delivery error')}</div>`).join('')}</div>` : ''}
+    `;
+  } catch (err) {
+    panel.innerHTML = `<span class="text-danger">${window.OBMS_UI.escapeHtml(err.message || 'Integrity scan failed.')}</span>`;
+  }
 }

@@ -108,16 +108,35 @@ app.get('/api/health', bootstrapRateLimiter, async (req, res) => {
   });
 });
 
+// In-memory short TTL cache for PII-free public landing statistics (bypassed under test runner)
+const PUBLIC_STATS_CACHE_TTL_MS = 30 * 1000;
+let publicStatsCache = { expiresAt: 0, payload: null };
+
+const countSnapshotOrDocs = async (query) => {
+  if (query && typeof query.count === 'function') {
+    const agg = await query.count().get();
+    return Number(agg?.data?.()?.count || 0);
+  }
+  const snap = await query.get();
+  return snap.size;
+};
+
 // Public aggregate statistics endpoint (PII-free counts for landing page)
 app.get('/api/public/stats', async (req, res, next) => {
   try {
     assertDatabaseAvailable();
     const databaseMode = getDatabaseMode();
+    const isTestRuntime = Boolean(process.env.NODE_TEST_CONTEXT || process.env.NODE_ENV === 'test');
 
-    const [banksSnap, invSnap, donationsSnap, donorsSnap] = await Promise.all([
+    if (!isTestRuntime && publicStatsCache.payload && Date.now() < publicStatsCache.expiresAt) {
+      res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+      return res.status(200).json(publicStatsCache.payload);
+    }
+
+    const [banksSnap, invSnap, completedDonationsCount, donorsSnap] = await Promise.all([
       db.collection('bloodBanks').get(),
       db.collection('bloodInventory').where('status', '==', 'AVAILABLE').get(),
-      db.collection('donations').where('donationStatus', '==', 'COMPLETED').get(),
+      countSnapshotOrDocs(db.collection('donations').where('donationStatus', '==', 'COMPLETED')),
       db.collection('donors').get()
     ]);
 
@@ -154,18 +173,28 @@ app.get('/api/public/stats', async (req, res, next) => {
       if (doc.data().isActive !== false) activeDonors += 1;
     });
 
-    return res.status(200).json({
+    const responsePayload = {
       success: true,
       message: 'Public aggregate statistics retrieved',
       data: {
         registeredDonors: activeDonors,
         verifiedBloodBanks,
         availableBloodUnits,
-        completedDonations: donationsSnap.size,
+        completedDonations: completedDonationsCount,
         databaseMode,
         isLiveData: databaseMode === 'cloud'
       }
-    });
+    };
+
+    if (!isTestRuntime) {
+      publicStatsCache = {
+        expiresAt: Date.now() + PUBLIC_STATS_CACHE_TTL_MS,
+        payload: responsePayload
+      };
+      res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+    }
+
+    return res.status(200).json(responsePayload);
   } catch (error) {
     next(error);
   }

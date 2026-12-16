@@ -9,16 +9,17 @@
   <link rel="icon" type="image/x-icon" href="../favicon.ico">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://obms-backend-0k6j.onrender.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="../assets/css/style.css?v=3.3.1">
-  <link rel="stylesheet" href="../assets/css/dashboard.css?v=3.3.1">
-  <link rel="stylesheet" href="../assets/css/responsive.css?v=3.3.1">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" defer></script>
+  <link rel="stylesheet" href="../assets/css/style.css?v=4.0.0">
+  <link rel="stylesheet" href="../assets/css/dashboard.css?v=4.0.0">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=4.0.0">
 </head>
 <body class="portal-shell">
-
+  <a href="#mainContent" class="skip-link">Skip to staff portal content</a>
   <div class="sidebar-backdrop"></div>
 
   <div class="dashboard-layout">
@@ -100,7 +101,7 @@
         </div>
       </header>
 
-      <main class="dashboard-content">
+      <main class="dashboard-content" id="mainContent">
         <!-- Personalized Staff Welcome Section -->
         <div class="portal-welcome-card">
           <div>
@@ -120,13 +121,13 @@
         </div>
 
         <!-- Operational Metrics -->
-        <div class="metrics-grid">
+        <div class="metrics-grid portal-view" data-staff-view="all">
           <div class="metric-card">
             <div class="metric-header">
               <span class="metric-title">Available Units</span>
               <div class="metric-icon-box green"><i class="fa-solid fa-check-double"></i></div>
             </div>
-            <div class="metric-value" id="staffAvailableUnits">—</div>
+            <div class="metric-value" id="staffAvailableUnits">â€”</div>
             <div class="metric-trend text-muted">Screened &amp; unexpired</div>
           </div>
 
@@ -135,7 +136,7 @@
               <span class="metric-title">Quarantined Units</span>
               <div class="metric-icon-box amber"><i class="fa-solid fa-shield-virus"></i></div>
             </div>
-            <div class="metric-value" id="staffQuarantineUnits">—</div>
+            <div class="metric-value" id="staffQuarantineUnits">â€”</div>
             <div class="metric-trend text-muted">Awaiting TTI clearance</div>
           </div>
 
@@ -144,7 +145,7 @@
               <span class="metric-title">Active Appointments</span>
               <div class="metric-icon-box blue"><i class="fa-solid fa-calendar-day"></i></div>
             </div>
-            <div class="metric-value" id="staffOpenAppointments">—</div>
+            <div class="metric-value" id="staffOpenAppointments">â€”</div>
             <div class="metric-trend text-muted">Scheduled or confirmed</div>
           </div>
 
@@ -153,7 +154,7 @@
               <span class="metric-title">Open Blood Requests</span>
               <div class="metric-icon-box teal"><i class="fa-solid fa-truck-medical"></i></div>
             </div>
-            <div class="metric-value" id="staffPendingRequests">—</div>
+            <div class="metric-value" id="staffPendingRequests">â€”</div>
             <div class="metric-trend text-muted">Pending or approved</div>
           </div>
         </div>
@@ -196,6 +197,7 @@
             <div class="d-flex gap-2 align-items-center">
               <select id="staffAppointmentStatusFilter" class="form-select form-select-sm" style="width:auto;" aria-label="Filter appointments">
                 <option value="">All Statuses</option>
+                <option value="BOOKED">Booked</option>
                 <option value="SCHEDULED">Scheduled</option>
                 <option value="CONFIRMED">Confirmed</option>
                 <option value="COMPLETED">Completed</option>
@@ -226,11 +228,13 @@
                 <option value="PENDING_SCREENING">Pending Screening</option>
                 <option value="AVAILABLE">Available</option>
                 <option value="RESERVED">Reserved</option>
+                <option value="USED">Used</option>
                 <option value="EXPIRED">Expired</option>
                 <option value="DISCARDED">Discarded</option>
               </select>
             </div>
           </div>
+          <div id="staffInventoryAlertsBox" class="d-none px-3 pt-3"></div>
           <div class="panel-body no-padding" id="staffInventoryTable"></div>
         </div>
 
@@ -273,6 +277,10 @@
             </div>
           </div>
           <div class="panel-body" id="staffReportsSummary"></div>
+          <div class="border-top p-3 d-none" id="staffOrgAuditLogsBox">
+            <h4 class="h6 fw-bold mb-2"><i class="fa-solid fa-clipboard-list me-1 text-primary"></i> Organization Activity &amp; Audit Trail</h4>
+            <div id="staffOrgAuditLogsList"></div>
+          </div>
         </div>
 
         <!-- Facility Profile & Staff Invitations (Visible to Blood Bank Managers) -->
@@ -300,8 +308,28 @@
                   </div>
                   <button type="submit" class="btn-blood-primary btn-sm" id="staffSaveOrgBtn">Save Facility Info</button>
                 </form>
+                <hr class="my-3">
+                <h4 class="h6 fw-bold mb-2">Donation Slot &amp; Blackout Configuration</h4>
+                <form id="staffSlotConfigForm">
+                  <div class="row g-2 mb-2">
+                    <div class="col-md-7">
+                      <label for="staffSlotsTimesInput" class="form-label small fw-semibold">Time Slots (HH:mm, comma-separated)</label>
+                      <input type="text" id="staffSlotsTimesInput" class="form-control form-control-sm" value="09:00, 10:30, 12:00, 14:30, 16:00">
+                    </div>
+                    <div class="col-md-5">
+                      <label for="staffSlotCapInput" class="form-label small fw-semibold">Capacity Per Slot</label>
+                      <input type="number" id="staffSlotCapInput" class="form-control form-control-sm" min="1" max="50" value="4">
+                    </div>
+                  </div>
+                  <div class="mb-2">
+                    <label for="staffBlackoutDatesInput" class="form-label small fw-semibold">Blackout Dates (YYYY-MM-DD, comma-separated)</label>
+                    <input type="text" id="staffBlackoutDatesInput" class="form-control form-control-sm" placeholder="e.g. 2026-12-25, 2027-01-01">
+                  </div>
+                  <button type="submit" class="btn-blood-outline btn-sm" id="staffSaveSlotsBtn">Save Slot Schedule</button>
+                </form>
               </div>
               <div class="col-12 col-lg-6">
+                <div id="staffTeamRoleNotice" class="d-none alert alert-light border small py-2 mb-2"></div>
                 <form id="staffInviteForm" class="d-flex gap-2 mb-3 flex-wrap">
                   <input type="email" id="staffInviteEmail" class="form-control form-control-sm flex-fill" placeholder="staff@bloodbank.org" required>
                   <select id="staffInviteRole" class="form-select form-select-sm" style="width:auto;" aria-label="Invited staff role">
@@ -329,11 +357,11 @@
   </div>
 
   <!-- Record Donation Modal -->
-  <div class="obms-modal-backdrop" id="recordDonationModal">
+  <div class="obms-modal-backdrop" id="recordDonationModal" role="dialog" aria-modal="true" aria-labelledby="recDonModalTitle" aria-hidden="true">
     <div class="obms-modal-dialog">
       <div class="obms-modal-header">
-        <h3><i class="fa-solid fa-droplet text-danger me-2"></i> Record Blood Donation</h3>
-        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('recordDonationModal')">&times;</button>
+        <h3 id="recDonModalTitle"><i class="fa-solid fa-droplet text-danger me-2"></i> Record Blood Donation</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('recordDonationModal')" aria-label="Close modal">&times;</button>
       </div>
       <form id="recordDonationForm">
         <div class="obms-modal-body">
@@ -361,10 +389,10 @@
             <div class="col-md-4">
               <label for="recDonComponent" class="form-label fw-semibold">Component</label>
               <select id="recDonComponent" class="form-select">
-                <option value="WHOLE_BLOOD">Whole Blood</option>
-                <option value="RBC">Red Blood Cells</option>
-                <option value="PLASMA">Plasma</option>
-                <option value="PLATELETS">Platelets</option>
+                <option value="Whole Blood">Whole Blood</option>
+                <option value="Red Blood Cells">Red Blood Cells</option>
+                <option value="Plasma">Plasma</option>
+                <option value="Platelets">Platelets</option>
               </select>
             </div>
             <div class="col-md-4">
@@ -377,12 +405,31 @@
             </div>
           </div>
           <div class="mb-3">
-            <label for="recDonStatus" class="form-label fw-semibold">Initial Collection Status</label>
+            <label for="recDonStatus" class="form-label fw-semibold">Collection / Screening Outcome</label>
             <select id="recDonStatus" class="form-select">
               <option value="COLLECTED">Collected (Pending Lab Screening)</option>
               <option value="PENDING_SCREENING">Pending Screening</option>
-              <option value="COMPLETED">Completed</option>
+              <option value="COMPLETED">Completed (Pre-screen passed, bag enters Quarantine)</option>
+              <option value="DEFERRED">Deferred (Donor Temporarily Ineligible)</option>
             </select>
+          </div>
+          <div id="recDonDeferralFields" class="row g-2 mb-3 d-none">
+            <div class="col-md-4">
+              <label for="recDonDeferralDays" class="form-label small fw-semibold">Deferral Days</label>
+              <input type="number" id="recDonDeferralDays" class="form-control form-control-sm" min="1" max="3650" value="56">
+            </div>
+            <div class="col-md-8">
+              <label for="recDonDeferralReason" class="form-label small fw-semibold">Deferral Reason</label>
+              <input type="text" id="recDonDeferralReason" class="form-control form-control-sm" placeholder="e.g. Low hemoglobin or recent illness">
+            </div>
+          </div>
+          <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" id="recDonClinicalCheck">
+            <label class="form-check-label small" for="recDonClinicalCheck">Donor physical &amp; hemoglobin check performed by authorized staff</label>
+          </div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="recDonScreeningPassed">
+            <label class="form-check-label small" for="recDonScreeningPassed">Pre-collection clinical clearance passed</label>
           </div>
           <div class="mb-0">
             <label for="recDonNotes" class="form-label fw-semibold">Staff Notes</label>
@@ -398,11 +445,11 @@
   </div>
 
   <!-- Add Inventory Batch Modal -->
-  <div class="obms-modal-backdrop" id="addInventoryModal">
+  <div class="obms-modal-backdrop" id="addInventoryModal" role="dialog" aria-modal="true" aria-labelledby="addInvModalTitle" aria-hidden="true">
     <div class="obms-modal-dialog">
       <div class="obms-modal-header">
-        <h3><i class="fa-solid fa-boxes-stacked text-primary me-2"></i> Add Inventory Batch</h3>
-        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('addInventoryModal')">&times;</button>
+        <h3 id="addInvModalTitle"><i class="fa-solid fa-boxes-stacked text-primary me-2"></i> Add Inventory Batch</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('addInventoryModal')" aria-label="Close modal">&times;</button>
       </div>
       <form id="addInventoryForm">
         <div class="obms-modal-body">
@@ -462,11 +509,11 @@
   </div>
 
   <!-- Quarantine Screening & Release Modal -->
-  <div class="obms-modal-backdrop" id="releaseInventoryModal">
+  <div class="obms-modal-backdrop" id="releaseInventoryModal" role="dialog" aria-modal="true" aria-labelledby="relInvModalTitle" aria-hidden="true">
     <div class="obms-modal-dialog">
       <div class="obms-modal-header">
-        <h3><i class="fa-solid fa-shield-halved text-success me-2"></i> Release Quarantined Batch</h3>
-        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('releaseInventoryModal')">&times;</button>
+        <h3 id="relInvModalTitle"><i class="fa-solid fa-shield-halved text-success me-2"></i> Release Quarantined Batch</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('releaseInventoryModal')" aria-label="Close modal">&times;</button>
       </div>
       <form id="releaseInventoryForm">
         <div class="obms-modal-body">
@@ -500,6 +547,43 @@
     </div>
   </div>
 
+  <!-- Staff Blood Issuance Modal -->
+  <div class="obms-modal-backdrop" id="staffIssueModal" role="dialog" aria-modal="true" aria-labelledby="staffIssueModalTitle" aria-hidden="true">
+    <div class="obms-modal-dialog">
+      <div class="obms-modal-header">
+        <h3 id="staffIssueModalTitle"><i class="fa-solid fa-truck-fast text-success me-2"></i> Issue Allocated Blood Units</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('staffIssueModal')" aria-label="Close issuance modal">&times;</button>
+      </div>
+      <form id="staffIssueForm">
+        <div class="obms-modal-body">
+          <input type="hidden" id="staffIssueReqId">
+          <div class="mb-3">
+            <label for="staffIssueTo" class="form-label fw-semibold">Issued To (Recipient / Ward / Courier) <span class="text-danger">*</span></label>
+            <input type="text" id="staffIssueTo" class="form-control" required maxlength="200">
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label for="staffIssueCrossMatch" class="form-label fw-semibold">Cross-Match Reference</label>
+              <input type="text" id="staffIssueCrossMatch" class="form-control" maxlength="120" placeholder="e.g. XM-2026-441">
+            </div>
+            <div class="col-md-6">
+              <label for="staffIssueCourier" class="form-label fw-semibold">Authorized Courier / Nurse</label>
+              <input type="text" id="staffIssueCourier" class="form-control" maxlength="120">
+            </div>
+          </div>
+          <div class="mb-0">
+            <label for="staffIssueNotes" class="form-label fw-semibold">Issuance Remarks</label>
+            <input type="text" id="staffIssueNotes" class="form-control" maxlength="1000" placeholder="Cold-chain seal verified at issue desk">
+          </div>
+        </div>
+        <div class="obms-modal-footer">
+          <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.closeModal('staffIssueModal')">Cancel</button>
+          <button type="submit" class="btn-blood-primary btn-sm" id="staffIssueSubmitBtn">Confirm Issuance &amp; Fulfill</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Staff Request Coordination Modal -->
   <div class="obms-modal-backdrop" id="staffReqCoordModal" role="dialog" aria-modal="true" aria-labelledby="staffReqCoordTitle" aria-hidden="true">
     <div class="obms-modal-dialog" style="max-width:720px;">
@@ -528,10 +612,10 @@
     </div>
   </div>
 
-  <script src="../assets/js/config.js?v=3.3.1"></script>
-  <script src="../assets/js/api.js?v=3.3.1"></script>
-  <script src="../assets/js/auth.js?v=3.3.1"></script>
-  <script src="../assets/js/main.js?v=3.3.1"></script>
-  <script src="../assets/js/staff.js?v=3.3.1"></script>
+  <script src="../assets/js/config.js?v=4.0.0"></script>
+  <script src="../assets/js/api.js?v=4.0.0"></script>
+  <script src="../assets/js/auth.js?v=4.0.0"></script>
+  <script src="../assets/js/main.js?v=4.0.0"></script>
+  <script src="../assets/js/staff.js?v=4.0.0"></script>
 </body>
 </html>

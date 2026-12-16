@@ -139,6 +139,55 @@ const revokeMember = async (req, res, next) => {
   }
 };
 
+const declineInvitation = async (req, res, next) => {
+  try {
+    const result = await organizationService.declineOrganizationInvitation(req.params.inviteId, req.user);
+    return sendSuccess(res, 'Staff invitation declined.', result);
+  } catch (err) {
+    next(err);
+  }
+};
+
+const resendInvitation = async (req, res, next) => {
+  try {
+    const result = await organizationService.resendOrganizationInvitation(
+      req.params.id,
+      req.params.inviteId,
+      req.user
+    );
+    return sendSuccess(res, 'Staff invitation reissued.', result);
+  } catch (err) {
+    next(err);
+  }
+};
+
+const switchActiveOrganization = async (req, res, next) => {
+  try {
+    const result = await organizationService.switchActiveOrganization(req.body.organizationId, req.user);
+    return sendSuccess(res, 'Active organization context switched successfully.', result);
+  } catch (err) {
+    next(err);
+  }
+};
+
+const getOrganizationReports = async (req, res, next) => {
+  try {
+    const report = await organizationService.getOrganizationReports(req.params.id, req.query, req.user);
+    return sendSuccess(res, 'Organization operational report generated.', report);
+  } catch (err) {
+    next(err);
+  }
+};
+
+const getOrganizationAuditLogs = async (req, res, next) => {
+  try {
+    const logs = await organizationService.getOrganizationAuditLogs(req.params.id, req.query, req.user);
+    return sendSuccess(res, 'Organization audit logs retrieved.', logs);
+  } catch (err) {
+    next(err);
+  }
+};
+
 module.exports = {
   applyForOrganization,
   resubmitOrganization,
@@ -152,6 +201,11 @@ module.exports = {
   listInvitations,
   getMyInvitations,
   revokeInvitation,
+  declineInvitation,
+  resendInvitation,
   acceptInvitation,
+  switchActiveOrganization,
+  getOrganizationReports,
+  getOrganizationAuditLogs,
   revokeMember
 };

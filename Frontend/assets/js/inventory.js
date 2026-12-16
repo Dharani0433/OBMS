@@ -180,6 +180,15 @@ function renderInventoryTable(items) {
   `;
 }
 
+function normInventoryComp(v) {
+  const s = String(v || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if (s === 'WHOLE_BLOOD') return 'WHOLE_BLOOD';
+  if (s === 'RBC' || s === 'RED_BLOOD_CELLS' || s === 'PRBC') return 'RED_BLOOD_CELLS';
+  if (s === 'PLASMA' || s === 'FFP') return 'PLASMA';
+  if (s === 'PLATELETS') return 'PLATELETS';
+  return s;
+}
+
 function applyInventoryFilters() {
   const q = (document.getElementById('inventorySearch')?.value || '').toLowerCase().trim();
   const group = document.getElementById('filterBloodGroup')?.value || '';
@@ -195,7 +204,7 @@ function applyInventoryFilters() {
       compName.toLowerCase().includes(q) ||
       bankName.toLowerCase().includes(q);
     const matchGroup = !group || item.bloodGroup === group;
-    const matchComp = !comp || compName === comp;
+    const matchComp = !comp || normInventoryComp(compName) === normInventoryComp(comp);
     const matchBank = !bankId || String(item.bloodBankId) === String(bankId);
     return matchSearch && matchGroup && matchComp && matchBank;
   });

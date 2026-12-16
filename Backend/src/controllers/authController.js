@@ -104,6 +104,7 @@ const logout = async (req, res, next) => {
     let userId = null;
     let firebaseRevoked = false;
     const authHeader = req.headers.authorization;
+    let revokePromise = Promise.resolve(false);
 
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.slice(7);
@@ -113,8 +114,10 @@ const logout = async (req, res, next) => {
           const decodedFb = await auth.verifyIdToken(token);
           userId = decodedFb.uid || null;
           if (userId && typeof auth.revokeRefreshTokens === 'function') {
-            await auth.revokeRefreshTokens(userId);
-            firebaseRevoked = true;
+            revokePromise = auth
+              .revokeRefreshTokens(userId)
+              .then(() => true)
+              .catch(() => false);
           }
         } catch (_) {
           // Ignore expired/invalid Firebase ID token during logout
@@ -131,7 +134,13 @@ const logout = async (req, res, next) => {
       }
     }
 
-    const result = await authService.logoutUser(userId, { firebaseRevoked });
+    const [revokedFlag, result] = await Promise.all([
+      revokePromise,
+      authService.logoutUser(userId, { firebaseRevoked: false })
+    ]);
+    firebaseRevoked = Boolean(revokedFlag);
+    result.firebaseTokensRevoked = firebaseRevoked;
+    result.tokenRevoked = Boolean(result.tokenRevoked || firebaseRevoked);
     return sendSuccess(res, 'Logout successful', result);
   } catch (error) {
     next(error);
@@ -284,7 +293,8 @@ const firebaseSync = async (req, res, next) => {
       address: req.body.address,
       city: req.body.city,
       state: req.body.state,
-      pincode: req.body.pincode
+      pincode: req.body.pincode,
+      syncContext: req.body.syncContext
     });
     return sendSuccess(res, 'User profile synchronized successfully', user);
   } catch (error) {

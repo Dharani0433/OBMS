@@ -14,7 +14,9 @@ const {
   createBloodRequestValidator,
   updateBloodRequestValidator,
   respondBloodRequestValidator,
-  postRequestMessageValidator
+  postRequestMessageValidator,
+  confirmReceiptValidator,
+  issueBloodRequestValidator
 } = require('../validators/bloodRequestValidator');
 
 router.use(authMiddleware);
@@ -62,7 +64,18 @@ router.post(
   '/:id/confirm-receipt',
   requireRole([...PUBLIC_ROLES, ROLES.HOSPITAL, ROLES.ADMIN]),
   requireVerifiedPrivilege,
+  confirmReceiptValidator,
+  validate,
   bloodRequestController.confirmHospitalReceipt
+);
+
+router.post(
+  '/:id/issue',
+  requireRole([...BLOOD_BANK_OPERATORS]),
+  requireVerifiedPrivilege,
+  issueBloodRequestValidator,
+  validate,
+  bloodRequestController.issueBloodRequest
 );
 
 router.get(

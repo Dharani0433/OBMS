@@ -175,6 +175,32 @@ async function loadDonationPageData() {
           openBanks
             .map((b) => `<option value="${esc(b.id)}">${esc(b.name)} (${esc(b.city)})</option>`)
             .join('');
+        bankDropdown.addEventListener('change', async () => {
+          const selectedId = bankDropdown.value;
+          const dateEl = document.getElementById('apptDate');
+          if (dateEl && !dateEl.min) {
+            dateEl.min = new Date().toISOString().split('T')[0];
+          }
+          let hint = document.getElementById('apptSlotConfigHint');
+          if (!selectedId || typeof window.OBMS_API.getBankAppointmentSlots !== 'function') {
+            if (hint) hint.remove();
+            return;
+          }
+          try {
+            const slotsCfg = await window.OBMS_API.getBankAppointmentSlots(selectedId);
+            if (!hint && bankDropdown.parentNode) {
+              hint = document.createElement('div');
+              hint.id = 'apptSlotConfigHint';
+              hint.className = 'small text-muted mt-1';
+              bankDropdown.parentNode.appendChild(hint);
+            }
+            if (hint) {
+              const times = Array.isArray(slotsCfg.slots) && slotsCfg.slots.length ? slotsCfg.slots.join(', ') : 'Standard clinic hours';
+              const blackouts = Array.isArray(slotsCfg.blackoutDates) && slotsCfg.blackoutDates.length ? ` · Closed on: ${slotsCfg.blackoutDates.slice(0, 4).join(', ')}` : '';
+              hint.textContent = `Available slots: ${times}${blackouts}`;
+            }
+          } catch (_) {}
+        });
       }
     }
 

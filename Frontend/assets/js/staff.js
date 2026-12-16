@@ -51,10 +51,15 @@ function bindStaffListeners() {
   document.getElementById('staffRequestStatusFilter')?.addEventListener('change', renderRequestsTable);
 
   document.getElementById('recordDonationForm')?.addEventListener('submit', handleRecordDonation);
+  document.getElementById('recDonStatus')?.addEventListener('change', (e) => {
+    document.getElementById('recDonDeferralFields')?.classList.toggle('d-none', e.target.value !== 'DEFERRED');
+  });
   document.getElementById('addInventoryForm')?.addEventListener('submit', handleAddInventory);
   document.getElementById('releaseInventoryForm')?.addEventListener('submit', handleReleaseInventory);
   document.getElementById('staffOrgProfileForm')?.addEventListener('submit', handleStaffSaveOrgProfile);
+  document.getElementById('staffSlotConfigForm')?.addEventListener('submit', handleSaveStaffSlots);
   document.getElementById('staffInviteForm')?.addEventListener('submit', handleStaffSendInvite);
+  document.getElementById('staffIssueForm')?.addEventListener('submit', handleSubmitStaffIssue);
 
   const today = new Date().toISOString().split('T')[0];
   const recDate = document.getElementById('recDonDate');
@@ -218,8 +223,10 @@ async function loadStaffWorkspace() {
   renderStaffRecentRequestsSummary();
   renderStaffDonorsTable();
   renderStaffReportsSummary();
-  if (window.OBMS_UI.refreshNotifications) {
-    window.OBMS_UI.refreshNotifications();
+  loadStaffInventoryAlerts();
+  loadStaffOrgAuditLogs();
+  if (window.OBMS_UI.initNotificationWidgets) {
+    window.OBMS_UI.initNotificationWidgets();
   }
   if (prevScrollY > 0) {
     requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
@@ -245,7 +252,7 @@ function updateMetrics() {
   });
 
   const openAppts = staffAppointments.filter((a) =>
-    ['SCHEDULED', 'CONFIRMED'].includes(String(a.appointmentStatus || a.status || '').toUpperCase())
+    ['BOOKED', 'SCHEDULED', 'CONFIRMED'].includes(String(a.appointmentStatus || a.status || '').toUpperCase())
   ).length;
 
   const openReqs = staffRequests.filter((r) =>
@@ -491,9 +498,18 @@ function renderRequestsTable() {
   const todayTs = todayStart.getTime();
   const verifiedIds = new Set(allBanks.filter((b) => b.isVerified === true && b.isActive !== false && b.isTestFacility !== true).map((b) => String(b.id)));
 
+  const normStaffComp = (v) => {
+    const s = String(v || 'Whole Blood').trim().toUpperCase().replace(/[\s-]+/g, '_');
+    if (s === 'WHOLE_BLOOD') return 'WHOLE_BLOOD';
+    if (s === 'RBC' || s === 'RED_BLOOD_CELLS' || s === 'PRBC') return 'RED_BLOOD_CELLS';
+    if (s === 'PLASMA' || s === 'FFP') return 'PLASMA';
+    if (s === 'PLATELETS') return 'PLATELETS';
+    return s;
+  };
+
   const getEligibleForReq = (reqItem) => {
     const bgTarget = String(reqItem.bloodGroup || reqItem.blood_group || '').toUpperCase();
-    const compTarget = String(reqItem.componentType || reqItem.component || 'Whole Blood').toUpperCase();
+    const compTarget = normStaffComp(reqItem.componentType || reqItem.component || 'Whole Blood');
     const bankTarget = reqItem.bloodBankId || reqItem.blood_bank_id || selectedBankId || null;
     let total = 0;
     staffInventory.forEach((inv) => {
@@ -505,7 +521,7 @@ function renderRequestsTable() {
       const exp = inv.expiryDate ? Date.parse(inv.expiryDate) : NaN;
       if (!Number.isNaN(exp) && exp < todayTs) return;
       if (String(inv.bloodGroup || inv.blood_group || '').toUpperCase() !== bgTarget) return;
-      if (String(inv.componentType || inv.component || 'Whole Blood').toUpperCase() !== compTarget) return;
+      if (normStaffComp(inv.componentType || inv.component || 'Whole Blood') !== compTarget) return;
       total += Number(inv.unitsAvailable ?? inv.quantity ?? inv.units_available ?? 0);
     });
     return total;
@@ -533,7 +549,7 @@ function renderRequestsTable() {
       }
       actions.push(`<button type="button" class="btn btn-table-action btn-outline-danger" onclick="staffUpdateRequest('${safeId}', 'REJECTED')">Reject</button>`);
     } else if (st === 'APPROVED') {
-      actions.push(`<button type="button" class="btn btn-table-action btn-outline-success" onclick="staffUpdateRequest('${safeId}', 'FULFILLED')">Fulfill</button>`);
+      actions.push(`<button type="button" class="btn btn-table-action btn-outline-success" onclick="openStaffIssueModal('${safeId}')">Issue &amp; Fulfill</button>`);
       actions.push(`<button type="button" class="btn btn-table-action btn-outline-danger" onclick="staffUpdateRequest('${safeId}', 'REJECTED')">Reject</button>`);
     }
 
@@ -611,6 +627,7 @@ async function handleRecordDonation(e) {
   btn.disabled = true;
 
   try {
+    const chosenStatus = document.getElementById('recDonStatus').value;
     const payload = {
       bloodBankId: document.getElementById('recDonBankId').value,
       donorId: document.getElementById('recDonDonorId').value.trim() || undefined,
@@ -618,7 +635,15 @@ async function handleRecordDonation(e) {
       component: document.getElementById('recDonComponent').value,
       units: Number(document.getElementById('recDonUnits').value),
       donationDate: document.getElementById('recDonDate').value,
-      status: document.getElementById('recDonStatus').value,
+      status: chosenStatus,
+      clinicalEligibilityChecked: Boolean(document.getElementById('recDonClinicalCheck')?.checked),
+      screeningPassed: Boolean(document.getElementById('recDonScreeningPassed')?.checked),
+      ...(chosenStatus === 'DEFERRED'
+        ? {
+            deferralDays: Number(document.getElementById('recDonDeferralDays')?.value || 56),
+            deferralReason: document.getElementById('recDonDeferralReason')?.value.trim() || 'Temporary clinical deferral recorded by blood bank staff'
+          }
+        : {}),
       notes: document.getElementById('recDonNotes').value.trim() || undefined
     };
 
@@ -797,6 +822,7 @@ window.openStaffReqCoordModal = async function (reqId) {
         <div class="d-flex gap-2 flex-wrap mb-2">
           <button type="button" class="btn btn-sm btn-outline-primary" onclick="submitStaffRequestResponse('${e(req.id)}', 'ACKNOWLEDGE')">Acknowledge</button>
           <button type="button" class="btn btn-sm btn-outline-warning" onclick="submitStaffRequestResponse('${e(req.id)}', 'WAITING_FOR_STOCK')">Waiting for Stock</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" onclick="submitStaffRequestResponse('${e(req.id)}', 'REQUEST_INFO')">Request Info</button>
           <button type="button" class="btn btn-sm btn-outline-success" onclick="submitStaffRequestResponse('${e(req.id)}', 'READY_FOR_COLLECTION')">Ready for Collection</button>
         </div>
         ${altOptions ? `
@@ -903,40 +929,137 @@ window.openStaffApptDetailModal = function (apptId, focusReschedule = false) {
 async function loadStaffOrgTeamPanel() {
   if (!staffUser?.organizationId) return;
   try {
-    const [org, members, invites] = await Promise.all([
+    const [org, members, invites, slotsCfg] = await Promise.all([
       window.OBMS_API.getOrganizationById(staffUser.organizationId),
       window.OBMS_API.getOrganizationMembers(staffUser.organizationId).catch(() => []),
-      window.OBMS_API.getOrganizationInvitations(staffUser.organizationId).catch(() => [])
+      window.OBMS_API.getOrganizationInvitations(staffUser.organizationId).catch(() => []),
+      staffUser.bloodBankId ? window.OBMS_API.getBankAppointmentSlots(staffUser.bloodBankId).catch(() => null) : Promise.resolve(null)
     ]);
     document.getElementById('staffOrgNameInput').value = org.name || '';
     document.getElementById('staffOrgPhoneInput').value = org.phone || '';
     document.getElementById('staffOrgHoursInput').value = org.operatingHours || '';
 
+    if (slotsCfg) {
+      const tEl = document.getElementById('staffSlotsTimesInput');
+      const cEl = document.getElementById('staffSlotCapInput');
+      const bEl = document.getElementById('staffBlackoutDatesInput');
+      if (tEl && Array.isArray(slotsCfg.slots)) tEl.value = slotsCfg.slots.join(', ');
+      if (cEl && slotsCfg.capacityPerSlot) cEl.value = slotsCfg.capacityPerSlot;
+      if (bEl && Array.isArray(slotsCfg.blackoutDates)) bEl.value = slotsCfg.blackoutDates.join(', ');
+    }
+
     const e = window.OBMS_UI.escapeHtml;
     const mArr = Array.isArray(members) ? members : (members?.data || []);
     const iArr = Array.isArray(invites) ? invites : (invites?.data || []);
+    const myMem = mArr.find((m) => String(m.userId) === String(staffUser.id));
+    const isManager =
+      String(staffUser.role || '').toUpperCase() === 'ADMIN' ||
+      String(staffUser.role || '').toUpperCase() === 'BLOOD_BANK' ||
+      (myMem && String(myMem.memberRole || '').toUpperCase() === 'ORG_MANAGER');
+
+    document.getElementById('staffInviteForm')?.classList.toggle('d-none', !isManager);
+    document.getElementById('staffSaveOrgBtn')?.classList.toggle('d-none', !isManager);
+    const noticeEl = document.getElementById('staffTeamRoleNotice');
+    if (noticeEl) {
+      noticeEl.classList.toggle('d-none', isManager);
+      if (!isManager) noticeEl.textContent = 'Organization Manager privileges are required to edit facility settings or invite/revoke staff.';
+    }
+
     const rows = [
       ...mArr.map((m) => `
         <div class="d-flex justify-content-between align-items-center border rounded p-2 mb-2 bg-light small">
           <div><strong>${e(m.name || m.email)}</strong> (${e(m.systemRole)}) <span class="text-muted">${e(m.email)}</span></div>
           <div class="d-flex gap-1 align-items-center">
             ${window.OBMS_UI.renderStatusBadge(m.status)}
-            ${m.status === 'ACTIVE' && String(m.userId) !== String(staffUser.id) ? `<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" onclick="staffRevokeMember('${e(m.id)}')">Revoke Access</button>` : ''}
+            ${isManager && m.status === 'ACTIVE' && String(m.userId) !== String(staffUser.id) ? `<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" onclick="staffRevokeMember('${e(m.id)}')">Revoke Access</button>` : ''}
           </div>
         </div>
       `),
       ...iArr.map((inv) => `
         <div class="d-flex justify-content-between align-items-center border rounded p-2 mb-2 small">
-          <div>Pending Invite: <strong>${e(inv.email)}</strong> (${e(inv.role)})</div>
+          <div>Invite: <strong>${e(inv.email)}</strong> (${e(inv.role)})</div>
           <div class="d-flex gap-1 align-items-center">
             ${window.OBMS_UI.renderStatusBadge(inv.status)}
-            ${inv.status === 'PENDING' ? `<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" onclick="staffRevokeInvite('${e(inv.id)}')">Revoke</button>` : ''}
+            ${isManager && (inv.status === 'PENDING' || inv.status === 'EXPIRED') ? `<button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" onclick="staffResendInvite('${e(inv.id)}')">Resend</button>` : ''}
+            ${isManager && inv.status === 'PENDING' ? `<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" onclick="staffRevokeInvite('${e(inv.id)}')">Revoke</button>` : ''}
           </div>
         </div>
       `)
     ].join('');
     document.getElementById('staffTeamRosterContainer').innerHTML = rows || '<p class="text-muted small mb-0">No additional team invitations.</p>';
   } catch (_) {}
+}
+
+window.staffResendInvite = async function (inviteId) {
+  if (!staffUser?.organizationId) return;
+  try {
+    const res = await window.OBMS_API.resendOrganizationInvitation(staffUser.organizationId, inviteId);
+    const alertBox = document.getElementById('staffInviteCreatedAlert');
+    if (alertBox) {
+      alertBox.classList.remove('d-none');
+      alertBox.innerHTML = `Invitation reissued for <strong>${window.OBMS_UI.escapeHtml(res.email)}</strong> (Code: <code>${window.OBMS_UI.escapeHtml(res.inviteCode)}</code>).`;
+    }
+    await loadStaffOrgTeamPanel();
+  } catch (err) {
+    window.OBMS_UI.showToast(err.message || 'Failed to resend invite.', 'error');
+  }
+};
+
+async function handleSaveStaffSlots(e) {
+  e.preventDefault();
+  const bankId = selectedBankId || staffUser?.bloodBankId;
+  if (!bankId) return;
+  const btn = document.getElementById('staffSaveSlotsBtn');
+  btn.disabled = true;
+  try {
+    const slots = String(document.getElementById('staffSlotsTimesInput').value || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const blackoutDates = String(document.getElementById('staffBlackoutDatesInput').value || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const capacityPerSlot = Number(document.getElementById('staffSlotCapInput').value || 4);
+    await window.OBMS_API.updateBankAppointmentSlots(bankId, { slots, blackoutDates, capacityPerSlot });
+    window.OBMS_UI.showToast('Appointment slots and blackout dates saved.', 'success');
+  } catch (err) {
+    window.OBMS_UI.showToast(err.message || 'Unable to save slot configuration.', 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+window.openStaffIssueModal = function (reqId) {
+  const req = staffRequests.find((r) => String(r.id) === String(reqId));
+  document.getElementById('staffIssueReqId').value = reqId;
+  document.getElementById('staffIssueTo').value = req ? (req.hospitalName || req.hospital || req.recipient_name || '') : '';
+  document.getElementById('staffIssueCrossMatch').value = '';
+  document.getElementById('staffIssueCourier').value = '';
+  document.getElementById('staffIssueNotes').value = '';
+  window.OBMS_UI.openModal('staffIssueModal');
+};
+
+async function handleSubmitStaffIssue(e) {
+  e.preventDefault();
+  const reqId = document.getElementById('staffIssueReqId').value;
+  const btn = document.getElementById('staffIssueSubmitBtn');
+  btn.disabled = true;
+  try {
+    await window.OBMS_API.issueBloodRequest(reqId, {
+      issuedTo: document.getElementById('staffIssueTo').value.trim(),
+      crossMatchRef: document.getElementById('staffIssueCrossMatch').value.trim(),
+      courierName: document.getElementById('staffIssueCourier').value.trim(),
+      notes: document.getElementById('staffIssueNotes').value.trim()
+    });
+    window.OBMS_UI.closeModal('staffIssueModal');
+    window.OBMS_UI.showToast('Blood units issued and request fulfilled.', 'success');
+    await loadStaffWorkspace();
+  } catch (err) {
+    window.OBMS_UI.showToast(err.message || 'Failed to record blood issuance.', 'error');
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 window.staffRevokeMember = async function (memberId) {
@@ -1167,7 +1290,11 @@ function renderStaffDonorsTable() {
 }
 
 function downloadCsvFile(filename, headers, rows) {
-  const escCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+  const escCsv = (val) => {
+    const s = String(val ?? '');
+    const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
   const csv = [headers.map(escCsv).join(','), ...rows.map((r) => r.map(escCsv).join(','))].join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
@@ -1218,5 +1345,45 @@ function renderStaffReportsSummary() {
       );
       window.OBMS_UI.showToast('Requests CSV exported.', 'success');
     });
+  }
+}
+
+async function loadStaffInventoryAlerts() {
+  const box = document.getElementById('staffInventoryAlertsBox');
+  if (!box || typeof window.OBMS_API.getInventoryAlerts !== 'function') return;
+  try {
+    const res = await window.OBMS_API.getInventoryAlerts(selectedBankId || '');
+    const expiring = res?.expiringSoonCount || 0;
+    const lowGroups = Array.isArray(res?.lowStockGroups) ? res.lowStockGroups : [];
+    if (!expiring && !lowGroups.length) {
+      box.classList.add('d-none');
+      return;
+    }
+    const esc = window.OBMS_UI.escapeHtml;
+    box.classList.remove('d-none');
+    box.innerHTML = `<div class="alert alert-warning small py-2 mb-0 d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <span><i class="fa-solid fa-triangle-exclamation me-1"></i> <strong>Inventory Alerts:</strong> ${expiring ? `${expiring} batch(es) expiring within 7 days. ` : ''}${lowGroups.length ? `Low-stock groups (&lt;5 units): ${lowGroups.map((g) => esc(g.bloodGroup + ' (' + g.availableUnits + 'u)')).join(', ')}` : ''}</span>
+    </div>`;
+  } catch (_) {
+    box.classList.add('d-none');
+  }
+}
+
+async function loadStaffOrgAuditLogs() {
+  const box = document.getElementById('staffOrgAuditLogsBox');
+  const listEl = document.getElementById('staffOrgAuditLogsList');
+  if (!box || !listEl || !staffUser?.organizationId || typeof window.OBMS_API.getOrganizationAuditLogs !== 'function') return;
+  try {
+    const logs = await window.OBMS_API.getOrganizationAuditLogs(staffUser.organizationId, { limit: 25 });
+    const arr = Array.isArray(logs) ? logs : (logs?.data || []);
+    if (!arr.length) {
+      box.classList.add('d-none');
+      return;
+    }
+    box.classList.remove('d-none');
+    const esc = window.OBMS_UI.escapeHtml;
+    listEl.innerHTML = `<div class="table-responsive"><table class="obms-table obms-table-compact"><thead><tr><th>Timestamp</th><th>Action</th><th>Actor</th><th>Record</th></tr></thead><tbody>${arr.map((l) => `<tr><td class="small text-nowrap">${esc(l.timestamp ? l.timestamp.replace('T', ' ').slice(0, 16) : '')}</td><td class="small fw-semibold">${esc(l.action)}</td><td class="small">${esc(l.actorName || l.userId)}</td><td class="font-monospace small">${esc(l.entityId || '')}</td></tr>`).join('')}</tbody></table></div>`;
+  } catch (_) {
+    box.classList.add('d-none');
   }
 }

@@ -3,6 +3,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const readline = require('readline');
+const { execFileSync } = require('child_process');
 const dotenv = require('dotenv');
 dotenv.config();
 
@@ -250,7 +251,26 @@ async function backupFirestore({ outFile, passphrase, projectId, collections = n
 
   const envelope = encryptBackupPayload(payload, effectivePass);
   fs.writeFileSync(targetFile, JSON.stringify(envelope, null, 2), { mode: 0o600 });
+  protectWindowsFileAcl(path.dirname(targetFile));
+  protectWindowsFileAcl(targetFile);
   return { file: targetFile, collections: payload.metadata.collections };
+}
+
+function protectWindowsFileAcl(targetPath) {
+  if (process.platform !== 'win32') return false;
+  try {
+    const userPrincipal = process.env.USERDOMAIN && process.env.USERNAME
+      ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}`
+      : process.env.USERNAME;
+    if (!userPrincipal) return false;
+    execFileSync('icacls', [targetPath, '/inheritance:r', '/grant:r', `${userPrincipal}:(F)`, 'SYSTEM:(F)'], {
+      stdio: 'ignore',
+      timeout: 4000
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 async function restoreFirestore({ inFile, passphrase, projectId, allowLiveRestore = false, confirmProject = '', env = process.env } = {}) {

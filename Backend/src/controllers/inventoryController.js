@@ -11,7 +11,12 @@ const resolveInventoryReadFilters = (req) => {
     bloodBankId,
     blood_bank_id,
     excludeExpired,
-    status
+    status,
+    city,
+    state,
+    pincode,
+    search,
+    minQuantity
   } = req.query;
 
   const isPrivileged =
@@ -31,6 +36,11 @@ const resolveInventoryReadFilters = (req) => {
       component: componentType || component,
       bloodBankId: scopedBankId,
       status,
+      city,
+      state,
+      pincode,
+      search,
+      minQuantity,
       excludeExpired: excludeExpired === 'true',
       publicOnly: !isPrivileged
     }
@@ -146,8 +156,29 @@ const deleteInventory = async (req, res, next) => {
   }
 };
 
+const getInventoryAlerts = async (req, res, next) => {
+  try {
+    let scopedBankId = req.query.bloodBankId || null;
+    if (req.user && (req.user.role === ROLES.STAFF || req.user.role === ROLES.BLOOD_BANK)) {
+      if (!req.user.bloodBankId) {
+        return sendForbidden(res, 'Staff account is not assigned to a blood bank.');
+      }
+      scopedBankId = req.user.bloodBankId;
+    }
+    const alerts = await inventoryService.getInventoryAlerts({
+      bloodBankId: scopedBankId,
+      expiringWithinDays: req.query.days,
+      lowStockThreshold: req.query.lowThreshold
+    });
+    return sendSuccess(res, 'Inventory alerts retrieved successfully', alerts);
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getInventory,
+  getInventoryAlerts,
   getInventoryByGroup,
   createInventory,
   updateInventory,

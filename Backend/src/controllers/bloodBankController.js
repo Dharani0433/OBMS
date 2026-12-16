@@ -78,13 +78,44 @@ const formatBloodBank = (docId, data, availableUnits = 0) => {
   };
 };
 
+const getAllAvailableUnitsByBank = async () => {
+  const snapshot = await db
+    .collection(BLOOD_INVENTORY_COLLECTION)
+    .where('status', '==', 'AVAILABLE')
+    .get();
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const totals = new Map();
+
+  snapshot.forEach((doc) => {
+    const inv = doc.data();
+    if (inv.screeningStatus !== 'CLEARED') return;
+    const exp =
+      inv.expiryDate && typeof inv.expiryDate.toDate === 'function'
+        ? inv.expiryDate.toDate()
+        : inv.expiryDate
+        ? new Date(inv.expiryDate)
+        : null;
+    if (exp && !Number.isNaN(exp.getTime()) && exp < today) return;
+    const bankId = String(inv.bloodBankId || '');
+    if (!bankId) return;
+    totals.set(bankId, (totals.get(bankId) || 0) + (Number(inv.quantity) || 0));
+  });
+
+  return totals;
+};
+
 const getAllBloodBanks = async (req, res, next) => {
   try {
     assertDatabaseAvailable();
     const { city, state, status, search, verifiedOnly } = req.query;
     const isOperator = Boolean(req.user && BLOOD_BANK_OPERATORS.includes(req.user.role));
 
-    const snapshot = await db.collection(BLOOD_BANKS_COLLECTION).get();
+    const [snapshot, unitsByBank] = await Promise.all([
+      db.collection(BLOOD_BANKS_COLLECTION).get(),
+      getAllAvailableUnitsByBank()
+    ]);
     const bloodBanks = [];
 
     for (const doc of snapshot.docs) {
@@ -118,7 +149,7 @@ const getAllBloodBanks = async (req, res, next) => {
         if (!matchesName && !matchesCity) continue;
       }
 
-      const availableUnits = await getAvailableUnitsForBank(doc.id);
+      const availableUnits = unitsByBank.get(doc.id) || 0;
       bloodBanks.push(formatBloodBank(doc.id, data, availableUnits));
     }
 
@@ -351,9 +382,118 @@ const updateBloodBank = async (req, res, next) => {
   }
 };
 
+const DEFAULT_DONATION_SLOTS = ['09:00', '10:00', '11:00', '12:00', '14:00', '15:00', '16:00'];
+
+const getBloodBankSlots = async (req, res, next) => {
+  try {
+    assertDatabaseAvailable();
+    const { id } = req.params;
+    const requestedDate = req.query.date ? String(req.query.date).split('T')[0] : new Date().toISOString().split('T')[0];
+
+    const docRef = db.collection(BLOOD_BANKS_COLLECTION).doc(String(id));
+    const [bankDoc, apptsSnap] = await Promise.all([
+      docRef.get(),
+      db.collection('appointments').where('bloodBankId', '==', String(id)).get()
+    ]);
+
+    if (!bankDoc.exists || bankDoc.data().isActive === false) {
+      return sendNotFound(res, `Blood bank with ID ${id} not found`);
+    }
+    const bank = bankDoc.data();
+    const cfg = bank.appointmentConfig || {};
+    const slotTimes = Array.isArray(cfg.slots) && cfg.slots.length > 0 ? cfg.slots : DEFAULT_DONATION_SLOTS;
+    const capacityPerSlot = Math.max(1, Number(cfg.capacityPerSlot) || 4);
+    const blackoutDates = Array.isArray(cfg.blackoutDates) ? cfg.blackoutDates : [];
+    const isClosedDate = blackoutDates.includes(requestedDate) || String(bank.operatingStatus || 'OPEN').toUpperCase() === 'CLOSED';
+
+    const bookedCounts = new Map();
+    apptsSnap.forEach((d) => {
+      const a = d.data();
+      const st = String(a.appointmentStatus || a.status || '').toUpperCase();
+      if (!['BOOKED', 'SCHEDULED', 'CONFIRMED'].includes(st)) return;
+      const rawDate = a.appointmentDate;
+      const dateIso =
+        rawDate && typeof rawDate.toDate === 'function'
+          ? rawDate.toDate().toISOString().split('T')[0]
+          : rawDate
+          ? new Date(rawDate).toISOString().split('T')[0]
+          : null;
+      if (dateIso === requestedDate) {
+        const slotKey = String(a.appointmentTime || '09:00').trim();
+        bookedCounts.set(slotKey, (bookedCounts.get(slotKey) || 0) + 1);
+      }
+    });
+
+    const slots = slotTimes.map((time) => {
+      const booked = bookedCounts.get(time) || 0;
+      const remaining = isClosedDate ? 0 : Math.max(0, capacityPerSlot - booked);
+      return { time, capacity: capacityPerSlot, booked, remaining, available: remaining > 0 };
+    });
+
+    return sendSuccess(res, 'Blood bank appointment slots retrieved', {
+      bloodBankId: String(id),
+      bloodBankName: bank.name || '',
+      date: requestedDate,
+      isClosedDate,
+      capacityPerSlot,
+      slots
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const updateBloodBankSlots = async (req, res, next) => {
+  try {
+    assertDatabaseAvailable();
+    const { id } = req.params;
+    const docRef = db.collection(BLOOD_BANKS_COLLECTION).doc(String(id));
+    const doc = await docRef.get();
+    if (!doc.exists) {
+      return sendNotFound(res, `Blood bank with ID ${id} not found`);
+    }
+    if (req.user.role !== ROLES.ADMIN && !isAuthorizedForBloodBank(req.user, String(id))) {
+      return sendForbidden(res, 'You are not authorized to configure slots for this blood bank.');
+    }
+
+    const { slots, capacityPerSlot, blackoutDates } = req.body || {};
+    const existingCfg = doc.data().appointmentConfig || {};
+    const nextCfg = {
+      slots: Array.isArray(slots) && slots.length > 0
+        ? slots.map((s) => String(s).trim()).filter((s) => /^\d{2}:\d{2}$/.test(s))
+        : existingCfg.slots || DEFAULT_DONATION_SLOTS,
+      capacityPerSlot: capacityPerSlot !== undefined
+        ? Math.min(Math.max(Number(capacityPerSlot) || 1, 1), 50)
+        : existingCfg.capacityPerSlot || 4,
+      blackoutDates: Array.isArray(blackoutDates)
+        ? blackoutDates.map((d) => String(d).split('T')[0]).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+        : existingCfg.blackoutDates || []
+    };
+
+    await docRef.update({
+      appointmentConfig: nextCfg,
+      updatedAt: admin.firestore.Timestamp.now()
+    });
+
+    await recordAuditLog({
+      userId: req.user.id,
+      action: 'UPDATE_BLOOD_BANK_SLOTS',
+      entity: 'bloodBanks',
+      entityId: String(id),
+      metadata: { slotCount: nextCfg.slots.length, capacityPerSlot: nextCfg.capacityPerSlot }
+    });
+
+    return sendSuccess(res, 'Appointment slots updated successfully', nextCfg);
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getAllBloodBanks,
   getBloodBankById,
   createBloodBank,
-  updateBloodBank
+  updateBloodBank,
+  getBloodBankSlots,
+  updateBloodBankSlots
 };

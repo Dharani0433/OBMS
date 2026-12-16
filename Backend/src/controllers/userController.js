@@ -1,6 +1,7 @@
 const { admin, db, assertDatabaseAvailable } = require('../config/firebase');
 const { sendSuccess, sendBadRequest, sendNotFound } = require('../utils/response');
-const { getUserProfile } = require('../services/authService');
+const { getUserProfile, deactivateUserAccount } = require('../services/authService');
+const { sanitizeNotificationPreferences } = require('../services/notificationService');
 
 const getProfile = async (req, res, next) => {
   try {
@@ -15,7 +16,7 @@ const updateProfile = async (req, res, next) => {
   try {
     assertDatabaseAvailable();
     const userId = req.user.id;
-    const { name, phone, address, dateOfBirth, gender, profileImageUrl } = req.body;
+    const { name, phone, address, dateOfBirth, gender, profileImageUrl, notificationPreferences } = req.body;
 
     // Prevent unauthorized privilege or status manipulation
     if (
@@ -53,6 +54,12 @@ const updateProfile = async (req, res, next) => {
     if (address !== undefined) {
       updates.address = typeof address === 'object' ? address : { street: address };
     }
+    if (notificationPreferences && typeof notificationPreferences === 'object') {
+      updates.notificationPreferences = sanitizeNotificationPreferences({
+        ...(userDoc.data().notificationPreferences || {}),
+        ...notificationPreferences
+      });
+    }
 
     await userRef.update(updates);
 
@@ -63,7 +70,22 @@ const updateProfile = async (req, res, next) => {
   }
 };
 
+const deactivateAccount = async (req, res, next) => {
+  try {
+    const { password = null, reason } = req.body || {};
+    const result = await deactivateUserAccount(req.user.id, {
+      password,
+      reason,
+      actingUser: req.user
+    });
+    return sendSuccess(res, 'Account deactivated successfully', result);
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getProfile,
-  updateProfile
+  updateProfile,
+  deactivateAccount
 };

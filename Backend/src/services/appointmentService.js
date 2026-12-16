@@ -96,9 +96,13 @@ const createAppointment = async (
     }
   }
 
-  // Validate donor existence and completed donor onboarding for self-booking public users
-  const userDoc = await db.collection(USERS_COLLECTION).doc(chosenDonorId).get();
-  const donorDoc = await db.collection(DONORS_COLLECTION).doc(chosenDonorId).get();
+  // Parallel lookup: donor user doc, donor profile, and blood bank
+  const [userDoc, donorDoc, bankDoc] = await Promise.all([
+    db.collection(USERS_COLLECTION).doc(chosenDonorId).get(),
+    db.collection(DONORS_COLLECTION).doc(chosenDonorId).get(),
+    db.collection(BLOOD_BANKS_COLLECTION).doc(chosenBankId).get()
+  ]);
+
   if (!userDoc.exists && !donorDoc.exists) {
     const error = new Error(`Donor with ID ${chosenDonorId} not found`);
     error.statusCode = 404;
@@ -112,9 +116,18 @@ const createAppointment = async (
     error.code = 'DONOR_PROFILE_REQUIRED';
     throw error;
   }
+  if (donorDoc.exists && donorDoc.data()?.isEligible === false) {
+    const defUntil = donorDoc.data()?.deferredUntilDate
+      ? ` until ${String(donorDoc.data().deferredUntilDate).split('T')[0]}`
+      : '';
+    const error = new Error(
+      `Donor is currently medically deferred${defUntil}. Contact a blood bank for clinical screening clearance.`
+    );
+    error.statusCode = 409;
+    throw error;
+  }
 
   // Validate blood bank existence, verification, non-test eligibility & open/active status
-  const bankDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(chosenBankId).get();
   if (!bankDoc.exists || bankDoc.data().isActive === false) {
     const error = new Error(`Blood bank with ID ${chosenBankId} not found or inactive`);
     error.statusCode = 404;
@@ -153,24 +166,37 @@ const createAppointment = async (
   }
   const dateKey = apptDateObj.toISOString().split('T')[0];
 
+  const blackoutDates = Array.isArray(bankData.appointmentConfig?.blackoutDates)
+    ? bankData.appointmentConfig.blackoutDates
+    : [];
+  if (blackoutDates.includes(dateKey)) {
+    const error = new Error(`Blood bank '${bankData.name}' is closed for donations on ${dateKey}.`);
+    error.statusCode = 409;
+    throw error;
+  }
+  const capacityPerSlot = Number(bankData.appointmentConfig?.capacityPerSlot) || 0;
+
   const existingSnap = await db
     .collection(APPOINTMENTS_COLLECTION)
-    .where('donorId', '==', chosenDonorId)
     .where('bloodBankId', '==', chosenBankId)
     .get();
 
   let hasDuplicate = false;
+  let slotBookedCount = 0;
   existingSnap.forEach((dDoc) => {
     const d = dDoc.data();
-    const st = String(d.appointmentStatus || '').toUpperCase();
+    const st = String(d.appointmentStatus || d.status || '').toUpperCase();
     const dDate =
       d.appointmentDate && typeof d.appointmentDate.toDate === 'function'
         ? d.appointmentDate.toDate().toISOString().split('T')[0]
         : d.appointmentDate
         ? new Date(d.appointmentDate).toISOString().split('T')[0]
         : null;
-    if ((st === 'BOOKED' || st === 'CONFIRMED') && dDate === dateKey && d.appointmentTime === chosenTime) {
-      hasDuplicate = true;
+    if ((st === 'BOOKED' || st === 'SCHEDULED' || st === 'CONFIRMED') && dDate === dateKey && d.appointmentTime === chosenTime) {
+      slotBookedCount += 1;
+      if (String(d.donorId) === chosenDonorId) {
+        hasDuplicate = true;
+      }
     }
   });
 
@@ -178,6 +204,11 @@ const createAppointment = async (
     const error = new Error(
       `An active appointment already exists on ${dateKey} at ${chosenTime} for this blood bank.`
     );
+    error.statusCode = 409;
+    throw error;
+  }
+  if (capacityPerSlot > 0 && slotBookedCount >= capacityPerSlot) {
+    const error = new Error(`Selected time slot (${dateKey} ${chosenTime}) is fully booked.`);
     error.statusCode = 409;
     throw error;
   }
@@ -248,20 +279,21 @@ const getAppointments = async (filters = {}) => {
   });
 
   const donorsMap = {};
-  for (const dId of donorIds) {
-    try {
-      const uDoc = await db.collection(USERS_COLLECTION).doc(dId).get();
-      if (uDoc.exists) donorsMap[dId] = uDoc.data();
-    } catch (_) {}
-  }
-
   const banksMap = {};
-  for (const bId of bankIds) {
-    try {
-      const bDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(bId).get();
-      if (bDoc.exists) banksMap[bId] = bDoc.data();
-    } catch (_) {}
-  }
+  await Promise.all([
+    ...Array.from(donorIds).map(async (dId) => {
+      try {
+        const uDoc = await db.collection(USERS_COLLECTION).doc(dId).get();
+        if (uDoc.exists) donorsMap[dId] = uDoc.data();
+      } catch (_) {}
+    }),
+    ...Array.from(bankIds).map(async (bId) => {
+      try {
+        const bDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(bId).get();
+        if (bDoc.exists) banksMap[bId] = bDoc.data();
+      } catch (_) {}
+    })
+  ]);
 
   const list = [];
   snapshot.forEach((doc) => {
@@ -302,18 +334,12 @@ const getAppointmentById = async (id) => {
   }
 
   const data = doc.data();
-  let donorInfo = null;
-  let bankInfo = null;
-
-  if (data.donorId) {
-    const uDoc = await db.collection(USERS_COLLECTION).doc(data.donorId).get();
-    if (uDoc.exists) donorInfo = uDoc.data();
-  }
-
-  if (data.bloodBankId) {
-    const bDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(data.bloodBankId).get();
-    if (bDoc.exists) bankInfo = bDoc.data();
-  }
+  const [uDoc, bDoc] = await Promise.all([
+    data.donorId ? db.collection(USERS_COLLECTION).doc(data.donorId).get() : Promise.resolve(null),
+    data.bloodBankId ? db.collection(BLOOD_BANKS_COLLECTION).doc(data.bloodBankId).get() : Promise.resolve(null)
+  ]);
+  const donorInfo = uDoc && uDoc.exists ? uDoc.data() : null;
+  const bankInfo = bDoc && bDoc.exists ? bDoc.data() : null;
 
   return formatAppointment(doc.id, data, donorInfo, bankInfo);
 };
@@ -394,6 +420,61 @@ const updateAppointment = async (id, updateData, actingUser = { id: 'SYSTEM', ro
         throw error;
       }
     }
+
+    // Re-verify facility status, blackout dates, slot capacity & duplicate slot conflicts
+    const targetDateObj = updateData.appointmentDate ? new Date(updateData.appointmentDate) : effectiveApptDate;
+    const targetDateKey = targetDateObj && !Number.isNaN(targetDateObj.getTime())
+      ? targetDateObj.toISOString().split('T')[0]
+      : null;
+    const targetTimeKey = String(updateData.appointmentTime || current.appointmentTime || '').trim();
+
+    if (current.bloodBankId && targetDateKey) {
+      const [bankDoc, sameBankAppts] = await Promise.all([
+        db.collection(BLOOD_BANKS_COLLECTION).doc(String(current.bloodBankId)).get(),
+        db.collection(APPOINTMENTS_COLLECTION).where('bloodBankId', '==', String(current.bloodBankId)).get()
+      ]);
+      if (!bankDoc.exists || bankDoc.data().isActive === false || bankDoc.data().isVerified !== true || String(bankDoc.data().operatingStatus || '').toUpperCase() === 'CLOSED') {
+        const error = new Error('Target blood bank is currently closed or unverified for appointment rescheduling.');
+        error.statusCode = 409;
+        throw error;
+      }
+      const blackoutDates = Array.isArray(bankDoc.data().appointmentConfig?.blackoutDates)
+        ? bankDoc.data().appointmentConfig.blackoutDates
+        : [];
+      if (blackoutDates.includes(targetDateKey)) {
+        const error = new Error(`Blood bank is closed on ${targetDateKey}.`);
+        error.statusCode = 409;
+        throw error;
+      }
+      const capacityPerSlot = Number(bankDoc.data().appointmentConfig?.capacityPerSlot) || 0;
+      let slotCount = 0;
+      let dupConflict = false;
+      sameBankAppts.forEach((otherDoc) => {
+        if (otherDoc.id === String(id)) return;
+        const od = otherDoc.data();
+        const ost = String(od.appointmentStatus || od.status || '').toUpperCase();
+        if (!['BOOKED', 'SCHEDULED', 'CONFIRMED'].includes(ost)) return;
+        const odDate = od.appointmentDate && typeof od.appointmentDate.toDate === 'function'
+          ? od.appointmentDate.toDate().toISOString().split('T')[0]
+          : od.appointmentDate
+          ? new Date(od.appointmentDate).toISOString().split('T')[0]
+          : null;
+        if (odDate === targetDateKey && String(od.appointmentTime || '').trim() === targetTimeKey) {
+          slotCount += 1;
+          if (String(od.donorId) === String(current.donorId)) dupConflict = true;
+        }
+      });
+      if (dupConflict) {
+        const error = new Error(`You already have another active appointment on ${targetDateKey} at ${targetTimeKey}.`);
+        error.statusCode = 409;
+        throw error;
+      }
+      if (capacityPerSlot > 0 && slotCount >= capacityPerSlot) {
+        const error = new Error(`Requested slot (${targetDateKey} ${targetTimeKey}) is full.`);
+        error.statusCode = 409;
+        throw error;
+      }
+    }
   }
 
   // Enforce valid state transition
@@ -413,8 +494,16 @@ const updateAppointment = async (id, updateData, actingUser = { id: 'SYSTEM', ro
     updatedAt: now
   };
 
-  if (targetStatus) updates.appointmentStatus = targetStatus;
-  if (targetStatus === 'CONFIRMED' && currentStatus !== 'CONFIRMED') {
+  if (isRescheduling && currentStatus === 'CONFIRMED' && (!updateData.appointmentStatus && !updateData.status)) {
+    updates.appointmentStatus = 'BOOKED';
+    updates.confirmedAt = null;
+    updates.confirmedBy = null;
+    updates.confirmedByName = null;
+  } else if (targetStatus) {
+    updates.appointmentStatus = targetStatus;
+  }
+  const effectiveFinalStatus = updates.appointmentStatus || targetStatus;
+  if (effectiveFinalStatus === 'CONFIRMED' && currentStatus !== 'CONFIRMED') {
     updates.confirmedAt = now;
     updates.confirmedBy = String(actingUser.id);
     updates.confirmedByName = actingUser.name || actingUser.role || 'Staff';

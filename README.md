@@ -1,11 +1,11 @@
-# OBMS — Online Blood Management System (v3.3.1)
+# OBMS — Online Blood Management System (v4.0.0)
 
 [![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![Express.js](https://img.shields.io/badge/Express-4.21%20(%204.22.3%20)-000000?style=flat-square&logo=express&logoColor=white)](https://expressjs.com/)
 [![Firebase Auth](https://img.shields.io/badge/Firebase-Auth%20%26%20Hosting-FFCA28?style=flat-square&logo=firebase&logoColor=black)](https://firebase.google.com/)
 [![Cloud Firestore](https://img.shields.io/badge/Database-Cloud%20Firestore-4285F4?style=flat-square&logo=googlecloud&logoColor=white)](https://cloud.google.com/firestore)
-[![Automated Tests](https://img.shields.io/badge/Tests-131%20Passed-16A34A?style=flat-square)](#automated-testing-results)
-[![Release Audit](https://img.shields.io/badge/Release-v3.3.1-C1121F?style=flat-square)](#production-deployment-architecture)
+[![Automated Tests](https://img.shields.io/badge/Tests-139%20Passed-16A34A?style=flat-square)](#automated-testing-results)
+[![Release Audit](https://img.shields.io/badge/Release-v4.0.0-C1121F?style=flat-square)](#production-deployment-architecture)
 
 A full-stack blood coordination platform built for controlled production deployment, supporting voluntary donors, patients, administrators, and prospective blood bank and hospital organizations through role-scoped portals, atomic inventory allocation, and audited organizational governance.
 
@@ -241,26 +241,33 @@ See [Backend/.env.example](Backend/.env.example) for the complete annotated temp
 ### REST API Endpoints (`Backend/src/routes/`)
 | Route Group | Base Path | Responsibilities |
 | :--- | :--- | :--- |
-| **System & Stats** | `/api/health`, `/api/public/stats` | Health & DB connectivity probe; PII-free verified public aggregates |
-| **Auth & OTP** | `/api/auth` | `/config`, `/register`, `/login`, `/firebase-sync`, `/logout`, `/forgot-password`, `/otp/{send,verify,sync}` |
-| **Users & Donors / Recipients** | `/api/users`, `/api/donors`, `/api/recipients` | Self-profile updates, donor medical onboarding (`bloodGroup`), 90-day eligibility calculation |
-| **Organizations & Invites** | `/api/organizations` | `/apply`, `/my`, `/:id/resubmit`, `/:id/review` (Admin), `/:id/profile`, `/:id/members`, `/:id/invitations`, `/invitations/accept` |
-| **Blood Banks & Inventory** | `/api/blood-banks`, `/api/blood/inventory` | Verified public listings, quarantine creation, TTI clearance release, expiry/discard tracking |
-| **Donations & Appointments** | `/api/donations`, `/api/appointments` | Slot booking, duplicate protection, future rescheduling, past-slot confirmation blocking, completion logging |
-| **Requests & Coordination** | `/api/blood-requests` | Requisitions, atomic FEFO deduction (`APPROVED`), `respond` (`ACKNOWLEDGE`/`WAITING_FOR_STOCK`/`REFER`/`READY_FOR_COLLECTION`), `messages`, `confirm-receipt` |
-| **Notifications & Governance** | `/api/notifications`, `/api/admin` | User notification read state, admin KPIs, user governance, redacted searchable/paginated `auditLogs` |
+| **System & Stats** | `/api/health`, `/api/public/stats` | Health & DB connectivity probe; 30s cached PII-free `.count()` aggregates |
+| **Auth & OTP** | `/api/auth` | `/config`, `/register`, `/login`, `/firebase-sync` (tombstone & orphaned admin guards), `/logout`, `/forgot-password`, `/otp/{send,verify,sync}` |
+| **Users & Donors / Recipients** | `/api/users`, `/api/donors`, `/api/recipients` | Self-profile updates, self-service account deactivation (`/users/deactivate`), donor medical onboarding, 90-day & clinical deferral eligibility checks |
+| **Organizations & Invites** | `/api/organizations` | `/apply`, `/my`, `/switch` (multi-org context), `/:id/resubmit`, `/:id/review` (Admin), `/:id/profile`, `/:id/reports`, `/:id/audit-logs`, `/:id/members`, `/:id/invitations/{,resend,accept,decline}` |
+| **Blood Banks & Inventory** | `/api/blood-banks`, `/api/blood/inventory` | Verified listings, slot/blackout config (`/:id/slots`), quarantine creation, TTI clearance release, `/alerts` (expiring & low stock), expiry/discard tracking |
+| **Donations & Appointments** | `/api/donations`, `/api/appointments` | Slot capacity & blackout booking, clinical deferral enforcement, future rescheduling, `POST /:id/acknowledge` (completed donations) |
+| **Requests & Coordination** | `/api/blood-requests` | Requisitions, atomic FEFO deduction (`APPROVED`), `respond` (`ACKNOWLEDGE`/`WAITING_FOR_STOCK`/`REFER`/`READY_FOR_COLLECTION`/`REQUEST_INFO`), `messages`, `issue` (`bloodIssuances`), idempotent `confirm-receipt` |
+| **Notifications & Governance** | `/api/notifications`, `/api/admin` | Preferences (`GET/PUT /preferences`), `PUT /read-all`, delivery failure tracking, transactional last-admin governance, `/integrity-report`, `/notification-failures`, redacted `auditLogs` |
 
 ### Cloud Firestore Collections ([firestore-schema.md](Database/firestore-schema.md))
 - **Core:** `users`, `donors`, `bloodBanks`, `bloodInventory`, `bloodRequests`, `donations`, `appointments`, `notifications`, `auditLogs`
-- **OBMS 3.x Additions:** `organizations`, `organizationMembers`, `organizationInvitations`, `bloodRequestMessages`, `emailOtpChallenges`
-- **Indexes:** `23` composite indexes defined in [firestore.indexes.json](Database/firestore.indexes.json) supporting FEFO allocation, hospital organization queries, invitation lookups, and request message threads.
+- **OBMS 3.x / 4.x Additions:** `organizations`, `organizationMembers`, `organizationInvitations`, `bloodRequestMessages`, `emailOtpChallenges`, `bloodIssuances`, `deletedAccounts`, `notificationDeliveryLogs`
+- **Indexes:** `25` composite indexes defined in [firestore.indexes.json](Database/firestore.indexes.json) supporting FEFO allocation, hospital organization queries, invitation lookups, request message threads, unread notifications, and issuance ledgers.
 
 ---
 
 ## Authentication & Security Architecture
 
-- **Deny-All Client Firestore Rules:** All 14 collections reject direct browser SDK reads/writes (`allow read, write: if false;`).
-- **Fail-Closed Auth & Email Guard:** Production rejects legacy JWTs when Firebase Auth is primary, verifies email status server-side, validates `tokenVersion` & Firebase refresh token revocation on logout/suspension, and forces unverified status if a linked organization is pending, rejected, or suspended.
+- **Deny-All Client Firestore Rules:** All collections reject direct browser SDK reads/writes (`allow read, write: if false;`).
+- **Fail-Closed Auth & Email Guard:** Production rejects legacy JWTs when Firebase Auth is primary, verifies email status server-side, validates `tokenVersion` & Firebase refresh token revocation on logout/suspension, enforces `deletedAccounts` tombstones, blocks silent re-downgrade of deleted privileged profiles (`PRIVILEGED_PROFILE_RECOVERY_REQUIRED`), and forces unverified status if a linked organization is pending, rejected, or suspended.
+- **Least-Privilege Operator Recovery CLI:** [recoverAdmin.js](Backend/scripts/recoverAdmin.js) and [auditFirebaseIntegrity.js](Backend/scripts/auditFirebaseIntegrity.js) require verified human Google ADC identities matching `RECOVERY_OPERATOR_ALLOWLIST` (strictly rejecting shared service accounts), live Google Cloud IAM permission verification (`projects.testIamPermissions`), `--confirm-project`, client approval reference, and encrypted AES-256-GCM backup integrity checks before targeted single-admin restoration.
+
+### Administrator Integrity & Recovery Runbook
+1. **Read-Only Integrity Audit:** `Set-Location Backend; node scripts/auditFirebaseIntegrity.js` inspects Auth/Firestore parity with masked emails (`ab***@domain`), flagging missing profiles, downgraded provisioned admins, orphaned records, and synthetic `TEST_*` fixtures.
+2. **Pre-Change Encrypted Backup:** `node scripts/firestoreBackup.js` exports an AES-256-GCM encrypted snapshot outside the repository (`~/.obms-backups/`) and validates integrity prior to any privileged intervention.
+3. **Authorized Recovery (Dry-Run First):** Operators sign in via `gcloud auth application-default login` with verified project IAM permissions (`datastore.entities.*`, `firebaseauth.users.*`), set `$env:RECOVERY_OPERATOR_ALLOWLIST="<verified-operator-email>"`, run `node scripts/recoverAdmin.js --target-uid=<uid> --confirm-project=obms-d42fd --approval-ref=<ref> --reason="<audit-reason>"` to preview, and append `--execute --backup-file=<path>` only after explicit authorization.
+4. **Password Reset:** Forgotten administrator passwords are reset out-of-band by the account owner through Firebase Authentication email reset links; no shared/hardcoded passwords or credential bypasses exist.
 - **Open-Redirect Hardening:** Centralized `validateReturnUrl()` in [auth.js](Frontend/assets/js/auth.js) enforces a strict route/role allowlist and blocks external URLs, protocol-relative paths, backslashes, control characters, whitespace tricks, and nested percent encoding.
 - **Audit Redaction & Anti-Fixture Safeguards:** [auditService.js](Backend/src/services/auditService.js) recursively redacts sensitive keys (`password`, `inviteCode`, `inviteToken`, `tokenHash`, `otp`, `codeHash`); [facilityUtils.js](Backend/src/utils/facilityUtils.js) blocks synthetic fixtures (`TEST_BANK_001`) from verification or public stock visibility; `TRUST_PROXY` rejects unrestricted proxy settings in production.
 
@@ -268,20 +275,20 @@ See [Backend/.env.example](Backend/.env.example) for the complete annotated temp
 
 ## Automated Testing Results
 
-All 131 automated verification checks passed across backend, headless browser E2E, and live isolated Firebase Auth + Firestore Emulators:
+All 139 automated verification checks passed across backend, headless browser E2E, and live isolated Firebase Auth + Firestore Emulators:
 
 | Suite | Command | Result | What Was Verified |
 | :--- | :--- | :---: | :--- |
-| **Backend Unit, Validation & Security** | `Set-Location Backend; npm test` | **111 / 111 Passed** | Auth/Firebase sync, OTP lifecycle & fail-closed checks, open-redirect defenses, proxy trust, release-matched asset versioning & cache headers, FEFO transactions, org onboarding/invitations/suspension, cross-org IDOR locks, and audit redaction across 14 suites. |
+| **Backend Unit, Validation & Security** | `Set-Location Backend; npm test` | **119 / 119 Passed** | Auth/Firebase sync & orphaned/deleted-profile fail-closed guards, OTP lifecycle, open-redirect defenses, release-matched asset versioning & cache headers, FEFO transactions, `REQUEST_INFO` / `bloodIssuances`, org onboarding/invitations/multi-org switching, slot blackouts & clinical deferrals, notification prefs, live GCP IAM + allowlist CLI recovery, and audit redaction across 15 suites. |
 | **Headless Browser E2E** | `Set-Location Backend; npm run test:e2e` | **9 / 9 Passed** | Landing assets & multi-viewport responsiveness (`320px`–`1920px`, `100%`–`200%` zoom, increased text sizes, element-overlap checks, mobile drawer & authenticated nav), login `returnUrl` security, staff screening release, Admin Organization Operations & Hospital coordination UI. |
-| **Firebase Emulator Suite** | `Set-Location Backend; npm run test:emulator` | **11 / 11 Passed** | Live Auth & Firestore Emulator rules denial across 10 collections, encrypted backup/restore, concurrent FEFO contention, production sync recovery, and full 14-step multi-user acceptance workflow. |
-| **Total Automated Checks** | — | **131 / 131 Passed** | Zero failures, zero skipped assertions. |
+| **Firebase Emulator Suite** | `Set-Location Backend; npm run test:emulator` | **11 / 11 Passed** | Live Auth & Firestore Emulator rules denial, encrypted backup/restore, concurrent FEFO contention, production sync recovery, and full 14-step multi-user acceptance workflow. |
+| **Total Automated Checks** | — | **139 / 139 Passed** | Zero failures, zero skipped assertions. |
 
 ---
 
 ## Production Deployment Architecture
 
-- **Frontend CDN (`obms-d42fd.web.app`):** Deployed via Firebase Hosting serving `Frontend/` ([firebase.json](firebase.json)), with `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Cache-Control: no-cache, must-revalidate` for `/` and `**/*.html`, conservative `public, max-age=86400` caching for CSS/JS under `/assets/`, `Cache-Control: no-store, max-age=0` preserved on [config.js](Frontend/assets/js/config.js), and synchronized `?v=3.3.1` asset versioning (every future frontend release must update `?v=<release>` across all 17 HTML entry points, enforced by automated tests). Root-level `docs/` documentation and screenshots are outside Hosting's `public: "Frontend"` directory.
+- **Frontend CDN (`obms-d42fd.web.app`):** Deployed via Firebase Hosting serving `Frontend/` ([firebase.json](firebase.json)), with `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Cache-Control: no-cache, must-revalidate` for `/` and `**/*.html`, conservative `public, max-age=86400` caching for CSS/JS under `/assets/`, `Cache-Control: no-store, max-age=0` preserved on [config.js](Frontend/assets/js/config.js), and synchronized `?v=4.0.0` asset versioning (every future frontend release must update `?v=<release>` across all 17 HTML entry points, enforced by automated tests). Root-level `docs/` documentation and screenshots are outside Hosting's `public: "Frontend"` directory.
 - **Backend Service (`obms-backend-0k6j.onrender.com`):** Deployed on Render ([render.yaml](Backend/render.yaml)) with `NODE_ENV=production`, `DB_MODE=cloud`, `TRUST_PROXY=1`, strict CORS allowlisting Firebase Hosting origins, and `/api/health` readiness probes.
 - **Database Rules & Indexes:** Managed in [Database/firestore.rules](Database/firestore.rules) and [Database/firestore.indexes.json](Database/firestore.indexes.json); audited via non-mutating dry-run helper [migrateV33DryRun.js](Backend/scripts/migrateV33DryRun.js).
 

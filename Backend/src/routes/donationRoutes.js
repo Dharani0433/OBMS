@@ -34,6 +34,12 @@ router.get(
   donationController.getDonationById
 );
 
+router.post(
+  '/:id/acknowledge',
+  requireRole([...PUBLIC_ROLES, ...BLOOD_BANK_OPERATORS]),
+  donationController.acknowledgeDonation
+);
+
 router.put(
   '/:id',
   requireRole(BLOOD_BANK_OPERATORS),

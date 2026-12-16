@@ -410,6 +410,74 @@ describe('Frontend Environment Config, Script Ordering & Cold-Start Resilience',
     }
   });
 
+  it('requires consistent release-matched asset version identifiers across HTML entry points and safe Firebase cache headers', () => {
+    const repoRoot = path.resolve(__dirname, '..', '..');
+    const frontendDir = path.join(repoRoot, 'Frontend');
+    const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
+    const releaseMatch = readme.match(/^#\s+OBMS\s+[^\n]*\(v([^)]+)\)/m);
+    assert.ok(releaseMatch, 'Expected release version header (vX.Y.Z) in README.md');
+    const expectedAssetVersion = releaseMatch[1].trim();
+
+    const htmlFiles = [
+      path.join(frontendDir, 'index.html'),
+      ...fs
+        .readdirSync(path.join(frontendDir, 'pages'))
+        .filter((f) => f.endsWith('.html'))
+        .sort()
+        .map((f) => path.join(frontendDir, 'pages', f))
+    ];
+    assert.strictEqual(htmlFiles.length, 17, 'Expected all 17 HTML entry points');
+
+    for (const file of htmlFiles) {
+      const htmlDir = path.dirname(file);
+      const html = fs.readFileSync(file, 'utf8');
+      const assetRefs = [...html.matchAll(/(?:href|src)=["']([^"']+\.(?:css|js)(?:\?[^"']*)?)["']/gi)].map((m) => m[1]);
+      for (const ref of assetRefs) {
+        if (/^https?:\/\//i.test(ref)) continue;
+        const [cleanRel, qs] = ref.split('?');
+        assert.strictEqual(
+          qs,
+          `v=${expectedAssetVersion}`,
+          `Expected release-matched ?v=${expectedAssetVersion} on ${ref} in ${path.relative(repoRoot, file)}`
+        );
+        assert.ok(
+          fs.existsSync(path.resolve(htmlDir, cleanRel)),
+          `Missing referenced frontend asset ${cleanRel} in ${path.relative(repoRoot, file)}`
+        );
+      }
+    }
+
+    const fb = JSON.parse(fs.readFileSync(path.join(repoRoot, 'firebase.json'), 'utf8'));
+    const rules = fb?.hosting?.headers || [];
+    const findCacheControl = (source) => {
+      const rule = rules.find((r) => r.source === source);
+      const hdr = rule?.headers?.find((h) => String(h.key).toLowerCase() === 'cache-control');
+      return hdr ? hdr.value : null;
+    };
+
+    assert.match(findCacheControl('/') || '', /no-cache.*must-revalidate/i, 'Root path must revalidate HTML');
+    assert.match(findCacheControl('**/*.html') || '', /no-cache.*must-revalidate/i, 'HTML routes must revalidate');
+
+    const cfgIdx = rules.findIndex((r) => r.source === '/assets/js/config.js');
+    const jsIdx = rules.findIndex((r) => r.source === '/assets/js/**/*.js');
+    const cssIdx = rules.findIndex((r) => r.source === '/assets/css/**/*.css');
+    assert.ok(cssIdx !== -1 && jsIdx !== -1, 'CSS/JS static asset cache rules must exist');
+    assert.ok(cfgIdx > jsIdx, 'config.js no-store rule must follow JS static asset cache rule');
+    assert.match(findCacheControl('/assets/js/config.js') || '', /no-store/i, 'config.js must retain no-store');
+
+    for (const r of rules) {
+      const cc = r.headers?.find((h) => String(h.key).toLowerCase() === 'cache-control')?.value || '';
+      assert.strictEqual(/immutable/i.test(cc), false, `Must not set unsafe immutable cache header on ${r.source}`);
+      const maxAgeMatch = cc.match(/max-age=(\d+)/i);
+      if (maxAgeMatch) {
+        assert.ok(
+          Number(maxAgeMatch[1]) <= 86400,
+          `Static asset cache lifetime on ${r.source} must remain conservative (<= 86400s), got ${maxAgeMatch[1]}s`
+        );
+      }
+    }
+  });
+
   it('retries remote idempotent GET on gateway 502 wake-up but never retries non-idempotent writes', async () => {
     const origFetch = global.fetch;
     const origWindow = global.window;
