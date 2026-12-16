@@ -348,10 +348,18 @@ async function forgotPassword(email) {
 
 async function logout() {
   try {
-    return await apiRequest('/auth/logout', { method: 'POST', skipAuthRedirect: true });
-  } catch (_) {
+    await apiRequest('/auth/logout', { method: 'POST', skipAuthRedirect: true, timeoutMs: 6000 });
     return { success: true };
+  } catch (err) {
+    return { success: false, message: (err && err.message) || 'Backend revocation failed' };
   }
+}
+
+async function deactivateAccount(password) {
+  return await apiRequest('/users/deactivate', {
+    method: 'POST',
+    body: { password }
+  });
 }
 
 async function getProfile() {
@@ -426,10 +434,26 @@ async function updateBloodBank(id, bankData) {
   });
 }
 
+async function getBankAppointmentSlots(bankId) {
+  return await apiRequest(`/blood-banks/${encodeURIComponent(bankId)}/slots`, { skipAuthRedirect: true });
+}
+
+async function updateBankAppointmentSlots(bankId, slotConfig) {
+  return await apiRequest(`/blood-banks/${encodeURIComponent(bankId)}/slots`, {
+    method: 'PUT',
+    body: slotConfig
+  });
+}
+
 async function getBloodInventory(filters = {}) {
   const clean = Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== '' && v != null));
   const query = new URLSearchParams(clean).toString();
   return await apiRequest(`/blood/inventory${query ? '?' + query : ''}`, { skipAuthRedirect: true });
+}
+
+async function getInventoryAlerts(bloodBankId = '') {
+  const q = bloodBankId ? `?bloodBankId=${encodeURIComponent(bloodBankId)}` : '';
+  return await apiRequest(`/blood/inventory/alerts${q}`);
 }
 
 async function createInventory(inventoryData) {
@@ -495,6 +519,10 @@ async function updateDonation(id, updateData) {
   });
 }
 
+async function acknowledgeDonation(id) {
+  return await apiRequest(`/donations/${encodeURIComponent(id)}/acknowledge`, { method: 'POST' });
+}
+
 async function createBloodRequest(requestData) {
   return await apiRequest('/blood-requests', { method: 'POST', body: requestData });
 }
@@ -525,6 +553,13 @@ async function postBloodRequestMessage(id, payload) {
 
 async function confirmHospitalReceipt(id, payload = {}) {
   return await apiRequest(`/blood-requests/${encodeURIComponent(id)}/confirm-receipt`, {
+    method: 'POST',
+    body: payload
+  });
+}
+
+async function issueBloodRequest(id, payload = {}) {
+  return await apiRequest(`/blood-requests/${encodeURIComponent(id)}/issue`, {
     method: 'POST',
     body: payload
   });
@@ -621,6 +656,37 @@ async function acceptOrganizationInvitation(payload) {
   });
 }
 
+async function declineOrganizationInvitation(inviteId) {
+  return await apiRequest(`/organizations/invitations/${encodeURIComponent(inviteId)}/decline`, {
+    method: 'POST'
+  });
+}
+
+async function resendOrganizationInvitation(orgId, inviteId) {
+  return await apiRequest(`/organizations/${encodeURIComponent(orgId)}/invitations/${encodeURIComponent(inviteId)}/resend`, {
+    method: 'POST'
+  });
+}
+
+async function switchActiveOrganization(organizationId) {
+  return await apiRequest('/organizations/switch', {
+    method: 'POST',
+    body: { organizationId }
+  });
+}
+
+async function getOrganizationReports(orgId, params = {}) {
+  const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '' && v != null));
+  const query = new URLSearchParams(clean).toString();
+  return await apiRequest(`/organizations/${encodeURIComponent(orgId)}/reports${query ? '?' + query : ''}`);
+}
+
+async function getOrganizationAuditLogs(orgId, params = {}) {
+  const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '' && v != null));
+  const query = new URLSearchParams(clean).toString();
+  return await apiRequest(`/organizations/${encodeURIComponent(orgId)}/audit-logs${query ? '?' + query : ''}`);
+}
+
 /* ==========================================================================
    Notifications & Admin Endpoints
    ========================================================================== */
@@ -630,6 +696,18 @@ async function getNotifications() {
 
 async function markNotificationRead(id) {
   return await apiRequest(`/notifications/${encodeURIComponent(id)}/read`, { method: 'PUT' });
+}
+
+async function markAllNotificationsRead() {
+  return await apiRequest('/notifications/read-all', { method: 'PUT' });
+}
+
+async function getNotificationPreferences() {
+  return await apiRequest('/notifications/preferences');
+}
+
+async function updateNotificationPreferences(prefs) {
+  return await apiRequest('/notifications/preferences', { method: 'PUT', body: prefs });
 }
 
 async function getAdminStats() {
@@ -677,6 +755,14 @@ async function getAdminAuditLogs(params = {}) {
   return await apiRequest(`/admin/audit-logs${query ? '?' + query : ''}`);
 }
 
+async function getAdminIntegrityReport() {
+  return await apiRequest('/admin/integrity-report');
+}
+
+async function getAdminNotificationFailures() {
+  return await apiRequest('/admin/notification-failures');
+}
+
 const obmsApiExport = {
   CONFIG: API_CONFIG,
   normalizeApiBaseUrl,
@@ -695,6 +781,7 @@ const obmsApiExport = {
   syncPendingOtp,
   forgotPassword,
   logout,
+  deactivateAccount,
   getProfile,
   updateUserProfile,
   getDonorEligibility,
@@ -708,7 +795,10 @@ const obmsApiExport = {
   getBloodBankById,
   createBloodBank,
   updateBloodBank,
+  getBankAppointmentSlots,
+  updateBankAppointmentSlots,
   getBloodInventory,
+  getInventoryAlerts,
   createInventory,
   updateInventory,
   releaseInventory,
@@ -720,12 +810,14 @@ const obmsApiExport = {
   createDonation,
   getDonations,
   updateDonation,
+  acknowledgeDonation,
   createBloodRequest,
   getBloodRequests,
   getBloodRequestDetails,
   respondToBloodRequest,
   postBloodRequestMessage,
   confirmHospitalReceipt,
+  issueBloodRequest,
   updateBloodRequest,
   deleteBloodRequest,
   applyForOrganization,
@@ -740,10 +832,18 @@ const obmsApiExport = {
   getOrganizationInvitations,
   createOrganizationInvitation,
   revokeOrganizationInvitation,
+  resendOrganizationInvitation,
   getMyInvitations,
   acceptOrganizationInvitation,
+  declineOrganizationInvitation,
+  switchActiveOrganization,
+  getOrganizationReports,
+  getOrganizationAuditLogs,
   getNotifications,
   markNotificationRead,
+  markAllNotificationsRead,
+  getNotificationPreferences,
+  updateNotificationPreferences,
   getAdminStats,
   getAdminUsers,
   provisionUser,
@@ -751,7 +851,9 @@ const obmsApiExport = {
   getAdminDonations,
   getAdminBloodRequests,
   getAdminInventory,
-  getAdminAuditLogs
+  getAdminAuditLogs,
+  getAdminIntegrityReport,
+  getAdminNotificationFailures
 };
 
 if (typeof window !== 'undefined') {

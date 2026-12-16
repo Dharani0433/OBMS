@@ -2,6 +2,36 @@ const { auth, db, hasConfiguredCredentials } = require('../config/firebase');
 const { verifyToken } = require('../utils/jwt');
 const { sendUnauthorized, sendForbidden } = require('../utils/response');
 
+// Authorization checks ALWAYS read live organization & membership state from Firestore (zero stale cache window)
+const invalidateOrganizationStatusCache = () => {};
+
+const getAuthoritativeOrganizationAccess = async (orgId, userId) => {
+  const cleanOrgId = String(orgId || '').trim();
+  const cleanUserId = String(userId || '').trim();
+  if (!cleanOrgId) return null;
+
+  const [orgDoc, memberDoc] = await Promise.all([
+    db.collection('organizations').doc(cleanOrgId).get(),
+    cleanUserId ? db.collection('organizationMembers').doc(`${cleanOrgId}_${cleanUserId}`).get() : Promise.resolve(null)
+  ]);
+
+  if (!orgDoc.exists) {
+    return {
+      organizationStatus: 'MISSING',
+      isActive: false,
+      memberActive: false
+    };
+  }
+
+  const orgData = orgDoc.data();
+  const memberActive = !memberDoc || !memberDoc.exists ? true : memberDoc.data().status === 'ACTIVE';
+  return {
+    organizationStatus: String(orgData.status || 'PENDING_VERIFICATION').toUpperCase(),
+    isActive: orgData.isActive !== false,
+    memberActive
+  };
+};
+
 const isFirebaseAuthEnabledEnv = () =>
   String(process.env.FIREBASE_AUTH_ENABLED || '').toLowerCase() === 'true';
 
@@ -204,11 +234,10 @@ const authMiddleware = async (req, res, next) => {
           userData.organizationId &&
           ['STAFF', 'BLOOD_BANK', 'HOSPITAL'].includes(resolvedRole)
         ) {
-          const orgDoc = await db.collection('organizations').doc(String(userData.organizationId)).get();
-          if (orgDoc.exists) {
-            const orgData = orgDoc.data();
-            organizationStatus = String(orgData.status || 'PENDING_VERIFICATION').toUpperCase();
-            if (organizationStatus !== 'VERIFIED' || orgData.isActive === false) {
+          const orgMeta = await getAuthoritativeOrganizationAccess(userData.organizationId, userDoc.id);
+          if (orgMeta) {
+            organizationStatus = orgMeta.organizationStatus;
+            if (organizationStatus !== 'VERIFIED' || !orgMeta.isActive || !orgMeta.memberActive) {
               resolvedVerified = false;
             }
           }
@@ -312,5 +341,6 @@ module.exports = Object.assign(authMiddleware, {
   optionalAuthMiddleware,
   isFirebaseAuthEnabledEnv,
   isFirebaseAuthRuntimeReady,
-  isFirebaseAuthPrimary
+  isFirebaseAuthPrimary,
+  invalidateOrganizationStatusCache
 });

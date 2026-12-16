@@ -31,5 +31,12 @@ router.use(authMiddleware);
 
 router.get('/profile', userController.getProfile);
 router.put('/profile', updateProfileValidator, validate, userController.updateProfile);
+router.delete('/profile', userController.deactivateAccount);
+router.post(
+  '/deactivate',
+  [body('reason').optional().trim().isLength({ max: 300 }).withMessage('Reason must not exceed 300 characters')],
+  validate,
+  userController.deactivateAccount
+);
 
 module.exports = router;

@@ -13,6 +13,19 @@ const { recordAuditLog } = require('./auditService');
 
 const USERS_COLLECTION = 'users';
 const DONORS_COLLECTION = 'donors';
+const DELETED_ACCOUNTS_COLLECTION = 'deletedAccounts';
+const ORG_MEMBERS_COLLECTION = 'organizationMembers';
+
+const DEFAULT_NOTIFICATION_PREFS = Object.freeze({
+  appointments: true,
+  bloodRequests: true,
+  donations: true,
+  organizations: true,
+  securityAlerts: true
+});
+
+const hashEmailNormalized = (email = '') =>
+  crypto.createHash('sha256').update(String(email || '').trim().toLowerCase()).digest('hex');
 
 /**
  * Helper to convert Firestore Timestamp or Date to ISO String
@@ -58,6 +71,13 @@ const sanitizeUserOutput = (docId, userData, bloodGroup = null, donorProfileComp
     city: city || null,
     isActive: userData.isActive !== false,
     isVerified: Boolean(userData.isVerified),
+    notificationPreferences: {
+      ...DEFAULT_NOTIFICATION_PREFS,
+      ...(userData.notificationPreferences && typeof userData.notificationPreferences === 'object'
+        ? userData.notificationPreferences
+        : {}),
+      securityAlerts: true
+    },
     created_at: toIsoString(userData.createdAt),
     createdAt: toIsoString(userData.createdAt),
     updatedAt: toIsoString(userData.updatedAt)
@@ -82,7 +102,8 @@ const registerUser = async ({
   address = null,
   city = null,
   state = null,
-  pincode = null
+  pincode = null,
+  syncContext = null
 }) => {
   assertDatabaseAvailable();
 
@@ -420,7 +441,10 @@ const logoutUser = async (userId, { firebaseRevoked = false } = {}) => {
 const getUserProfile = async (userId) => {
   assertDatabaseAvailable();
 
-  const userDoc = await db.collection(USERS_COLLECTION).doc(String(userId)).get();
+  const [userDoc, donorDoc] = await Promise.all([
+    db.collection(USERS_COLLECTION).doc(String(userId)).get(),
+    db.collection(DONORS_COLLECTION).doc(String(userId)).get()
+  ]);
 
   if (!userDoc.exists) {
     const error = new Error('User not found');
@@ -432,12 +456,9 @@ const getUserProfile = async (userId) => {
   let bloodGroup = null;
   let donorProfileCompleted = false;
 
-  if (isPublicRole(userData.role)) {
-    const donorDoc = await db.collection(DONORS_COLLECTION).doc(String(userId)).get();
-    if (donorDoc.exists) {
-      bloodGroup = donorDoc.data().bloodGroup || null;
-      donorProfileCompleted = Boolean(bloodGroup);
-    }
+  if (isPublicRole(userData.role) && donorDoc.exists) {
+    bloodGroup = donorDoc.data().bloodGroup || null;
+    donorProfileCompleted = Boolean(bloodGroup);
   }
 
   return sanitizeUserOutput(userDoc.id, userData, bloodGroup, donorProfileCompleted);
@@ -446,7 +467,8 @@ const getUserProfile = async (userId) => {
 /**
  * Password recovery request:
  * Never simulates email delivery or leaks account existence.
- * Returns an honest 501 status when no email dispatch service is configured.
+ * Supports configured transactional email providers (RESEND/SENDGRID/BREVO/SMTP);
+ * returns honest 501 status when no transactional email provider is configured.
  */
 const sendPasswordResetEmail = async (email) => {
   const normalizedEmail = String(email || '').trim().toLowerCase();
@@ -456,11 +478,8 @@ const sendPasswordResetEmail = async (email) => {
     throw error;
   }
 
-  const isEmailServiceConfigured = Boolean(
-    process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
-  );
-
-  if (!isEmailServiceConfigured) {
+  const { isEmailDeliveryConfigured, sendTransactionalEmail } = require('./emailService');
+  if (!isEmailDeliveryConfigured(process.env)) {
     const error = new Error(
       'Password recovery email service is not configured. Please contact an administrator for account recovery.'
     );
@@ -468,8 +487,24 @@ const sendPasswordResetEmail = async (email) => {
     throw error;
   }
 
-  // When an email provider is configured in future milestones, dispatch the reset link safely here
-  // without leaking whether the email exists.
+  // Generate a Firebase recovery link when Firebase Auth runtime is available, without exposing it in logs or responses
+  if (auth && typeof auth.generatePasswordResetLink === 'function' && hasConfiguredCredentials()) {
+    try {
+      const resetLink = await auth.generatePasswordResetLink(normalizedEmail);
+      await sendTransactionalEmail({
+        to: normalizedEmail,
+        subject: 'OBMS Password Reset Request',
+        text: `A password reset was requested for your OBMS account.\n\nUse the secure link below to choose a new password:\n${resetLink}\n\nIf you did not request this reset, you can safely ignore this email.`,
+        html: `<p>A password reset was requested for your OBMS account.</p><p><a href="${resetLink}">Reset your OBMS password</a></p><p>If you did not request this reset, you can safely ignore this email.</p>`
+      });
+    } catch (err) {
+      // Do not enumerate non-existent accounts on user-not-found
+      if (!err || err.code !== 'auth/user-not-found') {
+        throw err;
+      }
+    }
+  }
+
   return {
     accepted: true,
     message: 'If an account matches that email address, recovery instructions will be sent.'
@@ -494,12 +529,32 @@ const syncFirebaseAuthUser = async ({
   address = null,
   city = null,
   state = null,
-  pincode = null
+  pincode = null,
+  syncContext = null
 }) => {
   const normalizedEmail = String(email || '').trim().toLowerCase();
   assertDatabaseAvailable();
   const userRef = db.collection(USERS_COLLECTION).doc(String(uid));
-  const existingDoc = await userRef.get();
+  const [existingDoc, tombstoneDoc, tombstoneEmailSnap] = await Promise.all([
+    userRef.get(),
+    db.collection(DELETED_ACCOUNTS_COLLECTION).doc(String(uid)).get(),
+    normalizedEmail
+      ? db
+          .collection(DELETED_ACCOUNTS_COLLECTION)
+          .where('emailHash', '==', hashEmailNormalized(normalizedEmail))
+          .limit(1)
+          .get()
+      : Promise.resolve({ empty: true })
+  ]);
+
+  if (tombstoneDoc.exists || !tombstoneEmailSnap.empty) {
+    const error = new Error(
+      'This account was previously deactivated or deleted. Contact an administrator to review restoration.'
+    );
+    error.statusCode = 403;
+    error.code = 'ACCOUNT_DEACTIVATED_OR_DELETED';
+    throw error;
+  }
 
   if (existingDoc.exists) {
     const existingData = existingDoc.data();
@@ -588,6 +643,92 @@ const syncFirebaseAuthUser = async ({
     }
   }
 
+  // Prevent silent restoration of deleted/orphaned accounts on sign-in or when prior records/claims already exist
+  let fbRecord = null;
+  let existingClaimRole = null;
+  if (auth && typeof auth.getUser === 'function' && (hasConfiguredCredentials() || process.env.FIREBASE_AUTH_EMULATOR_HOST)) {
+    fbRecord = await auth.getUser(String(uid)).catch(() => null);
+    if (fbRecord && fbRecord.disabled) {
+      const error = new Error('This Firebase Authentication account is disabled.');
+      error.statusCode = 403;
+      error.code = 'ACCOUNT_DISABLED';
+      throw error;
+    }
+    existingClaimRole = fbRecord?.customClaims?.role ? String(fbRecord.customClaims.role).toUpperCase() : null;
+    if (existingClaimRole && !PUBLIC_REGISTER_ROLES.includes(existingClaimRole)) {
+      const error = new Error(
+        `Privileged Firebase account (${existingClaimRole}) profile is missing from Firestore and cannot be re-provisioned as a public user. Contact an authorized recovery operator.`
+      );
+      error.statusCode = 403;
+      error.code = 'PRIVILEGED_PROFILE_RECOVERY_REQUIRED';
+      throw error;
+    }
+    if (existingClaimRole) {
+      const error = new Error(
+        'Previously synced user profile is missing from Firestore and cannot be silently recreated. Contact an administrator for review.'
+      );
+      error.statusCode = 403;
+      error.code = 'DELETED_PROFILE_RECOVERY_REQUIRED';
+      throw error;
+    }
+  }
+
+  // Reject silent recreation if child operational records already exist for this UID
+  const [priorDonorDoc, priorReqSnap, priorDonSnap, priorApptSnap, priorNotifSnap] = await Promise.all([
+    db.collection(DONORS_COLLECTION).doc(String(uid)).get(),
+    db.collection('bloodRequests').where('requesterId', '==', String(uid)).limit(1).get(),
+    db.collection('donations').where('donorId', '==', String(uid)).limit(1).get(),
+    db.collection('appointments').where('donorId', '==', String(uid)).limit(1).get(),
+    db.collection('notifications').where('userId', '==', String(uid)).limit(1).get()
+  ]);
+  if (
+    priorDonorDoc.exists ||
+    !priorReqSnap.empty ||
+    !priorDonSnap.empty ||
+    !priorApptSnap.empty ||
+    !priorNotifSnap.empty
+  ) {
+    const error = new Error(
+      'Existing OBMS operational records were found for this account without an active user profile. Automatic profile recreation is blocked; contact an administrator.'
+    );
+    error.statusCode = 403;
+    error.code = 'DELETED_PROFILE_RECOVERY_REQUIRED';
+    throw error;
+  }
+
+  // Also inspect prior PROVISION_ADMIN_FIREBASE / admin action logs so missing admin profiles fail closed
+  try {
+    const priorAdminSnap = await db
+      .collection('auditLogs')
+      .where('entityId', '==', String(uid))
+      .limit(20)
+      .get();
+    const hadAdminProvision = priorAdminSnap.docs.some((d) => {
+      const data = d.data();
+      return data.action === 'PROVISION_ADMIN_FIREBASE' && data.metadata?.role === ROLES.ADMIN;
+    });
+    if (hadAdminProvision) {
+      const error = new Error(
+        'Administrator profile was removed from Firestore. An authorized infrastructure recovery operator must restore administrator access.'
+      );
+      error.statusCode = 403;
+      error.code = 'PRIVILEGED_PROFILE_RECOVERY_REQUIRED';
+      throw error;
+    }
+  } catch (auditErr) {
+    if (auditErr && auditErr.statusCode === 403) throw auditErr;
+  }
+
+  // Existing-account sign-in (`login.html`) must never silently auto-register an account whose Firestore user doc is missing
+  if (String(syncContext || '').trim().toLowerCase() === 'login') {
+    const error = new Error(
+      'Your OBMS user profile is missing or was deleted. Register as a new user or contact an administrator if restoration is required.'
+    );
+    error.statusCode = 403;
+    error.code = 'PROFILE_NOT_FOUND_OR_DELETED';
+    throw error;
+  }
+
   const normalizedRole = String(role || ROLES.USER).trim().toUpperCase();
   if (!PUBLIC_REGISTER_ROLES.includes(normalizedRole)) {
     const error = new Error(
@@ -600,6 +741,7 @@ const syncFirebaseAuthUser = async ({
   const now = admin.firestore.Timestamp.now();
   const userDocData = {
     userId: String(uid),
+    firebaseUid: String(uid),
     name: String(name || email || 'User').trim(),
     email: String(email || '').trim().toLowerCase(),
     phone: String(phone || '').trim(),
@@ -620,6 +762,7 @@ const syncFirebaseAuthUser = async ({
           }
         : null,
     profileImageUrl: null,
+    notificationPreferences: { ...DEFAULT_NOTIFICATION_PREFS },
     isActive: true,
     isVerified: Boolean(emailVerified),
     tokenVersion: 0,
@@ -672,6 +815,133 @@ const syncFirebaseAuthUser = async ({
   );
 };
 
+/**
+ * Self-service / authorized user account deactivation with tombstone and last-admin protection.
+ * Preserves historical donation, request, inventory, and audit traceability while preventing orphaned re-sync.
+ */
+const deactivateUserAccount = async (
+  userId,
+  { password = null, reason = 'User requested account deactivation', actingUser = null } = {}
+) => {
+  assertDatabaseAvailable();
+  const targetId = String(userId);
+  const userRef = db.collection(USERS_COLLECTION).doc(targetId);
+  const preCheckDoc = await userRef.get();
+  if (!preCheckDoc.exists) {
+    const err = new Error('User account not found');
+    err.statusCode = 404;
+    throw err;
+  }
+  const preCheckData = preCheckDoc.data();
+  const isSelf = !actingUser || String(actingUser.id) === targetId;
+  if (isSelf && preCheckData.passwordHash) {
+    const ok = password ? await bcrypt.compare(String(password), preCheckData.passwordHash) : false;
+    if (!ok) {
+      const err = new Error('Invalid password confirmation for account deactivation.');
+      err.statusCode = 401;
+      throw err;
+    }
+  }
+
+  const now = admin.firestore.Timestamp.now();
+  const trimmedReason = String(reason || 'User requested account deactivation').trim().slice(0, 300);
+
+  let previousRole = null;
+  let normalizedEmail = '';
+  let orgId = null;
+
+  await db.runTransaction(async (transaction) => {
+    const userDoc = await transaction.get(userRef);
+    if (!userDoc.exists) {
+      const err = new Error('User account not found');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const userData = userDoc.data();
+    previousRole = String(userData.role || ROLES.USER).toUpperCase();
+    normalizedEmail = String(userData.email || '').trim().toLowerCase();
+    orgId = userData.organizationId || null;
+
+    if (previousRole === ROLES.ADMIN && userData.isActive !== false) {
+      const adminSnap = await transaction.get(
+        db.collection(USERS_COLLECTION).where('role', '==', ROLES.ADMIN)
+      );
+      const otherActiveAdmins = adminSnap.docs.filter(
+        (d) => d.id !== targetId && d.data().isActive !== false
+      );
+      if (otherActiveAdmins.length === 0) {
+        const err = new Error('Cannot deactivate the last active platform administrator.');
+        err.statusCode = 409;
+        throw err;
+      }
+    }
+
+    transaction.update(userRef, {
+      isActive: false,
+      deactivatedAt: now,
+      deactivatedBy: actingUser ? String(actingUser.id) : targetId,
+      deactivationReason: trimmedReason,
+      tokenVersion: (Number(userData.tokenVersion) || 0) + 1,
+      updatedAt: now
+    });
+
+    const tombstoneRef = db.collection(DELETED_ACCOUNTS_COLLECTION).doc(targetId);
+    transaction.set(tombstoneRef, {
+      uid: targetId,
+      emailHash: normalizedEmail ? hashEmailNormalized(normalizedEmail) : null,
+      previousRole,
+      reason: trimmedReason,
+      deactivatedBy: actingUser ? String(actingUser.id) : targetId,
+      deactivatedAt: now
+    });
+  });
+
+  // Revoke active organization memberships for deactivated user
+  const memSnap = await db.collection(ORG_MEMBERS_COLLECTION).where('userId', '==', targetId).get();
+  if (!memSnap.empty) {
+    const batch = db.batch();
+    memSnap.docs.forEach((docSnap) => {
+      if (docSnap.data().status === 'ACTIVE') {
+        batch.update(docSnap.ref, {
+          status: 'REVOKED',
+          revokedReason: 'Account deactivated',
+          updatedAt: now
+        });
+      }
+    });
+    await batch.commit();
+  }
+
+  // Disable Firebase Auth user & revoke refresh tokens when Firebase Auth is active
+  if (auth && (hasConfiguredCredentials() || process.env.FIREBASE_AUTH_EMULATOR_HOST)) {
+    if (typeof auth.updateUser === 'function') {
+      await auth.updateUser(targetId, { disabled: true }).catch(() => {});
+    }
+    if (typeof auth.revokeRefreshTokens === 'function') {
+      await auth.revokeRefreshTokens(targetId).catch(() => {});
+    }
+  }
+
+  await recordAuditLog({
+    userId: actingUser ? String(actingUser.id) : targetId,
+    action: 'USER_ACCOUNT_DEACTIVATED',
+    entity: 'users',
+    entityId: targetId,
+    metadata: {
+      previousRole,
+      organizationId: orgId,
+      reason: trimmedReason
+    }
+  });
+
+  return {
+    deactivated: true,
+    userId: targetId,
+    deactivatedAt: now.toDate().toISOString()
+  };
+};
+
 module.exports = {
   registerUser,
   createUserAccount,
@@ -680,6 +950,7 @@ module.exports = {
   sendPasswordResetEmail,
   getUserProfile,
   syncFirebaseAuthUser,
+  deactivateUserAccount,
   sanitizeUserOutput,
   toIsoString
 };

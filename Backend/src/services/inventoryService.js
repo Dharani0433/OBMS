@@ -231,14 +231,22 @@ const getAllInventory = async (filters = {}) => {
   });
 
   const banksMap = {};
-  for (const bId of bankIds) {
-    try {
-      const bDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(bId).get();
-      if (bDoc.exists) {
-        banksMap[bId] = bDoc.data();
-      }
-    } catch (_) {}
-  }
+  await Promise.all(
+    Array.from(bankIds).map(async (bId) => {
+      try {
+        const bDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(bId).get();
+        if (bDoc.exists) {
+          banksMap[bId] = bDoc.data();
+        }
+      } catch (_) {}
+    })
+  );
+
+  const cityFilter = filters.city ? String(filters.city).trim().toLowerCase() : '';
+  const stateFilter = filters.state ? String(filters.state).trim().toLowerCase() : '';
+  const pincodeFilter = filters.pincode ? String(filters.pincode).trim() : '';
+  const searchFilter = filters.search ? String(filters.search).trim().toLowerCase() : '';
+  const minQtyFilter = filters.minQuantity !== undefined ? Number(filters.minQuantity) : 0;
 
   const results = [];
   snapshot.forEach((doc) => {
@@ -259,6 +267,10 @@ const getAllInventory = async (filters = {}) => {
       if (!bank || bank.isActive === false || bank.isVerified !== true) {
         return;
       }
+      // Redact internal donor/clinical batch notes from public read views
+      formatted.donationId = null;
+      formatted.screeningNotes = null;
+      formatted.ttiStatus = 'CLEARED';
     } else if (filters.excludeExpired) {
       if (
         formatted.status === 'EXPIRED' ||
@@ -273,6 +285,24 @@ const getAllInventory = async (filters = {}) => {
 
     if (filters.status) {
       if (formatted.status.toUpperCase() !== String(filters.status).toUpperCase()) return;
+    }
+    if (cityFilter && !String(formatted.blood_bank_city || '').toLowerCase().includes(cityFilter)) {
+      return;
+    }
+    if (stateFilter && !String(bank?.state || bank?.address?.state || '').toLowerCase().includes(stateFilter)) {
+      return;
+    }
+    if (pincodeFilter && String(bank?.address?.pincode || '') !== pincodeFilter) {
+      return;
+    }
+    if (searchFilter) {
+      const matches = [formatted.blood_bank_name, formatted.blood_bank_city, formatted.bloodGroup, formatted.componentType]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(searchFilter));
+      if (!matches) return;
+    }
+    if (Number.isFinite(minQtyFilter) && minQtyFilter > 0 && formatted.quantity < minQtyFilter) {
+      return;
     }
 
     results.push(formatted);
@@ -638,10 +668,65 @@ const deleteInventory = async (id, actingUser = { id: 'SYSTEM', role: 'ADMIN' })
   return true;
 };
 
+/**
+ * Compute expiring-soon (within N days), expired-not-discarded, and low-stock blood-group alerts
+ */
+const getInventoryAlerts = async ({
+  bloodBankId = null,
+  expiringWithinDays = 7,
+  lowStockThreshold = 5
+} = {}) => {
+  assertDatabaseAvailable();
+  const items = await getAllInventory(bloodBankId ? { bloodBankId } : {});
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  const warnLimit = new Date(now.getTime() + Math.max(1, Number(expiringWithinDays) || 7) * 86400000);
+  const groups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+  const unitsByGroup = Object.fromEntries(groups.map((g) => [g, 0]));
+
+  const expiringSoon = [];
+  const expiredActive = [];
+  const quarantinedPending = [];
+
+  for (const item of items) {
+    if (item.status === 'AVAILABLE' && item.screeningStatus === 'CLEARED') {
+      if (Object.prototype.hasOwnProperty.call(unitsByGroup, item.bloodGroup)) {
+        unitsByGroup[item.bloodGroup] += Number(item.quantity || 0);
+      }
+      if (item.expiryDate) {
+        const expDate = new Date(item.expiryDate);
+        if (!Number.isNaN(expDate.getTime()) && expDate <= warnLimit) {
+          expiringSoon.push(item);
+        }
+      }
+    } else if (item.status === 'EXPIRED' && item.rawStatus !== 'DISCARDED' && item.rawStatus !== 'EXPIRED') {
+      expiredActive.push(item);
+    } else if (item.status === 'QUARANTINE' || item.status === 'PENDING_SCREENING') {
+      quarantinedPending.push(item);
+    }
+  }
+
+  const threshold = Math.max(1, Number(lowStockThreshold) || 5);
+  const lowStockGroups = groups
+    .map((group) => ({ bloodGroup: group, availableUnits: unitsByGroup[group] }))
+    .filter((entry) => entry.availableUnits < threshold);
+
+  return {
+    expiringWithinDays: Math.max(1, Number(expiringWithinDays) || 7),
+    lowStockThreshold: threshold,
+    unitsByGroup,
+    lowStockGroups,
+    expiringSoon,
+    expiredActive,
+    quarantinedCount: quarantinedPending.length
+  };
+};
+
 module.exports = {
   VALID_INVENTORY_STATUSES,
   getAllInventory,
   getInventoryByBloodGroup,
+  getInventoryAlerts,
   addInventory,
   updateInventory,
   releaseQuarantinedInventory,

@@ -123,6 +123,16 @@ const confirmHospitalReceipt = async (req, res, next) => {
   }
 };
 
+const issueBloodRequest = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const result = await bloodRequestService.issueBloodRequest(id, req.body || {}, req.user);
+    return sendSuccess(res, 'Blood units issuance recorded successfully.', result);
+  } catch (error) {
+    next(error);
+  }
+};
+
 const updateBloodRequest = async (req, res, next) => {
   try {
     const { id } = req.params;
@@ -151,6 +161,7 @@ module.exports = {
   respondToBloodRequest,
   postBloodRequestMessage,
   confirmHospitalReceipt,
+  issueBloodRequest,
   updateBloodRequest,
   deleteBloodRequest
 };

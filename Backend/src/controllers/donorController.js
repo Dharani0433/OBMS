@@ -26,17 +26,16 @@ const getDonorProfile = async (req, res, next) => {
       return sendForbidden(res, 'Donors can access only their own profile.');
     }
 
-    const userDoc = await db.collection('users').doc(targetId).get();
+    const [userDoc, donorDoc] = await Promise.all([
+      db.collection('users').doc(targetId).get(),
+      db.collection('donors').doc(targetId).get()
+    ]);
     if (!userDoc.exists) {
       return sendNotFound(res, 'User profile not found');
     }
 
     const userData = userDoc.data();
-    let donorData = {};
-    const donorDoc = await db.collection('donors').doc(targetId).get();
-    if (donorDoc.exists) {
-      donorData = donorDoc.data();
-    }
+    const donorData = donorDoc.exists ? donorDoc.data() : {};
 
     const profile = {
       userId: targetId,
@@ -53,7 +52,10 @@ const getDonorProfile = async (req, res, next) => {
       blood_group: donorData.bloodGroup || userData.bloodGroup || null,
       weightKg: donorData.weightKg || null,
       isEligible: donorDoc.exists ? donorData.isEligible !== false : false,
+      preliminaryOnly: true,
       clinicalClearanceRequired: true,
+      disclaimer:
+        'Preliminary profile record only. In-person clinical screening at a verified blood bank determines final donation eligibility.',
       medicalNotes: donorData.medicalNotes || null,
       totalDonations: donorData.totalDonations || 0,
       lastDonationDate: toIsoString(donorData.lastDonationDate),

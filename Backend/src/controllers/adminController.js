@@ -1,11 +1,12 @@
-const { admin, db, assertDatabaseAvailable } = require('../config/firebase');
-const { sendSuccess, sendCreated, sendNotFound, sendBadRequest, sendForbidden } = require('../utils/response');
+const { admin, db, auth, hasConfiguredCredentials, assertDatabaseAvailable } = require('../config/firebase');
+const { sendSuccess, sendCreated, sendNotFound, sendBadRequest, sendForbidden, sendConflict, sendError } = require('../utils/response');
 const { getAllInventory, summarizeInventoryRecords } = require('../services/inventoryService');
 const { getDonations } = require('../services/donationService');
 const { getBloodRequests } = require('../services/bloodRequestService');
 const { toIsoString, createUserAccount, sanitizeUserOutput } = require('../services/authService');
 const { getAuditLogs, recordAuditLog } = require('../services/auditService');
 const { ALL_ROLES, PUBLIC_ROLES, isPublicRole, ROLES } = require('../middleware/roleMiddleware');
+const { isKnownTestFacility } = require('../utils/facilityUtils');
 
 const USERS_COLLECTION = 'users';
 const DONORS_COLLECTION = 'donors';
@@ -22,10 +23,24 @@ const getDashboardStats = async (req, res, next) => {
     let totalPublicUsers = 0;
     const legacyRecipientIds = new Set();
 
-    const [usersSnap, donorsSnap] = await Promise.all([
+    const [
+      usersSnap,
+      donorsSnap,
+      banksSnap,
+      invSnap,
+      allRequestsSnap,
+      allDonationsSnap,
+      apptsSnap
+    ] = await Promise.all([
       db.collection(USERS_COLLECTION).get(),
-      db.collection(DONORS_COLLECTION).get()
+      db.collection(DONORS_COLLECTION).get(),
+      db.collection(BLOOD_BANKS_COLLECTION).get(),
+      db.collection(BLOOD_INVENTORY_COLLECTION).get(),
+      db.collection(BLOOD_REQUESTS_COLLECTION).get(),
+      db.collection(DONATIONS_COLLECTION).get(),
+      db.collection('appointments').get()
     ]);
+
     totalUsers = usersSnap.size;
     usersSnap.forEach((doc) => {
       const role = String(doc.data().role || '').toUpperCase();
@@ -42,7 +57,6 @@ const getDashboardStats = async (req, res, next) => {
       }
     });
 
-    const banksSnap = await db.collection(BLOOD_BANKS_COLLECTION).get();
     let totalBloodBanks = 0;
     let verifiedBloodBanks = 0;
     let verifiedOperationalBanks = 0;
@@ -62,7 +76,6 @@ const getDashboardStats = async (req, res, next) => {
       }
     });
 
-    const invSnap = await db.collection(BLOOD_INVENTORY_COLLECTION).get();
     const invSummary = summarizeInventoryRecords(invSnap.docs);
     const totalBloodUnits = invSummary.clearedAvailableUnits;
     const activeQuarantinedUnits = invSummary.activeQuarantinedUnits;
@@ -76,7 +89,6 @@ const getDashboardStats = async (req, res, next) => {
     const expiredBloodUnits = invSummary.expiredBloodUnits;
     const expiredBatches = invSummary.expiredBatches;
 
-    const allRequestsSnap = await db.collection(BLOOD_REQUESTS_COLLECTION).get();
     const requesterUserIds = new Set(legacyRecipientIds);
     let pendingRequests = 0;
     let emergencyRequests = 0;
@@ -95,7 +107,6 @@ const getDashboardStats = async (req, res, next) => {
     });
     const totalRecipients = requesterUserIds.size;
 
-    const allDonationsSnap = await db.collection(DONATIONS_COLLECTION).get();
     const recordedDonorIds = new Set();
     let completedDonations = 0;
     allDonationsSnap.forEach((doc) => {
@@ -106,7 +117,6 @@ const getDashboardStats = async (req, res, next) => {
       }
     });
 
-    const apptsSnap = await db.collection('appointments').get();
     const totalAppointments = apptsSnap.size;
     let scheduledAppointments = 0;
     apptsSnap.forEach((doc) => {
@@ -157,7 +167,7 @@ const getDashboardStats = async (req, res, next) => {
 const getAdminUsers = async (req, res, next) => {
   try {
     assertDatabaseAvailable();
-    const { role, search } = req.query;
+    const { role, search, status, isVerified } = req.query;
 
     const normalizedRoleFilter = role ? String(role).trim().toUpperCase() : '';
     let queryRef = db.collection(USERS_COLLECTION);
@@ -176,12 +186,17 @@ const getAdminUsers = async (req, res, next) => {
     });
 
     const donorsMap = {};
-    for (const dId of publicUserIds) {
-      try {
-        const dDoc = await db.collection(DONORS_COLLECTION).doc(dId).get();
-        if (dDoc.exists) donorsMap[dId] = dDoc.data();
-      } catch (_) {}
-    }
+    await Promise.all(
+      publicUserIds.map(async (dId) => {
+        try {
+          const dDoc = await db.collection(DONORS_COLLECTION).doc(dId).get();
+          if (dDoc.exists) donorsMap[dId] = dDoc.data();
+        } catch (_) {}
+      })
+    );
+
+    const statusFilter = status ? String(status).trim().toUpperCase() : '';
+    const verifiedFilter = isVerified !== undefined && isVerified !== '' ? String(isVerified).toLowerCase() : null;
 
     const users = [];
     snapshot.forEach((doc) => {
@@ -190,6 +205,12 @@ const getAdminUsers = async (req, res, next) => {
       if (normalizedRoleFilter === 'PUBLIC' && !PUBLIC_ROLES.includes(docRole)) {
         return;
       }
+
+      const activeFlag = data.isActive !== false;
+      if (statusFilter === 'ACTIVE' && !activeFlag) return;
+      if ((statusFilter === 'INACTIVE' || statusFilter === 'SUSPENDED') && activeFlag) return;
+      if (verifiedFilter === 'true' && !data.isVerified) return;
+      if (verifiedFilter === 'false' && Boolean(data.isVerified)) return;
 
       if (search) {
         const s = String(search).toLowerCase();
@@ -275,87 +296,128 @@ const updateUserByAdmin = async (req, res, next) => {
   try {
     assertDatabaseAvailable();
     const { id } = req.params;
-    const { role, isActive, isVerified, bloodBankId } = req.body;
+    const { role, isActive, isVerified, bloodBankId, reason } = req.body;
+    const targetId = String(id);
+    const userRef = db.collection(USERS_COLLECTION).doc(targetId);
 
-    const userRef = db.collection(USERS_COLLECTION).doc(String(id));
-    const doc = await userRef.get();
-    if (!doc.exists) {
-      return sendNotFound(res, `User with ID ${id} not found`);
-    }
-
-    const currentUserData = doc.data();
-    const currentRole = String(currentUserData.role || 'USER').toUpperCase();
-    const currentIsActive = currentUserData.isActive !== false;
-    const targetRole = role !== undefined ? String(role).toUpperCase() : currentRole;
-    const targetIsActive = isActive !== undefined ? Boolean(isActive) : currentIsActive;
-
-    if (role !== undefined && !ALL_ROLES.includes(targetRole)) {
+    const targetRoleInput = role !== undefined ? String(role).toUpperCase() : undefined;
+    if (targetRoleInput !== undefined && !ALL_ROLES.includes(targetRoleInput)) {
       return sendBadRequest(res, `Invalid role: ${role}`);
     }
 
-    const isSelf = String(id) === String(req.user.id);
+    const isSelf = targetId === String(req.user.id);
     if (isSelf && isActive === false) {
       return sendForbidden(res, 'Administrators cannot suspend or deactivate their own active account.');
     }
-    if (isSelf && role !== undefined && targetRole !== ROLES.ADMIN) {
+    if (isSelf && targetRoleInput !== undefined && targetRoleInput !== ROLES.ADMIN) {
       return sendForbidden(res, 'Administrators cannot demote their own role.');
     }
 
-    if (currentRole === ROLES.ADMIN && currentIsActive && (!targetIsActive || targetRole !== ROLES.ADMIN)) {
-      const adminSnap = await db.collection(USERS_COLLECTION).where('role', '==', ROLES.ADMIN).get();
-      let activeAdminCount = 0;
-      adminSnap.forEach((adminDoc) => {
-        if (adminDoc.data().isActive !== false) {
-          activeAdminCount++;
-        }
-      });
-      if (activeAdminCount <= 1) {
-        return res.status(409).json({
-          success: false,
-          message: 'Cannot suspend or demote the last active administrator account.'
+    if (bloodBankId !== undefined && bloodBankId) {
+      const bankDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(String(bloodBankId)).get();
+      if (!bankDoc.exists) {
+        return sendNotFound(res, `Blood bank ${bloodBankId} not found`);
+      }
+    }
+
+    const now = admin.firestore.Timestamp.now();
+    let updatedFields = [];
+    let updatedSnapshotData = null;
+
+    await db.runTransaction(async (transaction) => {
+      const doc = await transaction.get(userRef);
+      if (!doc.exists) {
+        const err = new Error(`User with ID ${id} not found`);
+        err.statusCode = 404;
+        throw err;
+      }
+
+      const currentUserData = doc.data();
+      const currentRole = String(currentUserData.role || 'USER').toUpperCase();
+      const currentIsActive = currentUserData.isActive !== false;
+      const targetRole = targetRoleInput !== undefined ? targetRoleInput : currentRole;
+      const targetIsActive = isActive !== undefined ? Boolean(isActive) : currentIsActive;
+
+      if (currentRole === ROLES.ADMIN && currentIsActive && (!targetIsActive || targetRole !== ROLES.ADMIN)) {
+        const adminSnap = await transaction.get(
+          db.collection(USERS_COLLECTION).where('role', '==', ROLES.ADMIN)
+        );
+        let activeAdminCount = 0;
+        adminSnap.forEach((adminDoc) => {
+          if (adminDoc.data().isActive !== false) activeAdminCount++;
         });
-      }
-    }
-
-    const updates = { updatedAt: admin.firestore.Timestamp.now() };
-    if (role !== undefined) {
-      updates.role = targetRole;
-    }
-    if (isActive !== undefined) {
-      updates.isActive = Boolean(isActive);
-      if (isActive === false) {
-        updates.tokenVersion = (Number(doc.data().tokenVersion) || 0) + 1;
-      }
-    }
-    if (isVerified !== undefined) {
-      updates.isVerified = Boolean(isVerified);
-    }
-    if (bloodBankId !== undefined) {
-      if (bloodBankId) {
-        const bankDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(String(bloodBankId)).get();
-        if (!bankDoc.exists) {
-          return sendNotFound(res, `Blood bank ${bloodBankId} not found`);
+        if (activeAdminCount <= 1) {
+          const err = new Error('Cannot suspend or demote the last active administrator account.');
+          err.statusCode = 409;
+          throw err;
         }
-        updates.bloodBankId = String(bloodBankId);
-      } else {
-        updates.bloodBankId = null;
+      }
+
+      const updates = { updatedAt: now };
+      if (targetRoleInput !== undefined) updates.role = targetRole;
+      if (isActive !== undefined) {
+        updates.isActive = Boolean(isActive);
+        if (isActive === false) {
+          updates.tokenVersion = (Number(currentUserData.tokenVersion) || 0) + 1;
+          updates.suspendedAt = now;
+          updates.suspendedBy = String(req.user.id);
+          if (reason) updates.suspensionReason = String(reason).trim().slice(0, 300);
+        } else if (currentUserData.isActive === false) {
+          updates.restoredAt = now;
+          updates.restoredBy = String(req.user.id);
+        }
+      }
+      if (isVerified !== undefined) updates.isVerified = Boolean(isVerified);
+      if (bloodBankId !== undefined) updates.bloodBankId = bloodBankId ? String(bloodBankId) : null;
+
+      updatedFields = Object.keys(updates);
+      updatedSnapshotData = { ...currentUserData, ...updates };
+      transaction.update(userRef, updates);
+    });
+
+    // Synchronize Firebase Auth custom claims, disabled state & refresh token revocation
+    if (auth && (hasConfiguredCredentials() || process.env.FIREBASE_AUTH_EMULATOR_HOST)) {
+      const fbUid = String(updatedSnapshotData.firebaseUid || targetId);
+      if (isActive !== undefined && typeof auth.updateUser === 'function') {
+        await auth.updateUser(fbUid, { disabled: isActive === false }).catch(() => {});
+      }
+      if ((isActive === false || targetRoleInput !== undefined) && typeof auth.revokeRefreshTokens === 'function') {
+        await auth.revokeRefreshTokens(fbUid).catch(() => {});
+      }
+      if ((targetRoleInput !== undefined || bloodBankId !== undefined) && typeof auth.setCustomUserClaims === 'function') {
+        await auth
+          .setCustomUserClaims(fbUid, {
+            role: String(updatedSnapshotData.role || ROLES.USER).toUpperCase(),
+            bloodBankId: updatedSnapshotData.bloodBankId || null
+          })
+          .catch(() => {});
       }
     }
-
-    await userRef.update(updates);
 
     await recordAuditLog({
       userId: req.user.id,
       action: 'ADMIN_UPDATE_USER',
       entity: 'users',
-      entityId: String(id),
-      metadata: { updatedFields: Object.keys(updates) }
+      entityId: targetId,
+      metadata: {
+        updatedFields,
+        ...(isActive === false ? { suspended: true } : {}),
+        ...(reason ? { reason: String(reason).slice(0, 200) } : {})
+      }
     });
 
-    const updated = (await userRef.get()).data();
-    return sendSuccess(res, 'User updated successfully', sanitizeUserOutput(id, updated));
+    return sendSuccess(res, 'User updated successfully', sanitizeUserOutput(targetId, updatedSnapshotData));
   } catch (error) {
-    next(error);
+    if (error && error.statusCode === 404) {
+      return sendNotFound(res, error.message);
+    }
+    if (error && error.statusCode === 409) {
+      return sendConflict(res, error.message);
+    }
+    if (typeof next === 'function') {
+      return next(error);
+    }
+    return sendError(res, error?.message || 'Internal Server Error', [], error?.statusCode || 500);
   }
 };
 
@@ -396,6 +458,164 @@ const getAdminAuditLogs = async (req, res, next) => {
   }
 };
 
+const getIntegrityReport = async (req, res, next) => {
+  try {
+    assertDatabaseAvailable();
+    const [
+      usersSnap,
+      donorsSnap,
+      banksSnap,
+      invSnap,
+      reqSnap,
+      donSnap,
+      apptSnap,
+      notifSnap,
+      orgsSnap,
+      membersSnap,
+      invitesSnap,
+      failSnap
+    ] = await Promise.all([
+      db.collection(USERS_COLLECTION).get(),
+      db.collection(DONORS_COLLECTION).get(),
+      db.collection(BLOOD_BANKS_COLLECTION).get(),
+      db.collection(BLOOD_INVENTORY_COLLECTION).get(),
+      db.collection(BLOOD_REQUESTS_COLLECTION).get(),
+      db.collection(DONATIONS_COLLECTION).get(),
+      db.collection('appointments').get(),
+      db.collection('notifications').get(),
+      db.collection('organizations').get(),
+      db.collection('organizationMembers').get(),
+      db.collection('organizationInvitations').get(),
+      db.collection('notificationDeliveryLogs').get()
+    ]);
+
+    const userIds = new Set(usersSnap.docs.map((d) => d.id));
+    const donorIds = new Set(donorsSnap.docs.map((d) => d.id));
+    const bankIds = new Set(banksSnap.docs.map((d) => d.id));
+    const orgIds = new Set(orgsSnap.docs.map((d) => d.id));
+    const invIds = new Set(invSnap.docs.map((d) => d.id));
+
+    const orphanedDonors = donorsSnap.docs
+      .filter((d) => !userIds.has(String(d.data().userId || d.id)))
+      .map((d) => ({ id: d.id, userId: d.data().userId || d.id, bloodGroup: d.data().bloodGroup || null }));
+
+    const orphanedRequests = reqSnap.docs
+      .filter((d) => {
+        const r = d.data();
+        return !userIds.has(String(r.requesterId || '')) || (r.bloodBankId && !bankIds.has(String(r.bloodBankId)));
+      })
+      .map((d) => ({ id: d.id, requesterId: d.data().requesterId || null, bloodBankId: d.data().bloodBankId || null }));
+
+    const orphanedAppointments = apptSnap.docs
+      .filter((d) => {
+        const a = d.data();
+        return (!donorIds.has(String(a.donorId || '')) && !userIds.has(String(a.donorId || ''))) || !bankIds.has(String(a.bloodBankId || ''));
+      })
+      .map((d) => ({ id: d.id, donorId: d.data().donorId || null, bloodBankId: d.data().bloodBankId || null }));
+
+    const orphanedDonations = donSnap.docs
+      .filter((d) => {
+        const dn = d.data();
+        return (!donorIds.has(String(dn.donorId || '')) && !userIds.has(String(dn.donorId || ''))) || !bankIds.has(String(dn.bloodBankId || ''));
+      })
+      .map((d) => ({ id: d.id, donorId: d.data().donorId || null, bloodBankId: d.data().bloodBankId || null }));
+
+    const orphanedNotifications = notifSnap.docs
+      .filter((d) => !userIds.has(String(d.data().userId || '')))
+      .map((d) => ({ id: d.id, userId: d.data().userId || null }));
+
+    const orphanedMembers = membersSnap.docs
+      .filter((d) => !userIds.has(String(d.data().userId || '')) || !orgIds.has(String(d.data().orgId || d.data().organizationId || '')))
+      .map((d) => ({ id: d.id }));
+
+    const orphanedInvitations = invitesSnap.docs
+      .filter((d) => !orgIds.has(String(d.data().orgId || d.data().organizationId || '')))
+      .map((d) => ({ id: d.id }));
+
+    const unscreenedAvailableInventory = invSnap.docs
+      .filter((d) => String(d.data().status || '').toUpperCase() === 'AVAILABLE' && String(d.data().screeningStatus || '').toUpperCase() !== 'CLEARED')
+      .map((d) => ({ id: d.id, bloodBankId: d.data().bloodBankId || null }));
+
+    const completedDonationsMissingInventory = donSnap.docs
+      .filter((d) => {
+        const dn = d.data();
+        const st = String(dn.donationStatus || dn.status || '').toUpperCase();
+        return st === 'COMPLETED' && (!dn.inventoryId || !invIds.has(String(dn.inventoryId)));
+      })
+      .map((d) => ({ id: d.id, bloodBankId: d.data().bloodBankId || null }));
+
+    const syntheticFixtures = [];
+    banksSnap.forEach((d) => {
+      if (isKnownTestFacility(d.id, d.data())) {
+        syntheticFixtures.push({ collection: 'bloodBanks', id: d.id, name: d.data().name || d.id });
+      }
+    });
+    usersSnap.forEach((d) => {
+      if (/^TEST_/i.test(d.id)) {
+        syntheticFixtures.push({ collection: 'users', id: d.id });
+      }
+    });
+
+    const activeAdmins = usersSnap.docs.filter(
+      (d) => String(d.data().role || '').toUpperCase() === ROLES.ADMIN && d.data().isActive !== false
+    ).length;
+
+    return sendSuccess(res, 'Platform data integrity report generated', {
+      summary: {
+        activeAdmins,
+        orphanedDonors: orphanedDonors.length,
+        orphanedRequests: orphanedRequests.length,
+        orphanedAppointments: orphanedAppointments.length,
+        orphanedDonations: orphanedDonations.length,
+        orphanedNotifications: orphanedNotifications.length,
+        orphanedMembers: orphanedMembers.length,
+        orphanedInvitations: orphanedInvitations.length,
+        unscreenedAvailableInventory: unscreenedAvailableInventory.length,
+        completedDonationsMissingInventory: completedDonationsMissingInventory.length,
+        syntheticFixtures: syntheticFixtures.length,
+        notificationDeliveryFailures: failSnap.size
+      },
+      details: {
+        orphanedDonors,
+        orphanedRequests,
+        orphanedAppointments,
+        orphanedDonations,
+        orphanedNotifications,
+        orphanedMembers,
+        orphanedInvitations,
+        unscreenedAvailableInventory,
+        completedDonationsMissingInventory,
+        syntheticFixtures
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getNotificationFailures = async (req, res, next) => {
+  try {
+    assertDatabaseAvailable();
+    const snap = await db.collection('notificationDeliveryLogs').get();
+    const list = snap.docs
+      .map((d) => ({
+        id: d.id,
+        logId: d.id,
+        userId: d.data().userId || null,
+        channel: d.data().channel || 'IN_APP',
+        title: d.data().title || '',
+        status: d.data().status || 'FAILED',
+        reason: d.data().reason || '',
+        createdAt: toIsoString(d.data().createdAt)
+      }))
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+      .slice(0, 100);
+    return sendSuccess(res, 'Notification delivery logs retrieved', list);
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getDashboardStats,
   getAdminUsers,
@@ -404,5 +624,7 @@ module.exports = {
   getAdminDonations,
   getAdminBloodRequests,
   getAdminInventory,
-  getAdminAuditLogs
+  getAdminAuditLogs,
+  getIntegrityReport,
+  getNotificationFailures
 };

@@ -1,8 +1,9 @@
 const crypto = require('crypto');
 const { admin, auth, db, hasConfiguredCredentials, assertDatabaseAvailable } = require('../config/firebase');
 const { toIsoString } = require('./authService');
-const { recordAuditLog } = require('./auditService');
+const { recordAuditLog, getAuditLogs } = require('./auditService');
 const { createNotification } = require('./notificationService');
+const { invalidateOrganizationStatusCache } = require('../middleware/authMiddleware');
 const { ROLES } = require('../middleware/roleMiddleware');
 const { isKnownTestFacility } = require('../utils/facilityUtils');
 
@@ -10,6 +11,10 @@ const ORGANIZATIONS_COLLECTION = 'organizations';
 const ORG_MEMBERS_COLLECTION = 'organizationMembers';
 const ORG_INVITES_COLLECTION = 'organizationInvitations';
 const BLOOD_BANKS_COLLECTION = 'bloodBanks';
+const BLOOD_INVENTORY_COLLECTION = 'bloodInventory';
+const BLOOD_REQUESTS_COLLECTION = 'bloodRequests';
+const APPOINTMENTS_COLLECTION = 'appointments';
+const DONATIONS_COLLECTION = 'donations';
 const USERS_COLLECTION = 'users';
 
 const ORG_TYPES = ['BLOOD_BANK', 'HOSPITAL'];
@@ -139,7 +144,7 @@ async function isOrgManagerOrAdmin(orgId, actingUser) {
   const memberDoc = await db.collection(ORG_MEMBERS_COLLECTION).doc(`${orgId}_${actingUser.id}`).get();
   if (memberDoc.exists) {
     const md = memberDoc.data();
-    return md.status === 'ACTIVE' && ['ORG_MANAGER', 'HOSPITAL_COORDINATOR'].includes(String(md.memberRole || '').toUpperCase());
+    return md.status === 'ACTIVE' && String(md.memberRole || '').toUpperCase() === 'ORG_MANAGER';
   }
   // Fallback for directly linked BLOOD_BANK or HOSPITAL role on that organization
   return ['BLOOD_BANK', 'HOSPITAL'].includes(String(actingUser.role || '').toUpperCase());
@@ -331,14 +336,32 @@ async function resubmitOrganization(orgId, payload, actingUser) {
 
 async function getMyOrganizations(actingUser) {
   assertDatabaseAvailable();
-  const snap = await db.collection(ORGANIZATIONS_COLLECTION).get();
+  const [snap, memberSnap] = await Promise.all([
+    db.collection(ORGANIZATIONS_COLLECTION).get(),
+    db.collection(ORG_MEMBERS_COLLECTION).where('userId', '==', String(actingUser.id)).get()
+  ]);
+
+  const memberMap = new Map();
+  memberSnap.forEach((doc) => {
+    const md = doc.data();
+    if (md && md.orgId) {
+      memberMap.set(String(md.orgId), formatMember(doc.id, md));
+    }
+  });
+
   const result = [];
   snap.forEach((doc) => {
     const d = doc.data();
     const isApplicant = String(d.applicantUserId || '') === String(actingUser.id);
-    const isMemberOrg = actingUser.organizationId && String(doc.id) === String(actingUser.organizationId);
+    const isMemberOrg =
+      (actingUser.organizationId && String(doc.id) === String(actingUser.organizationId)) ||
+      memberMap.has(String(doc.id));
     if (isApplicant || isMemberOrg) {
-      result.push(formatOrganization(doc.id, d));
+      result.push({
+        ...formatOrganization(doc.id, d),
+        myMembership: memberMap.get(String(doc.id)) || null,
+        isCurrentActive: String(actingUser.organizationId || '') === String(doc.id)
+      });
     }
   });
   result.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
@@ -625,9 +648,10 @@ async function reviewOrganizationApplication(orgId, { decision, note = '' }, act
     }
 
     const membersSnap = await db.collection(ORG_MEMBERS_COLLECTION).where('orgId', '==', orgDoc.id).get();
-    for (const mDoc of membersSnap.docs) {
-      const mData = mDoc.data();
-      if (mData.status === 'ACTIVE') {
+    await Promise.all(
+      membersSnap.docs.map(async (mDoc) => {
+        const mData = mDoc.data();
+        if (mData.status !== 'ACTIVE') return;
         await mDoc.ref.update({ status: 'SUSPENDED', updatedAt: now });
         const uRef = db.collection(USERS_COLLECTION).doc(String(mData.userId));
         const uSnap = await uRef.get();
@@ -647,8 +671,8 @@ async function reviewOrganizationApplication(orgId, { decision, note = '' }, act
           message: `Access for ${org.name} has been suspended: ${trimmedNote}`,
           type: 'ORG_SUSPENDED'
         });
-      }
-    }
+      })
+    );
   } else if (normalizedDecision === 'REACTIVATE') {
     nextStatus = 'VERIFIED';
     history.push({
@@ -675,22 +699,27 @@ async function reviewOrganizationApplication(orgId, { decision, note = '' }, act
       }).catch(() => {});
     }
     const membersSnap = await db.collection(ORG_MEMBERS_COLLECTION).where('orgId', '==', orgDoc.id).get();
-    for (const mDoc of membersSnap.docs) {
-      const mData = mDoc.data();
-      if (mData.status === 'SUSPENDED') {
-        await mDoc.ref.update({ status: 'ACTIVE', updatedAt: now });
+    await Promise.all(
+      membersSnap.docs.map(async (mDoc) => {
+        const mData = mDoc.data();
+        if (mData.status !== 'SUSPENDED') return;
         const uRef = db.collection(USERS_COLLECTION).doc(String(mData.userId));
         const uSnap = await uRef.get();
-        if (uSnap.exists) {
-          await uRef.update({ isVerified: true, updatedAt: now });
+        if (uSnap.exists && uSnap.data().isActive !== false) {
+          await Promise.all([
+            mDoc.ref.update({ status: 'ACTIVE', updatedAt: now }),
+            uRef.update({ isVerified: true, updatedAt: now })
+          ]);
         }
-      }
-    }
+      })
+    );
   } else {
     const err = new Error(`Unsupported review decision '${decision}'.`);
     err.statusCode = 400;
     throw err;
   }
+
+  invalidateOrganizationStatusCache(orgDoc.id);
 
   await recordAuditLog({
     userId: actingUser.id,
@@ -754,6 +783,7 @@ async function updateOrganizationProfile(orgId, updatesPayload, actingUser) {
   };
 
   await orgRef.update(nextUpdates);
+  invalidateOrganizationStatusCache(orgDoc.id);
 
   if (current.linkedBloodBankId) {
     await db.collection(BLOOD_BANKS_COLLECTION).doc(current.linkedBloodBankId).update({
@@ -855,7 +885,7 @@ async function createOrganizationInvitation(orgId, { email, role, memberRole, ex
     organizationType: org.organizationType,
     email: targetEmail,
     role: targetRole,
-    memberRole: String(memberRole || (targetRole === ROLES.BLOOD_BANK ? 'ORG_MANAGER' : targetRole === ROLES.HOSPITAL ? 'HOSPITAL_COORDINATOR' : 'STAFF')).toUpperCase(),
+    memberRole: String(memberRole || (targetRole === ROLES.BLOOD_BANK ? 'ORG_MANAGER' : targetRole === ROLES.HOSPITAL ? 'HOSPITAL_STAFF' : 'STAFF')).toUpperCase(),
     tokenHash: hashInviteCode(inviteCode),
     status: 'PENDING',
     expiresAt,
@@ -1059,7 +1089,7 @@ async function acceptOrganizationInvitation({ inviteId = null, inviteCode = null
     name: actingUser.name || userDoc.data().name || normalizedEmail,
     email: normalizedEmail,
     organizationType: org.organizationType,
-    memberRole: inv.memberRole || (targetRole === ROLES.HOSPITAL ? 'HOSPITAL_COORDINATOR' : 'STAFF'),
+    memberRole: inv.memberRole || (targetRole === ROLES.HOSPITAL ? 'HOSPITAL_STAFF' : 'STAFF'),
     systemRole: targetRole,
     bloodBankId: org.linkedBloodBankId || null,
     status: 'ACTIVE',
@@ -1174,6 +1204,371 @@ async function revokeOrganizationMember(orgId, memberId, actingUser) {
   return { id: memberId, status: 'REVOKED' };
 }
 
+async function declineOrganizationInvitation(inviteId, actingUser) {
+  assertDatabaseAvailable();
+  const normalizedEmail = String(actingUser?.email || '').trim().toLowerCase();
+  if (!normalizedEmail) {
+    const err = new Error('Email verification is required.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const invRef = db.collection(ORG_INVITES_COLLECTION).doc(String(inviteId));
+  const invDoc = await invRef.get();
+  if (!invDoc.exists) {
+    const err = new Error('Staff invitation not found.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const inv = invDoc.data();
+  if (String(inv.email || '').toLowerCase() !== normalizedEmail) {
+    const err = new Error('Access denied. This invitation belongs to a different email address.');
+    err.statusCode = 403;
+    throw err;
+  }
+  if (inv.status !== 'PENDING') {
+    const err = new Error(`Invitation cannot be declined because status is '${inv.status}'.`);
+    err.statusCode = 409;
+    throw err;
+  }
+
+  const now = admin.firestore.Timestamp.now();
+  await invRef.update({
+    status: 'DECLINED',
+    declinedBy: String(actingUser.id),
+    declinedAt: now,
+    updatedAt: now
+  });
+
+  if (inv.invitedBy) {
+    await createNotification({
+      userId: inv.invitedBy,
+      title: 'Staff Invitation Declined',
+      message: `${actingUser.name || normalizedEmail} declined the staff invitation for ${inv.organizationName || inv.orgId}.`,
+      type: 'ORG_INVITATION_DECLINED'
+    });
+  }
+
+  await recordAuditLog({
+    userId: actingUser.id,
+    action: 'DECLINE_ORG_INVITATION',
+    entity: ORG_INVITES_COLLECTION,
+    entityId: String(inviteId),
+    metadata: { orgId: inv.orgId }
+  });
+
+  const refreshed = await invRef.get();
+  return formatInvitation(invDoc.id, refreshed.data());
+}
+
+async function resendOrganizationInvitation(orgId, inviteId, actingUser) {
+  assertDatabaseAvailable();
+  const allowed = await isOrgManagerOrAdmin(orgId, actingUser);
+  if (!allowed) {
+    const err = new Error('Access denied. Only an administrator or verified organization manager can resend invitations.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const invRef = db.collection(ORG_INVITES_COLLECTION).doc(String(inviteId));
+  const invDoc = await invRef.get();
+  if (!invDoc.exists || String(invDoc.data().orgId) !== String(orgId)) {
+    const err = new Error('Invitation not found for this organization.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const inv = invDoc.data();
+  if (inv.status === 'ACCEPTED' || inv.status === 'REVOKED') {
+    const err = new Error(`Cannot resend invitation because its status is '${inv.status}'.`);
+    err.statusCode = 409;
+    throw err;
+  }
+
+  const inviteCode = generateInviteCode();
+  const now = admin.firestore.Timestamp.now();
+  const expiresAt = admin.firestore.Timestamp.fromDate(new Date(Date.now() + 72 * 3600 * 1000));
+  await invRef.update({
+    tokenHash: hashInviteCode(inviteCode),
+    status: 'PENDING',
+    expiresAt,
+    updatedAt: now
+  });
+
+  try {
+    const userSnap = await db.collection(USERS_COLLECTION).where('email', '==', String(inv.email).toLowerCase()).limit(1).get();
+    if (!userSnap.empty) {
+      await createNotification({
+        userId: userSnap.docs[0].id,
+        title: `Updated Staff Invitation from ${inv.organizationName || orgId}`,
+        message: `Your invitation to join ${inv.organizationName || orgId} has been reissued. Redeem it from your dashboard.`,
+        type: 'ORG_STAFF_INVITATION'
+      });
+    }
+  } catch (_) {}
+
+  await recordAuditLog({
+    userId: actingUser.id,
+    action: 'RESEND_ORG_INVITATION',
+    entity: ORG_INVITES_COLLECTION,
+    entityId: String(inviteId),
+    metadata: { orgId: String(orgId), email: inv.email }
+  });
+
+  const refreshed = await invRef.get();
+  return {
+    ...formatInvitation(invDoc.id, refreshed.data()),
+    inviteCode
+  };
+}
+
+async function switchActiveOrganization(orgId, actingUser) {
+  assertDatabaseAvailable();
+  const orgDoc = await db.collection(ORGANIZATIONS_COLLECTION).doc(String(orgId)).get();
+  if (!orgDoc.exists) {
+    const err = new Error('Organization not found');
+    err.statusCode = 404;
+    throw err;
+  }
+  const org = orgDoc.data();
+  if (org.status !== 'VERIFIED' || org.isActive === false) {
+    const err = new Error('Cannot switch to an unverified or suspended organization.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const memberDoc = await db.collection(ORG_MEMBERS_COLLECTION).doc(`${orgId}_${actingUser.id}`).get();
+  if (!memberDoc.exists || memberDoc.data().status !== 'ACTIVE') {
+    const err = new Error('Access denied. You do not hold an active membership in this organization.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const member = memberDoc.data();
+  const resolvedRole =
+    String(actingUser.role || '').toUpperCase() === ROLES.ADMIN
+      ? ROLES.ADMIN
+      : String(member.systemRole || (org.organizationType === 'HOSPITAL' ? ROLES.HOSPITAL : ROLES.STAFF)).toUpperCase();
+
+  const now = admin.firestore.Timestamp.now();
+  await db.collection(USERS_COLLECTION).doc(String(actingUser.id)).update({
+    role: resolvedRole,
+    organizationId: orgDoc.id,
+    organizationType: org.organizationType,
+    organizationName: org.name,
+    bloodBankId: org.linkedBloodBankId || null,
+    updatedAt: now
+  });
+
+  if (auth && typeof auth.setCustomUserClaims === 'function' && hasConfiguredCredentials()) {
+    await auth.setCustomUserClaims(String(actingUser.id), {
+      role: resolvedRole,
+      organizationId: orgDoc.id,
+      bloodBankId: org.linkedBloodBankId || null
+    }).catch(() => {});
+  }
+
+  await recordAuditLog({
+    userId: actingUser.id,
+    action: 'SWITCH_ACTIVE_ORGANIZATION',
+    entity: ORGANIZATIONS_COLLECTION,
+    entityId: orgDoc.id,
+    metadata: { organizationType: org.organizationType, resolvedRole }
+  });
+
+  return {
+    organizationId: orgDoc.id,
+    organizationName: org.name,
+    organizationType: org.organizationType,
+    role: resolvedRole,
+    bloodBankId: org.linkedBloodBankId || null
+  };
+}
+
+async function getOrganizationReports(orgId, filters = {}, actingUser) {
+  assertDatabaseAvailable();
+  const isAdmin = String(actingUser.role || '').toUpperCase() === ROLES.ADMIN;
+  const memberDoc = isAdmin
+    ? null
+    : await db.collection(ORG_MEMBERS_COLLECTION).doc(`${orgId}_${actingUser.id}`).get();
+  const hasMembership = memberDoc && memberDoc.exists && memberDoc.data().status === 'ACTIVE';
+  if (!isAdmin && !hasMembership && String(actingUser.organizationId || '') !== String(orgId)) {
+    const err = new Error('Access denied. Cannot view operational reports for another organization.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const orgDoc = await db.collection(ORGANIZATIONS_COLLECTION).doc(String(orgId)).get();
+  if (!orgDoc.exists) {
+    const err = new Error('Organization not found');
+    err.statusCode = 404;
+    throw err;
+  }
+  const org = orgDoc.data();
+
+  if (org.organizationType === 'HOSPITAL') {
+    const reqSnap = await db.collection(BLOOD_REQUESTS_COLLECTION).where('requesterOrgId', '==', String(orgId)).get();
+    const byStatus = { PENDING: 0, APPROVED: 0, FULFILLED: 0, REJECTED: 0, CANCELLED: 0 };
+    const byBloodGroup = {};
+    let totalUnitsRequested = 0;
+    let receiptsConfirmed = 0;
+    const recentRequests = [];
+
+    reqSnap.forEach((doc) => {
+      const r = doc.data();
+      const st = String(r.requestStatus || r.status || 'PENDING').toUpperCase();
+      byStatus[st] = (byStatus[st] || 0) + 1;
+      const bg = String(r.bloodGroup || 'UNKNOWN').toUpperCase();
+      byBloodGroup[bg] = (byBloodGroup[bg] || 0) + (Number(r.requiredQuantity) || 0);
+      totalUnitsRequested += Number(r.requiredQuantity) || 0;
+      if (r.hospitalReceiptConfirmedAt) receiptsConfirmed += 1;
+      recentRequests.push({
+        id: doc.id,
+        bloodGroup: r.bloodGroup,
+        componentType: r.componentType,
+        requiredQuantity: Number(r.requiredQuantity || 1),
+        urgency: r.urgency,
+        requestStatus: st,
+        receiptConfirmed: Boolean(r.hospitalReceiptConfirmedAt),
+        requestedAt: toIsoString(r.requestedAt || r.createdAt)
+      });
+    });
+
+    recentRequests.sort((a, b) => new Date(b.requestedAt || 0) - new Date(a.requestedAt || 0));
+    return {
+      organizationId: orgDoc.id,
+      organizationName: org.name,
+      organizationType: org.organizationType,
+      generatedAt: new Date().toISOString(),
+      requisitionsSummary: {
+        total: reqSnap.size,
+        totalUnitsRequested,
+        receiptsConfirmed,
+        byStatus,
+        byBloodGroup
+      },
+      recentRequests: recentRequests.slice(0, 100)
+    };
+  }
+
+  const bankId = org.linkedBloodBankId || null;
+  if (!bankId) {
+    return {
+      organizationId: orgDoc.id,
+      organizationName: org.name,
+      organizationType: org.organizationType,
+      generatedAt: new Date().toISOString(),
+      inventorySummary: { totalBatches: 0, availableUnits: 0, quarantineUnits: 0, expiringSoonBatches: 0, byBloodGroup: {} },
+      appointmentsSummary: { total: 0, BOOKED: 0, CONFIRMED: 0, COMPLETED: 0, CANCELLED: 0 },
+      donationsSummary: { total: 0, completedUnits: 0 },
+      requestsSummary: { total: 0, PENDING: 0, APPROVED: 0, FULFILLED: 0, REJECTED: 0 }
+    };
+  }
+
+  const [invSnap, apptSnap, donSnap, reqSnap] = await Promise.all([
+    db.collection(BLOOD_INVENTORY_COLLECTION).where('bloodBankId', '==', String(bankId)).get(),
+    db.collection(APPOINTMENTS_COLLECTION).where('bloodBankId', '==', String(bankId)).get(),
+    db.collection(DONATIONS_COLLECTION).where('bloodBankId', '==', String(bankId)).get(),
+    db.collection(BLOOD_REQUESTS_COLLECTION).where('bloodBankId', '==', String(bankId)).get()
+  ]);
+
+  const nowMs = Date.now();
+  const soonMs = nowMs + 7 * 24 * 60 * 60 * 1000;
+  const invSummary = { totalBatches: invSnap.size, availableUnits: 0, quarantineUnits: 0, expiredUnits: 0, expiringSoonBatches: 0, byBloodGroup: {} };
+  invSnap.forEach((doc) => {
+    const i = doc.data();
+    const qty = Number(i.quantity) || 0;
+    const st = String(i.status || 'AVAILABLE').toUpperCase();
+    const expIso = toIsoString(i.expiryDate);
+    const expMs = expIso ? Date.parse(expIso) : null;
+    if (i.screeningStatus === 'QUARANTINE' || st === 'QUARANTINE') {
+      invSummary.quarantineUnits += qty;
+    } else if ((expMs && expMs < nowMs) || st === 'EXPIRED') {
+      invSummary.expiredUnits += qty;
+    } else if (st === 'AVAILABLE' && qty > 0) {
+      invSummary.availableUnits += qty;
+      const bg = String(i.bloodGroup || 'UNKNOWN').toUpperCase();
+      invSummary.byBloodGroup[bg] = (invSummary.byBloodGroup[bg] || 0) + qty;
+      if (expMs && expMs <= soonMs) invSummary.expiringSoonBatches += 1;
+    }
+  });
+
+  const apptSummary = { total: apptSnap.size, BOOKED: 0, CONFIRMED: 0, COMPLETED: 0, CANCELLED: 0 };
+  apptSnap.forEach((doc) => {
+    const st = String(doc.data().appointmentStatus || doc.data().status || 'BOOKED').toUpperCase();
+    if (apptSummary[st] !== undefined) apptSummary[st] += 1;
+  });
+
+  let completedUnits = 0;
+  donSnap.forEach((doc) => {
+    completedUnits += Number(doc.data().unitsCollected || 1);
+  });
+
+  const reqSummary = { total: reqSnap.size, PENDING: 0, APPROVED: 0, FULFILLED: 0, REJECTED: 0 };
+  reqSnap.forEach((doc) => {
+    const st = String(doc.data().requestStatus || doc.data().status || 'PENDING').toUpperCase();
+    if (reqSummary[st] !== undefined) reqSummary[st] += 1;
+  });
+
+  return {
+    organizationId: orgDoc.id,
+    organizationName: org.name,
+    organizationType: org.organizationType,
+    linkedBloodBankId: bankId,
+    generatedAt: new Date().toISOString(),
+    inventorySummary: invSummary,
+    appointmentsSummary: apptSummary,
+    donationsSummary: { total: donSnap.size, completedUnits },
+    requestsSummary: reqSummary
+  };
+}
+
+async function getOrganizationAuditLogs(orgId, filters = {}, actingUser) {
+  assertDatabaseAvailable();
+  const allowed = await isOrgManagerOrAdmin(orgId, actingUser);
+  if (!allowed) {
+    const err = new Error('Access denied. Only administrators or organization managers may view organization audit logs.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const orgDoc = await db.collection(ORGANIZATIONS_COLLECTION).doc(String(orgId)).get();
+  if (!orgDoc.exists) {
+    const err = new Error('Organization not found');
+    err.statusCode = 404;
+    throw err;
+  }
+  const org = orgDoc.data();
+  const bankId = org.linkedBloodBankId ? String(org.linkedBloodBankId) : null;
+
+  const allLogs = await getAuditLogs({
+    action: filters.action,
+    startDate: filters.startDate,
+    endDate: filters.endDate,
+    limit: 200
+  });
+
+  const scoped = allLogs.filter((l) => {
+    const meta = l.metadata || {};
+    const matchesOrg =
+      String(l.entityId || '') === String(orgId) ||
+      String(meta.orgId || '') === String(orgId) ||
+      String(meta.organizationId || '') === String(orgId) ||
+      String(meta.requesterOrgId || '') === String(orgId);
+    const matchesBank =
+      bankId &&
+      (String(l.entityId || '') === bankId ||
+        String(meta.bloodBankId || '') === bankId ||
+        String(meta.linkedBloodBankId || '') === bankId ||
+        String(meta.referToBankId || '') === bankId);
+    return matchesOrg || matchesBank;
+  });
+
+  const limit = Math.min(Math.max(Number(filters.limit) || 50, 1), 200);
+  return scoped.slice(0, limit);
+}
+
 module.exports = {
   ORGANIZATIONS_COLLECTION,
   ORG_MEMBERS_COLLECTION,
@@ -1193,6 +1588,11 @@ module.exports = {
   listOrganizationInvitations,
   getMyInvitations,
   revokeOrganizationInvitation,
+  declineOrganizationInvitation,
+  resendOrganizationInvitation,
   acceptOrganizationInvitation,
+  switchActiveOrganization,
+  getOrganizationReports,
+  getOrganizationAuditLogs,
   revokeOrganizationMember
 };

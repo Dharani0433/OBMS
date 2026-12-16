@@ -78,9 +78,20 @@ const updateDonation = async (req, res, next) => {
   }
 };
 
+const acknowledgeDonation = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const updated = await donationService.acknowledgeDonation(id, req.user);
+    return sendSuccess(res, 'Donation record acknowledged', updated);
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   createDonation,
   getDonations,
   getDonationById,
-  updateDonation
+  updateDonation,
+  acknowledgeDonation
 };

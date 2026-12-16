@@ -46,5 +46,7 @@ router.get('/donations', adminController.getAdminDonations);
 router.get('/blood-requests', adminController.getAdminBloodRequests);
 router.get('/inventory', adminController.getAdminInventory);
 router.get('/audit-logs', adminController.getAdminAuditLogs);
+router.get('/integrity-report', adminController.getIntegrityReport);
+router.get('/notification-failures', adminController.getNotificationFailures);
 
 module.exports = router;

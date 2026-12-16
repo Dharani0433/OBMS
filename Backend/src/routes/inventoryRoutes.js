@@ -5,7 +5,8 @@ const { authMiddleware, optionalAuthMiddleware } = require('../middleware/authMi
 const {
   requireRole,
   requireVerifiedPrivilege,
-  BLOOD_BANK_OPERATORS
+  BLOOD_BANK_OPERATORS,
+  ROLES
 } = require('../middleware/roleMiddleware');
 const validate = require('../middleware/validationMiddleware');
 const {
@@ -16,6 +17,12 @@ const {
 
 // Public reading (strictly AVAILABLE + verified banks for public; full bank-scoped view for verified staff/admin)
 router.get('/', optionalAuthMiddleware, inventoryController.getInventory);
+router.get(
+  '/alerts',
+  authMiddleware,
+  requireRole([...BLOOD_BANK_OPERATORS, ROLES.HOSPITAL]),
+  inventoryController.getInventoryAlerts
+);
 router.get('/:bloodGroup', optionalAuthMiddleware, inventoryController.getInventoryByGroup);
 
 // Management routes restricted to verified Admin and Blood Bank staff

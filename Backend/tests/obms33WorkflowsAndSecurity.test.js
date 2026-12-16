@@ -363,6 +363,11 @@ describe('OBMS 3.3 Organization Onboarding, Coordination, Hospital & Governance 
   });
 
   test('Appointments reject confirming overdue past slots, support future rescheduling & cancellation reason, and dry-run migration runs read-only', async () => {
+    await db.collection('bloodBanks').doc('bank-1').update({
+      isVerified: true,
+      isActive: true,
+      operatingStatus: 'OPEN'
+    });
     const donorToken = await seedVerifiedUser({ id: 'usr_appt_donor', name: 'Appt Donor', email: 'apptdonor@obms.test' });
     await db.collection('donors').doc('usr_appt_donor').set({ donorId: 'usr_appt_donor', userId: 'usr_appt_donor', bloodGroup: 'O+', isEligible: true, isActive: true });
 

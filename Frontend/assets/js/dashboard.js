@@ -118,7 +118,7 @@ async function loadDashboardData() {
       if (!hasDonorProfile) {
         eligStatEl.textContent = 'Not Set Up';
         eligNoteEl.innerHTML = '<a href="donation.html" style="color:#C1121F;font-weight:600;">Complete quick donor setup &rarr;</a>';
-      } else if (elig && elig.eligible === false) {
+      } else if (elig && elig.isEligible === false) {
         const nextStr = elig.nextEligibleDate ? String(elig.nextEligibleDate).split('T')[0] : 'Interval wait';
         eligStatEl.textContent = nextStr;
         eligNoteEl.textContent = '90-day post-donation recovery interval';
@@ -203,7 +203,7 @@ function renderDashAppointments(appointments) {
         <td>${window.OBMS_UI.renderStatusBadge(st)}${a.isOverdue ? ' <span class="badge bg-warning-subtle text-warning border ms-1">OVERDUE</span>' : ''}</td>
         <td class="small text-muted">${esc(a.cancellationReason || a.notes || '—')}</td>
         <td class="text-end text-nowrap">
-          ${canCancel ? `<button type="button" class="btn-blood-ghost btn-sm text-danger dash-cancel-appt-btn" data-id="${esc(a.id)}">Cancel</button>` : '<span class="text-muted small">—</span>'}
+          ${canCancel ? `<button type="button" class="btn-blood-outline btn-sm me-1 dash-resched-appt-btn" data-id="${esc(a.id)}" data-date="${esc(a.appointmentDate ? String(a.appointmentDate).slice(0, 10) : '')}" data-time="${esc(a.appointmentTime || '10:00')}">Reschedule</button><button type="button" class="btn-blood-ghost btn-sm text-danger dash-cancel-appt-btn" data-id="${esc(a.id)}">Cancel</button>` : '<span class="text-muted small">—</span>'}
         </td>
       </tr>`;
   }).join('');
@@ -321,7 +321,7 @@ function renderDashHistory(donations) {
       <td>${window.OBMS_UI.renderBloodBadge(item.bloodGroup)}</td>
       <td>${esc(item.componentType || item.component || 'Whole Blood')}</td>
       <td><span class="badge bg-light text-dark border">${esc(item.quantity || item.units || 1)} Unit(s)</span></td>
-      <td>${window.OBMS_UI.renderStatusBadge(item.donationStatus || item.status)}</td>
+      <td>${window.OBMS_UI.renderStatusBadge(item.donationStatus || item.status)} ${String(item.donationStatus || item.status || '').toUpperCase() === 'COMPLETED' ? `<button type="button" class="btn-blood-ghost btn-sm ms-1 dash-ack-donation-btn" data-id="${esc(item.id)}"><i class="fa-solid fa-certificate"></i> Certificate</button>` : ''}</td>
     </tr>`).join('');
 
   container.innerHTML = `
@@ -469,6 +469,7 @@ async function openDashRequestCoordModal(reqId) {
       </div>
 
       <h4 class="h6 fw-bold mb-2">Coordination Messages</h4>
+      ${String(req.coordinationStatus || '').toUpperCase() === 'INFO_REQUESTED' ? '<div class="alert alert-warning small py-2 mb-2"><strong>Action Requested:</strong> The coordinating blood bank asked for additional information. Please reply below.</div>' : ''}
       <div class="request-thread-list mb-2">${threadHtml}</div>
       <form id="dashReqMsgForm" class="d-flex gap-2 mt-2">
         <input type="text" id="dashReqMsgInput" class="form-control form-control-sm" placeholder="Reply to blood bank coordinator..." required maxlength="1000">
@@ -498,25 +499,31 @@ async function loadPendingOrgInvitations() {
   const listEl = document.getElementById('dashInvitationsList');
   if (!banner || !listEl || typeof window.OBMS_API.getMyInvitations !== 'function') return;
 
+  initDashboardExtraListeners();
+
   try {
     const res = await window.OBMS_API.getMyInvitations();
     const invites = Array.isArray(res) ? res : (res?.data || []);
+    const esc = window.OBMS_UI.escapeHtml;
     if (!invites.length) {
-      banner.classList.add('d-none');
+      listEl.innerHTML = '<p class="small text-muted mb-0">No pending email invitations. You can still redeem a code below if an organization manager shared one directly.</p>';
       return;
     }
 
-    const esc = window.OBMS_UI.escapeHtml;
-    banner.classList.remove('d-none');
     listEl.innerHTML = invites.map((inv) => `
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 py-2 border-bottom">
         <div>
           <div class="fw-bold text-dark">${esc(inv.organizationName)} <span class="badge bg-light text-dark border ms-1">${esc(inv.role)}</span></div>
           <div class="small text-muted">Organization Type: ${esc(String(inv.organizationType).replace(/_/g, ' '))} &middot; Expires: ${esc(inv.expiresAt ? String(inv.expiresAt).slice(0, 10) : 'Soon')}</div>
         </div>
-        <button type="button" class="btn-blood-primary btn-sm dash-accept-invite-btn" data-invite-id="${esc(inv.id)}">
-          <i class="fa-solid fa-check"></i> Accept &amp; Join
-        </button>
+        <div class="d-flex gap-2">
+          <button type="button" class="btn-blood-ghost btn-sm text-danger dash-decline-invite-btn" data-invite-id="${esc(inv.id)}">
+            Decline
+          </button>
+          <button type="button" class="btn-blood-primary btn-sm dash-accept-invite-btn" data-invite-id="${esc(inv.id)}">
+            <i class="fa-solid fa-check"></i> Accept &amp; Join
+          </button>
+        </div>
       </div>
     `).join('');
 
@@ -539,7 +546,198 @@ async function loadPendingOrgInvitations() {
         }
       });
     });
+
+    listEl.querySelectorAll('.dash-decline-invite-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const inviteId = btn.getAttribute('data-invite-id');
+        btn.disabled = true;
+        try {
+          await window.OBMS_API.declineOrganizationInvitation(inviteId);
+          window.OBMS_UI.showToast('Invitation declined.', 'info');
+          await loadPendingOrgInvitations();
+        } catch (err) {
+          window.OBMS_UI.showToast(err.message || 'Could not decline invitation.', 'error');
+          btn.disabled = false;
+        }
+      });
+    });
   } catch (_) {
-    banner.classList.add('d-none');
+    listEl.innerHTML = '<p class="small text-muted mb-0">Enter an organization invitation code below if applicable.</p>';
   }
+}
+
+let dashboardExtrasInitialized = false;
+function initDashboardExtraListeners() {
+  if (dashboardExtrasInitialized) return;
+  dashboardExtrasInitialized = true;
+
+  loadMyOrganizationsPanel();
+  loadNotificationPrefsUi();
+
+  document.getElementById('dashRedeemInviteForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const codeInput = document.getElementById('dashInviteCodeInput');
+    const code = codeInput?.value.trim();
+    if (!code) return;
+    const btn = document.getElementById('dashRedeemInviteBtn');
+    btn.disabled = true;
+    try {
+      const accepted = await window.OBMS_API.acceptOrganizationInvitation({ inviteCode: code });
+      const refreshedProfile = await window.OBMS_API.getProfile().catch(() => null);
+      const u = refreshedProfile?.user || refreshedProfile;
+      if (u) window.OBMS_AUTH.setCurrentUser(u);
+      window.OBMS_UI.showToast(`Joined ${accepted.organizationName || 'organization'}!`, 'success');
+      window.OBMS_AUTH.redirectByRole(accepted.role || u?.role);
+    } catch (err) {
+      window.OBMS_UI.showToast(err.message || 'Invalid or expired invite code.', 'error');
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('dashAppointmentsTable')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.dash-resched-appt-btn');
+    if (!btn) return;
+    const id = btn.getAttribute('data-id');
+    const dt = btn.getAttribute('data-date') || '';
+    const tm = btn.getAttribute('data-time') || '10:00';
+    const todayIso = new Date().toISOString().split('T')[0];
+    document.getElementById('dashReschedApptId').value = id;
+    const dateEl = document.getElementById('dashReschedDate');
+    dateEl.min = todayIso;
+    dateEl.value = dt >= todayIso ? dt : todayIso;
+    document.getElementById('dashReschedTime').value = tm;
+    window.OBMS_UI.openModal('dashRescheduleModal');
+  });
+
+  document.getElementById('dashRescheduleForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = document.getElementById('dashReschedApptId').value;
+    const appointmentDate = document.getElementById('dashReschedDate').value;
+    const appointmentTime = document.getElementById('dashReschedTime').value;
+    const btn = document.getElementById('dashReschedSubmitBtn');
+    btn.disabled = true;
+    try {
+      await window.OBMS_API.updateAppointment(id, { appointmentDate, appointmentTime });
+      window.OBMS_UI.closeModal('dashRescheduleModal');
+      window.OBMS_UI.showToast('Appointment rescheduled successfully.', 'success');
+      await loadDashboardData();
+    } catch (err) {
+      window.OBMS_UI.showToast(err.message || 'Unable to reschedule appointment.', 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('dashHistoryTable')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.dash-ack-donation-btn');
+    if (!btn) return;
+    const id = btn.getAttribute('data-id');
+    btn.disabled = true;
+    try {
+      const ack = await window.OBMS_API.acknowledgeDonation(id);
+      window.OBMS_UI.showToast(`Donation Acknowledgement Ref: ${ack.acknowledgementRef} (${ack.facilityName})`, 'success');
+    } catch (err) {
+      window.OBMS_UI.showToast(err.message || 'Unable to generate acknowledgement.', 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('dashMarkAllReadBtn')?.addEventListener('click', async () => {
+    try {
+      await window.OBMS_API.markAllNotificationsRead();
+      if (window.OBMS_UI?.initNotificationWidgets) {
+        await window.OBMS_UI.initNotificationWidgets({ force: true });
+      }
+      window.OBMS_UI.showToast('All notifications marked read.', 'success');
+    } catch (err) {
+      window.OBMS_UI.showToast(err.message || 'Failed to mark notifications read.', 'error');
+    }
+  });
+
+  document.getElementById('dashNotifPrefInApp')?.addEventListener('change', async (e) => {
+    try {
+      await window.OBMS_API.updateNotificationPreferences({ inAppNonCritical: e.target.checked });
+      window.OBMS_UI.showToast('Notification preferences updated.', 'success');
+    } catch (err) {
+      window.OBMS_UI.showToast(err.message || 'Failed to save preferences.', 'error');
+    }
+  });
+
+  document.getElementById('dashToggleDeactivateBtn')?.addEventListener('click', () => {
+    document.getElementById('dashDeactivatePanel')?.classList.toggle('d-none');
+  });
+
+  document.getElementById('dashConfirmDeactivateBtn')?.addEventListener('click', async () => {
+    const pwd = document.getElementById('dashDeactivatePassword')?.value || '';
+    const btn = document.getElementById('dashConfirmDeactivateBtn');
+    btn.disabled = true;
+    try {
+      await window.OBMS_API.deactivateAccount(pwd);
+      window.OBMS_UI.showToast('Your account has been deactivated.', 'info');
+      await window.OBMS_AUTH.logout();
+    } catch (err) {
+      window.OBMS_UI.showToast(err.message || 'Failed to deactivate account.', 'error');
+      btn.disabled = false;
+    }
+  });
+}
+
+async function loadMyOrganizationsPanel() {
+  const panel = document.getElementById('dashOrganizationsPanel');
+  const body = document.getElementById('dashOrganizationsBody');
+  if (!panel || !body || typeof window.OBMS_API.getMyOrganizations !== 'function') return;
+  try {
+    const orgs = await window.OBMS_API.getMyOrganizations();
+    if (!Array.isArray(orgs) || orgs.length === 0) {
+      panel.classList.add('d-none');
+      return;
+    }
+    panel.classList.remove('d-none');
+    const esc = window.OBMS_UI.escapeHtml;
+    body.innerHTML = `<div class="table-responsive"><table class="obms-table"><thead><tr><th>Organization</th><th>Type</th><th>Status</th><th style="text-align:right;">Action</th></tr></thead><tbody>${orgs.map((o) => {
+      const canSwitch = o.status === 'VERIFIED' && o.myMembership && o.myMembership.status === 'ACTIVE' && !o.isCurrentActive;
+      const canResubmit = ['CORRECTION_REQUESTED', 'REJECTED'].includes(String(o.status || '').toUpperCase());
+      return `<tr>
+        <td><strong>${esc(o.name)}</strong><div class="small text-muted">${esc(o.city || '')}</div></td>
+        <td><span class="badge bg-light text-dark border">${esc(String(o.organizationType || '').replace(/_/g, ' '))}</span></td>
+        <td>${window.OBMS_UI.renderStatusBadge(o.status)}</td>
+        <td style="text-align:right;" class="text-nowrap">
+          ${canSwitch ? `<button type="button" class="btn-blood-primary btn-sm dash-switch-org-btn" data-org-id="${esc(o.id)}">Open Workspace</button>` : ''}
+          ${canResubmit ? `<a href="organization-onboarding.html?orgId=${encodeURIComponent(o.id)}" class="btn-blood-outline btn-sm">Update Application</a>` : ''}
+          ${!canSwitch && !canResubmit ? '<span class="text-muted small">—</span>' : ''}
+        </td>
+      </tr>`;
+    }).join('')}</tbody></table></div>`;
+
+    body.querySelectorAll('.dash-switch-org-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const orgId = btn.getAttribute('data-org-id');
+        btn.disabled = true;
+        try {
+          const sw = await window.OBMS_API.switchActiveOrganization(orgId);
+          const refreshed = await window.OBMS_API.getProfile().catch(() => null);
+          const u = refreshed?.user || refreshed;
+          if (u) window.OBMS_AUTH.setCurrentUser(u);
+          window.OBMS_AUTH.redirectByRole(sw.role || u?.role);
+        } catch (err) {
+          window.OBMS_UI.showToast(err.message || 'Unable to switch organization context.', 'error');
+          btn.disabled = false;
+        }
+      });
+    });
+  } catch (_) {
+    panel.classList.add('d-none');
+  }
+}
+
+async function loadNotificationPrefsUi() {
+  const toggle = document.getElementById('dashNotifPrefInApp');
+  if (!toggle || typeof window.OBMS_API.getNotificationPreferences !== 'function') return;
+  try {
+    const prefs = await window.OBMS_API.getNotificationPreferences();
+    if (prefs && prefs.inAppNonCritical !== undefined) {
+      toggle.checked = Boolean(prefs.inAppNonCritical);
+    }
+  } catch (_) {}
 }

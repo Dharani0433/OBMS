@@ -9,17 +9,18 @@
   <link rel="icon" type="image/x-icon" href="../favicon.ico">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://obms-backend-0k6j.onrender.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" defer></script>
 
-  <link rel="stylesheet" href="../assets/css/style.css?v=3.3.1">
-  <link rel="stylesheet" href="../assets/css/dashboard.css?v=3.3.1">
-  <link rel="stylesheet" href="../assets/css/responsive.css?v=3.3.1">
+  <link rel="stylesheet" href="../assets/css/style.css?v=4.0.0">
+  <link rel="stylesheet" href="../assets/css/dashboard.css?v=4.0.0">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=4.0.0">
 </head>
 <body class="admin-shell">
-
+  <a href="#adminDashboardContent" class="skip-link">Skip to admin console content</a>
   <div class="sidebar-backdrop"></div>
 
   <div class="dashboard-layout">
@@ -131,7 +132,7 @@
                 <span class="metric-label">Total Accounts</span>
                 <div class="metric-icon-box blue"><i class="fa-solid fa-users"></i></div>
               </div>
-              <div class="metric-value" id="adminTotalUsers">—</div>
+              <div class="metric-value" id="adminTotalUsers">â€”</div>
               <div class="metric-footer">
                 <span>Donor Profiles: <strong id="adminTotalDonors">0</strong></span>
                 <span>Requesters: <strong id="adminTotalRecipients">0</strong></span>
@@ -144,9 +145,9 @@
                 <span class="metric-label">Verified Banks</span>
                 <div class="metric-icon-box teal"><i class="fa-solid fa-hospital"></i></div>
               </div>
-              <div class="metric-value" id="adminVerifiedBanks">—</div>
+              <div class="metric-value" id="adminVerifiedBanks">â€”</div>
               <div class="metric-footer">
-                <span>Registered: <strong id="adminBloodBanks">—</strong></span>
+                <span>Registered: <strong id="adminBloodBanks">â€”</strong></span>
                 <span class="metric-chip-neutral" id="adminUnverifiedBanksChip">0 unverified</span>
               </div>
             </div>
@@ -156,7 +157,7 @@
                 <span class="metric-label">Cleared Available Units</span>
                 <div class="metric-icon-box red"><i class="fa-solid fa-droplet"></i></div>
               </div>
-              <div class="metric-value" id="adminBloodUnits">—</div>
+              <div class="metric-value" id="adminBloodUnits">â€”</div>
               <div class="metric-footer">
                 <span>Active quarantine: <strong id="adminQuarantinedUnits">0 units</strong></span>
               </div>
@@ -167,7 +168,7 @@
                 <span class="metric-label">Pending Requests</span>
                 <div class="metric-icon-box amber"><i class="fa-regular fa-clock"></i></div>
               </div>
-              <div class="metric-value" id="adminPendingRequests">—</div>
+              <div class="metric-value" id="adminPendingRequests">â€”</div>
               <div class="metric-footer">
                 <span class="metric-chip-neutral" id="adminEmergencyChip">Critical / High: <strong id="adminEmergencyRequests">0</strong></span>
               </div>
@@ -183,7 +184,7 @@
               </div>
               <div class="panel-body">
                 <div class="chart-canvas-wrapper" id="inventoryChartWrapper">
-                  <canvas id="inventoryChart"></canvas>
+                  <canvas id="inventoryChart" role="img" aria-label="Available blood units by blood group chart"></canvas>
                 </div>
                 <div id="inventoryChartEmpty" class="zero-stock-summary d-none">
                   <div class="zero-stock-header">
@@ -292,6 +293,16 @@
                   <option value="HOSPITAL">Hospital</option>
                   <option value="ADMIN">Admin</option>
                 </select>
+                <select id="adminUserStatusFilter" class="form-select form-select-sm" style="width:auto;" aria-label="Filter users by status">
+                  <option value="">All Statuses</option>
+                  <option value="ACTIVE">Active</option>
+                  <option value="SUSPENDED">Suspended</option>
+                </select>
+                <select id="adminUserVerifyFilter" class="form-select form-select-sm" style="width:auto;" aria-label="Filter users by verification">
+                  <option value="">All Verification</option>
+                  <option value="true">Verified</option>
+                  <option value="false">Unverified</option>
+                </select>
                 <button type="button" class="btn-blood-primary btn-sm" onclick="window.OBMS_UI.openModal('provisionUserModal')">
                   <i class="fa-solid fa-user-plus"></i> Provision User
                 </button>
@@ -382,7 +393,9 @@
                   <option value="">All Statuses</option>
                   <option value="AVAILABLE">Available</option>
                   <option value="QUARANTINE">Quarantine</option>
+                  <option value="PENDING_SCREENING">Pending Screening</option>
                   <option value="RESERVED">Reserved</option>
+                  <option value="USED">Used</option>
                   <option value="EXPIRED">Expired</option>
                   <option value="DISCARDED">Discarded</option>
                 </select>
@@ -441,6 +454,7 @@
                 <option value="BOOKED">Booked</option>
                 <option value="CONFIRMED">Confirmed</option>
                 <option value="COMPLETED">Completed</option>
+                <option value="NO_SHOW">No Show</option>
                 <option value="CANCELLED">Cancelled</option>
               </select>
             </div>
@@ -471,6 +485,11 @@
                   <option value="donations">Donations</option>
                   <option value="appointments">Appointments</option>
                 </select>
+                <input type="date" id="adminAuditStartDate" class="form-control form-control-sm" style="width:auto;" aria-label="Audit start date">
+                <input type="date" id="adminAuditEndDate" class="form-control form-control-sm" style="width:auto;" aria-label="Audit end date">
+                <button type="button" class="btn-blood-outline btn-sm" id="adminExportAuditCsvBtn">
+                  <i class="fa-solid fa-download"></i> Export CSV
+                </button>
               </div>
             </div>
             <div class="panel-body no-padding" id="adminAuditLogsTable"></div>
@@ -489,9 +508,12 @@
           <div class="dashboard-panel mb-0">
             <div class="panel-header">
               <h3><i class="fa-regular fa-bell text-primary"></i> Admin Notifications</h3>
-              <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.refreshNotifications()">
-                <i class="fa-solid fa-rotate"></i> Reload
-              </button>
+              <div class="d-flex gap-2">
+                <button type="button" class="btn-blood-ghost btn-sm" id="adminMarkAllReadBtn">Mark All Read</button>
+                <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.initNotificationWidgets({ force: true })">
+                  <i class="fa-solid fa-rotate"></i> Reload
+                </button>
+              </div>
             </div>
             <div class="panel-body no-padding" data-obms-notifications></div>
           </div>
@@ -545,6 +567,14 @@
                   <i class="fa-solid fa-circle me-1"></i> Checking backend...
                 </span>
               </div>
+
+              <div class="mt-4" style="max-width:860px;">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                  <h4 class="h6 fw-bold mb-0"><i class="fa-solid fa-database me-1 text-primary"></i> Database Integrity &amp; Orphan Report</h4>
+                  <button type="button" class="btn-blood-outline btn-sm" id="adminLoadIntegrityBtn"><i class="fa-solid fa-magnifying-glass-chart"></i> Run Integrity Scan</button>
+                </div>
+                <div id="adminIntegrityPanel" class="p-3 rounded border bg-light small text-muted">Click &ldquo;Run Integrity Scan&rdquo; to inspect Auth/Firestore alignment, orphaned references, synthetic fixtures, and notification delivery failures.</div>
+              </div>
             </div>
           </div>
         </section>
@@ -553,11 +583,11 @@
   </div>
 
   <!-- Provision Privileged User Modal -->
-  <div class="obms-modal-backdrop" id="provisionUserModal">
+  <div class="obms-modal-backdrop" id="provisionUserModal" role="dialog" aria-modal="true" aria-labelledby="provModalTitle" aria-hidden="true">
     <div class="obms-modal-dialog">
       <div class="obms-modal-header">
-        <h3><i class="fa-solid fa-user-plus text-primary me-2"></i> Provision User Account</h3>
-        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('provisionUserModal')">&times;</button>
+        <h3 id="provModalTitle"><i class="fa-solid fa-user-plus text-primary me-2"></i> Provision User Account</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('provisionUserModal')" aria-label="Close modal">&times;</button>
       </div>
       <form id="provisionUserForm">
         <div class="obms-modal-body">
@@ -615,11 +645,11 @@
   </div>
 
   <!-- Moderate User Modal -->
-  <div class="obms-modal-backdrop" id="moderateUserModal">
+  <div class="obms-modal-backdrop" id="moderateUserModal" role="dialog" aria-modal="true" aria-labelledby="modUserModalTitle" aria-hidden="true">
     <div class="obms-modal-dialog">
       <div class="obms-modal-header">
-        <h3><i class="fa-solid fa-user-shield text-primary me-2"></i> Moderate User Account</h3>
-        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('moderateUserModal')">&times;</button>
+        <h3 id="modUserModalTitle"><i class="fa-solid fa-user-shield text-primary me-2"></i> Moderate User Account</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('moderateUserModal')" aria-label="Close modal">&times;</button>
       </div>
       <form id="moderateUserForm">
         <div class="obms-modal-body">
@@ -804,10 +834,10 @@
     </div>
   </div>
 
-  <script src="../assets/js/config.js?v=3.3.1"></script>
-  <script src="../assets/js/api.js?v=3.3.1"></script>
-  <script src="../assets/js/auth.js?v=3.3.1"></script>
-  <script src="../assets/js/main.js?v=3.3.1"></script>
-  <script src="../assets/js/admin.js?v=3.3.1"></script>
+  <script src="../assets/js/config.js?v=4.0.0"></script>
+  <script src="../assets/js/api.js?v=4.0.0"></script>
+  <script src="../assets/js/auth.js?v=4.0.0"></script>
+  <script src="../assets/js/main.js?v=4.0.0"></script>
+  <script src="../assets/js/admin.js?v=4.0.0"></script>
 </body>
 </html>

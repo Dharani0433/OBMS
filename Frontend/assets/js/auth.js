@@ -31,6 +31,27 @@ let firebaseAuthConfigCache = null;
 let firebaseInitPromise = null;
 let authStateReadyPromise = null;
 let isInitializingFirebaseConfig = false;
+let firebaseTokenRefreshPromise = null;
+
+function parseJwtPayload(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = base64.length % 4 ? '='.repeat(4 - (base64.length % 4)) : '';
+    const json = typeof atob === 'function' ? atob(base64 + pad) : Buffer.from(base64 + pad, 'base64').toString('utf8');
+    return JSON.parse(json);
+  } catch (_) {
+    return null;
+  }
+}
+
+function getStoredTokenRemainingSeconds(token) {
+  const payload = parseJwtPayload(token);
+  if (!payload || typeof payload.exp !== 'number') return -1;
+  return Math.floor(payload.exp - Date.now() / 1000);
+}
 
 function getRememberPreference() {
   try {
@@ -336,18 +357,44 @@ async function initFirebaseAuthIfEnabled() {
 }
 
 async function getFreshToken() {
-  if (!firebaseAuthConfigCache && !isInitializingFirebaseConfig) {
-    await initFirebaseAuthIfEnabled().catch(() => null);
-  }
-  if (firebaseAuthInstance) {
-    await waitForFirebaseAuthState();
-    if (firebaseAuthInstance.currentUser) {
-      const t = await firebaseAuthInstance.currentUser.getIdToken();
-      setToken(t);
-      return t;
+  const stored = getToken();
+  const remainingSeconds = getStoredTokenRemainingSeconds(stored);
+
+  // Fast path: if stored token still has > 120s validity, return immediately without blocking navigation
+  // while warming Firebase Auth in background if needed
+  if (stored && remainingSeconds > 120) {
+    if (!firebaseAuthConfigCache && !isInitializingFirebaseConfig) {
+      initFirebaseAuthIfEnabled().catch(() => null);
     }
+    return stored;
   }
-  return getToken();
+
+  if (firebaseTokenRefreshPromise) {
+    return await firebaseTokenRefreshPromise;
+  }
+
+  firebaseTokenRefreshPromise = (async () => {
+    try {
+      if (firebaseInitPromise) {
+        await firebaseInitPromise.catch(() => null);
+      } else if (!firebaseAuthConfigCache) {
+        await initFirebaseAuthIfEnabled().catch(() => null);
+      }
+      if (firebaseAuthInstance) {
+        await waitForFirebaseAuthState();
+        if (firebaseAuthInstance.currentUser) {
+          const t = await firebaseAuthInstance.currentUser.getIdToken();
+          setToken(t);
+          return t;
+        }
+      }
+      return getToken();
+    } finally {
+      firebaseTokenRefreshPromise = null;
+    }
+  })();
+
+  return await firebaseTokenRefreshPromise;
 }
 
 function getFirebaseAuth() {
@@ -355,22 +402,45 @@ function getFirebaseAuth() {
 }
 
 /**
- * Terminate session via backend token revocation (+ Firebase signOut if active)
+ * Terminate session via backend token revocation (+ Firebase signOut if active) within a bounded timeout
  */
 async function logout() {
-  try {
-    if (!firebaseAuthConfigCache && !isInitializingFirebaseConfig) {
-      await initFirebaseAuthIfEnabled().catch(() => null);
-    }
-    if (window.OBMS_API && typeof window.OBMS_API.logout === 'function') {
-      await window.OBMS_API.logout();
-    }
-  } catch (_) {}
+  const hadToken = Boolean(getToken());
+  let backendRevoked = !hadToken;
 
+  const apiLogoutPromise =
+    window.OBMS_API && typeof window.OBMS_API.logout === 'function'
+      ? window.OBMS_API.logout()
+          .then((res) => {
+            backendRevoked = Boolean(!res || res.success !== false);
+          })
+          .catch(() => {
+            backendRevoked = false;
+          })
+      : Promise.resolve();
+
+  const fbSignOutPromise = (async () => {
+    try {
+      await Promise.race([
+        (firebaseInitPromise || initFirebaseAuthIfEnabled()).catch(() => null),
+        new Promise((resolve) => setTimeout(() => resolve(null), 4000))
+      ]);
+      if (firebaseAuthInstance && typeof firebaseAuthInstance.signOut === 'function') {
+        await firebaseAuthInstance.signOut();
+      } else if (
+        window.firebase &&
+        Array.isArray(window.firebase.apps) &&
+        window.firebase.apps.length > 0 &&
+        typeof window.firebase.auth === 'function'
+      ) {
+        await window.firebase.auth().signOut().catch(() => null);
+      }
+    } catch (_) {}
+  })();
+
+  const timeoutPromise = new Promise((resolve) => setTimeout(resolve, 6000));
   try {
-    if (firebaseAuthInstance) {
-      await firebaseAuthInstance.signOut();
-    }
+    await Promise.race([Promise.allSettled([apiLogoutPromise, fbSignOutPromise]), timeoutPromise]);
   } catch (_) {}
 
   try {
@@ -382,8 +452,8 @@ async function logout() {
   } catch (_) {}
 
   const isInsidePages = window.location.pathname.includes('/pages/');
-  const target = isInsidePages ? 'login.html' : 'pages/login.html';
-  window.location.href = target;
+  const baseTarget = isInsidePages ? 'login.html' : 'pages/login.html';
+  window.location.href = hadToken && !backendRevoked ? `${baseTarget}?logout=partial` : baseTarget;
 }
 
 const RETURN_URL_DESTINATION_ROLES = Object.freeze({
@@ -658,6 +728,8 @@ const obmsAuthApi = {
   setPendingVerificationContext,
   getPendingVerificationContext,
   initFirebaseAuthIfEnabled,
+  waitForFirebaseAuthState,
+  getStoredTokenRemainingSeconds,
   getFirebaseAuth,
   formatFirebaseAuthError,
   logout,

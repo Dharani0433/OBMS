@@ -7,6 +7,7 @@ const { resolveDatabaseConfig, auth, admin, db, hasConfiguredCredentials } = req
 const { createUserAccount } = require('../src/services/authService');
 const { recordAuditLog } = require('../src/services/auditService');
 const { ROLES } = require('../src/middleware/roleMiddleware');
+const { assertAuthorizedRecoveryOperator } = require('./operatorAuthGuard');
 
 const EXPECTED_PROJECT_ID = 'obms-d42fd';
 
@@ -104,6 +105,20 @@ async function provisionInitialAdmin() {
     throw new Error(
       `Explicit confirmation required: node scripts/provisionAdmin.js --confirm-project=${EXPECTED_PROJECT_ID}`
     );
+  }
+
+  if (config.mode === 'cloud') {
+    const approvalArg = argv.find((a) => a.startsWith('--approval-ref='));
+    const reasonArg = argv.find((a) => a.startsWith('--reason='));
+    await assertAuthorizedRecoveryOperator({
+      env: process.env,
+      confirmProject: confirmed,
+      expectedProject: EXPECTED_PROJECT_ID,
+      approvalRef: approvalArg ? approvalArg.split('=')[1] : '',
+      reason: reasonArg ? reasonArg.split('=')[1] : 'Initial administrator provisioning',
+      requireApproval: true,
+      adminApp: admin
+    });
   }
 
   const name = process.env.ADMIN_INIT_NAME || (await promptInput('Admin Full Name: '));

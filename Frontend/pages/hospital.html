@@ -9,14 +9,16 @@
   <link rel="icon" type="image/x-icon" href="../favicon.ico">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://obms-backend-0k6j.onrender.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-  <link rel="stylesheet" href="../assets/css/style.css?v=3.3.1">
-  <link rel="stylesheet" href="../assets/css/dashboard.css?v=3.3.1">
-  <link rel="stylesheet" href="../assets/css/responsive.css?v=3.3.1">
+  <link rel="stylesheet" href="../assets/css/style.css?v=4.0.0">
+  <link rel="stylesheet" href="../assets/css/dashboard.css?v=4.0.0">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=4.0.0">
 </head>
 <body class="portal-shell">
+  <a href="#mainContent" class="skip-link">Skip to hospital portal content</a>
   <div class="sidebar-backdrop"></div>
 
   <div class="dashboard-layout">
@@ -38,6 +40,7 @@
           <li><a href="#requisitions" class="sidebar-link" data-hosp-view-target="requisitions"><span class="sidebar-link-inner"><i class="fa-solid fa-truck-medical"></i><span>Requisitions</span></span></a></li>
           <li><a href="#availability" class="sidebar-link" data-hosp-view-target="availability"><span class="sidebar-link-inner"><i class="fa-solid fa-boxes-stacked"></i><span>Blood Stock</span></span></a></li>
           <li><a href="#banks" class="sidebar-link" data-hosp-view-target="banks"><span class="sidebar-link-inner"><i class="fa-solid fa-building"></i><span>Blood Banks</span></span></a></li>
+          <li><a href="#reports" class="sidebar-link" data-hosp-view-target="reports"><span class="sidebar-link-inner"><i class="fa-solid fa-chart-column"></i><span>Reports &amp; History</span></span></a></li>
           <li><a href="#organization" class="sidebar-link" data-hosp-view-target="organization"><span class="sidebar-link-inner"><i class="fa-solid fa-users-gear"></i><span>Organization &amp; Team</span></span></a></li>
           <li>
             <a href="#notifications" class="sidebar-link" data-hosp-view-target="notifications">
@@ -213,6 +216,20 @@
           </div>
         </section>
 
+        <!-- Reports & Receipt History -->
+        <section class="hosp-view d-none" data-hosp-view="reports">
+          <div class="dashboard-panel">
+            <div class="panel-header">
+              <h3><i class="fa-solid fa-chart-column text-primary"></i> Hospital Requisition &amp; Receipt Report</h3>
+              <div class="d-flex gap-2">
+                <button type="button" class="btn-blood-outline btn-sm" id="hospExportCsvBtn"><i class="fa-solid fa-download me-1"></i> Export CSV</button>
+                <button type="button" class="btn-blood-ghost btn-sm" id="hospReloadReportBtn"><i class="fa-solid fa-rotate-right"></i> Refresh</button>
+              </div>
+            </div>
+            <div class="panel-body" id="hospReportsBody"></div>
+          </div>
+        </section>
+
         <!-- Organization Profile & Team Invitations -->
         <section class="hosp-view d-none" data-hosp-view="organization">
           <div class="row g-4">
@@ -259,6 +276,7 @@
                   <h3><i class="fa-solid fa-user-plus text-primary"></i> Team &amp; Staff Invitations</h3>
                 </div>
                 <div class="panel-body">
+                  <div id="hospMultiOrgBox" class="d-none mb-3 p-2 rounded border bg-light"></div>
                   <form id="hospInviteForm" class="d-flex gap-2 mb-3 flex-wrap">
                     <input type="email" id="hospInviteEmail" class="form-control form-control-sm flex-fill" placeholder="colleague@hospital.org" required>
                     <button type="submit" class="btn-blood-primary btn-sm" id="hospInviteBtn">Send Invite</button>
@@ -266,6 +284,13 @@
                   <div id="hospInviteCreatedAlert" class="alert alert-success small d-none mb-3"></div>
                   <h4 class="h6 fw-bold mb-2">Active Team &amp; Invitations</h4>
                   <div id="hospTeamContainer"></div>
+                  <div class="border-top mt-3 pt-3">
+                    <button type="button" class="btn btn-sm btn-outline-danger" id="hospToggleDeactivateBtn">Deactivate My Account</button>
+                    <div id="hospDeactivatePanel" class="d-none mt-2 p-2 rounded border" style="background:#FEF2F2;">
+                      <input type="password" id="hospDeactivatePwd" class="form-control form-control-sm mb-2" placeholder="Confirm password">
+                      <button type="button" class="btn btn-sm btn-danger" id="hospConfirmDeactivateBtn">Confirm Deactivation</button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -277,12 +302,46 @@
           <div class="dashboard-panel">
             <div class="panel-header">
               <h3><i class="fa-regular fa-bell text-primary"></i> Operational Notifications</h3>
-              <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.refreshNotifications()">Reload</button>
+              <div class="d-flex gap-2">
+                <button type="button" class="btn-blood-ghost btn-sm" id="hospMarkAllReadBtn">Mark All Read</button>
+                <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.initNotificationWidgets({ force: true })">Reload</button>
+              </div>
             </div>
             <div class="panel-body no-padding" data-obms-notifications></div>
           </div>
         </section>
       </main>
+    </div>
+  </div>
+
+  <!-- Receipt Confirmation Modal -->
+  <div class="obms-modal-backdrop" id="hospReceiptModal" role="dialog" aria-modal="true" aria-labelledby="hospReceiptModalTitle" aria-hidden="true">
+    <div class="obms-modal-dialog">
+      <div class="obms-modal-header">
+        <h3 id="hospReceiptModalTitle"><i class="fa-solid fa-box-open text-success me-2"></i> Confirm Blood Unit Receipt</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('hospReceiptModal')" aria-label="Close receipt confirmation modal">&times;</button>
+      </div>
+      <form id="hospReceiptForm">
+        <div class="obms-modal-body">
+          <input type="hidden" id="hospReceiptReqId">
+          <div class="mb-3">
+            <label for="hospReceiptQty" class="form-label fw-semibold">Received Units</label>
+            <input type="number" id="hospReceiptQty" class="form-control" min="1" max="100" required>
+          </div>
+          <div class="mb-3">
+            <label for="hospReceiptNote" class="form-label fw-semibold">Receipt Note</label>
+            <input type="text" id="hospReceiptNote" class="form-control" value="Hospital confirmed physical receipt of allocated blood units." maxlength="1000">
+          </div>
+          <div class="mb-0">
+            <label for="hospReceiptDiscrepancy" class="form-label fw-semibold">Discrepancy Note (Optional)</label>
+            <textarea id="hospReceiptDiscrepancy" class="form-control" rows="2" maxlength="1000" placeholder="Report any unit damage, count mismatch, or labelling issue..."></textarea>
+          </div>
+        </div>
+        <div class="obms-modal-footer">
+          <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.closeModal('hospReceiptModal')">Cancel</button>
+          <button type="submit" class="btn-blood-primary btn-sm" id="hospReceiptSubmitBtn">Confirm Receipt</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -308,10 +367,10 @@
             <div class="col-md-4">
               <label for="hReqComp" class="form-label fw-semibold">Component</label>
               <select id="hReqComp" class="form-select">
-                <option value="WHOLE_BLOOD">Whole Blood</option>
-                <option value="RBC">Red Blood Cells</option>
-                <option value="PLASMA">Plasma</option>
-                <option value="PLATELETS">Platelets</option>
+                <option value="Whole Blood">Whole Blood</option>
+                <option value="Red Blood Cells">Red Blood Cells</option>
+                <option value="Plasma">Plasma</option>
+                <option value="Platelets">Platelets</option>
               </select>
             </div>
             <div class="col-md-4">
@@ -377,10 +436,10 @@
     </div>
   </div>
 
-  <script src="../assets/js/config.js?v=3.3.1"></script>
-  <script src="../assets/js/api.js?v=3.3.1"></script>
-  <script src="../assets/js/auth.js?v=3.3.1"></script>
-  <script src="../assets/js/main.js?v=3.3.1"></script>
-  <script src="../assets/js/hospital.js?v=3.3.1"></script>
+  <script src="../assets/js/config.js?v=4.0.0"></script>
+  <script src="../assets/js/api.js?v=4.0.0"></script>
+  <script src="../assets/js/auth.js?v=4.0.0"></script>
+  <script src="../assets/js/main.js?v=4.0.0"></script>
+  <script src="../assets/js/hospital.js?v=4.0.0"></script>
 </body>
 </html>

@@ -8,6 +8,7 @@ const { isEligibleOperationalBank } = require('../utils/facilityUtils');
 
 const BLOOD_REQUESTS_COLLECTION = 'bloodRequests';
 const BLOOD_REQUEST_MESSAGES_COLLECTION = 'bloodRequestMessages';
+const BLOOD_ISSUANCES_COLLECTION = 'bloodIssuances';
 const BLOOD_INVENTORY_COLLECTION = 'bloodInventory';
 const USERS_COLLECTION = 'users';
 const BLOOD_BANKS_COLLECTION = 'bloodBanks';
@@ -107,6 +108,12 @@ const formatBloodRequest = (docId, data, userInfo = null, bankInfo = null) => {
     referralHistory: Array.isArray(data.referralHistory) ? data.referralHistory : [],
     hospitalReceiptConfirmedAt: toIsoString(data.hospitalReceiptConfirmedAt),
     hospitalReceiptNote: data.hospitalReceiptNote || '',
+    hospitalReceiptQuantity: data.hospitalReceiptQuantity !== undefined ? Number(data.hospitalReceiptQuantity) : null,
+    hospitalReceiptDiscrepancyNote: data.hospitalReceiptDiscrepancyNote || '',
+    issuanceId: data.issuanceId || null,
+    issuedTo: data.issuedTo || null,
+    crossMatchRef: data.crossMatchRef || null,
+    courierName: data.courierName || null,
     lastResponseAt: toIsoString(data.lastResponseAt),
     requestReason: data.requestReason || data.notes || '',
     notes: data.requestReason || data.notes || '',
@@ -357,20 +364,25 @@ const getBloodRequests = async (filters = {}) => {
   });
 
   const usersMap = {};
-  for (const uId of userIds) {
-    try {
-      const uDoc = await db.collection(USERS_COLLECTION).doc(uId).get();
-      if (uDoc.exists) usersMap[uId] = uDoc.data();
-    } catch (_) {}
-  }
-
   const banksMap = {};
-  for (const bId of bankIds) {
-    try {
-      const bDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(bId).get();
-      if (bDoc.exists) banksMap[bId] = bDoc.data();
-    } catch (_) {}
-  }
+  await Promise.all([
+    Promise.all(
+      Array.from(userIds).map(async (uId) => {
+        try {
+          const uDoc = await db.collection(USERS_COLLECTION).doc(uId).get();
+          if (uDoc.exists) usersMap[uId] = uDoc.data();
+        } catch (_) {}
+      })
+    ),
+    Promise.all(
+      Array.from(bankIds).map(async (bId) => {
+        try {
+          const bDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(bId).get();
+          if (bDoc.exists) banksMap[bId] = bDoc.data();
+        } catch (_) {}
+      })
+    )
+  ]);
 
   const list = [];
   docMap.forEach((doc) => {
@@ -419,18 +431,12 @@ const getBloodRequestById = async (id) => {
   }
 
   const data = doc.data();
-  let userInfo = null;
-  let bankInfo = null;
-
-  if (data.requesterId) {
-    const uDoc = await db.collection(USERS_COLLECTION).doc(data.requesterId).get();
-    if (uDoc.exists) userInfo = uDoc.data();
-  }
-
-  if (data.bloodBankId) {
-    const bDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(data.bloodBankId).get();
-    if (bDoc.exists) bankInfo = bDoc.data();
-  }
+  const [uDoc, bDoc] = await Promise.all([
+    data.requesterId ? db.collection(USERS_COLLECTION).doc(data.requesterId).get() : Promise.resolve(null),
+    data.bloodBankId ? db.collection(BLOOD_BANKS_COLLECTION).doc(data.bloodBankId).get() : Promise.resolve(null)
+  ]);
+  const userInfo = uDoc && uDoc.exists ? uDoc.data() : null;
+  const bankInfo = bDoc && bDoc.exists ? bDoc.data() : null;
 
   return formatBloodRequest(doc.id, data, userInfo, bankInfo);
 };
@@ -950,24 +956,16 @@ const getBloodRequestDetails = async (id, actingUser) => {
   const reqData = reqDoc.data();
   assertCanCoordinateRequest(reqData, actingUser);
 
-  let userInfo = null;
-  let bankInfo = null;
-  if (reqData.requesterId) {
-    const uDoc = await db.collection(USERS_COLLECTION).doc(reqData.requesterId).get();
-    if (uDoc.exists) userInfo = uDoc.data();
-  }
-  if (reqData.bloodBankId) {
-    const bDoc = await db.collection(BLOOD_BANKS_COLLECTION).doc(reqData.bloodBankId).get();
-    if (bDoc.exists) bankInfo = bDoc.data();
-  }
+  const [uDoc, bDoc, msgSnap] = await Promise.all([
+    reqData.requesterId ? db.collection(USERS_COLLECTION).doc(reqData.requesterId).get() : Promise.resolve(null),
+    reqData.bloodBankId ? db.collection(BLOOD_BANKS_COLLECTION).doc(reqData.bloodBankId).get() : Promise.resolve(null),
+    db.collection(BLOOD_REQUEST_MESSAGES_COLLECTION).where('requestId', '==', String(id)).get()
+  ]);
+  const userInfo = uDoc && uDoc.exists ? uDoc.data() : null;
+  const bankInfo = bDoc && bDoc.exists ? bDoc.data() : null;
 
   const formatted = formatBloodRequest(reqDoc.id, reqData, userInfo, bankInfo);
   const availability = await computeRequestAvailabilitySnapshot(formatted);
-
-  const msgSnap = await db
-    .collection(BLOOD_REQUEST_MESSAGES_COLLECTION)
-    .where('requestId', '==', String(id))
-    .get();
   const messages = [];
   msgSnap.forEach((doc) => {
     const m = doc.data();
@@ -1115,6 +1113,19 @@ const respondToBloodRequest = async (id, { action, message = '', referToBankId =
     updates.coordinationStatus = 'READY_FOR_COLLECTION';
     if (!bodyText) bodyText = 'Prepared units are coordinated for collection / transfer verification with the blood bank.';
     updates.responseSummary = bodyText;
+  } else if (normalizedAction === 'REQUEST_INFO') {
+    updates.coordinationStatus = 'INFO_REQUESTED';
+    if (!reqData.acknowledgedAt) {
+      updates.acknowledgedAt = now;
+      updates.acknowledgedBy = String(actingUser.id);
+      updates.acknowledgedByName = actingUser.name || actingUser.role;
+    }
+    if (!bodyText) {
+      const err = new Error('Please specify what additional clinical or coordination details are required.');
+      err.statusCode = 400;
+      throw err;
+    }
+    updates.responseSummary = bodyText;
   } else {
     msgType = 'NOTE';
     if (!bodyText) {
@@ -1150,6 +1161,8 @@ const respondToBloodRequest = async (id, { action, message = '', referToBankId =
         ? 'Blood Request Referred to Verified Facility'
         : normalizedAction === 'WAITING_FOR_STOCK'
         ? 'Blood Request Update: Waiting for Stock'
+        : normalizedAction === 'REQUEST_INFO'
+        ? 'Additional Information Requested for Blood Request'
         : 'Blood Request Response Received',
     message: bodyText,
     type: `REQUEST_${msgType}`
@@ -1176,10 +1189,17 @@ const postBloodRequestMessage = async (id, { message, messageType = 'COMMENT' },
     bodyText: message
   });
 
-  await reqDoc.ref.update({
+  const reqUpdate = {
     lastResponseAt: admin.firestore.Timestamp.now(),
     updatedAt: admin.firestore.Timestamp.now()
-  });
+  };
+  if (
+    String(reqData.requesterId) === String(actingUser.id) &&
+    String(reqData.coordinationStatus || '').toUpperCase() === 'INFO_REQUESTED'
+  ) {
+    reqUpdate.coordinationStatus = 'INFO_PROVIDED';
+  }
+  await reqDoc.ref.update(reqUpdate);
 
   await recordAuditLog({
     userId: actingUser.id,
@@ -1199,22 +1219,24 @@ const postBloodRequestMessage = async (id, { message, messageType = 'COMMENT' },
     });
   } else if (reqData.bloodBankId) {
     const bankStaffSnap = await db.collection(USERS_COLLECTION).where('bloodBankId', '==', String(reqData.bloodBankId)).get();
-    for (const stDoc of bankStaffSnap.docs) {
-      if (stDoc.data().isActive !== false && stDoc.id !== actingUser.id) {
-        await createNotification({
-          userId: stDoc.id,
-          title: 'Requester Update on Blood Request',
-          message: `Request ${id}: ${String(message).slice(0, 140)}`,
-          type: 'REQUEST_MESSAGE'
-        });
-      }
-    }
+    await Promise.allSettled(
+      bankStaffSnap.docs
+        .filter((stDoc) => stDoc.data().isActive !== false && stDoc.id !== actingUser.id)
+        .map((stDoc) =>
+          createNotification({
+            userId: stDoc.id,
+            title: 'Requester Update on Blood Request',
+            message: `Request ${id}: ${String(message).slice(0, 140)}`,
+            type: 'REQUEST_MESSAGE'
+          })
+        )
+    );
   }
 
   return savedMessage;
 };
 
-const confirmHospitalReceipt = async (id, { note = '' }, actingUser) => {
+const confirmHospitalReceipt = async (id, { note = '', receivedQuantity = null, discrepancyNote = '' }, actingUser) => {
   assertDatabaseAvailable();
   const reqRef = db.collection(BLOOD_REQUESTS_COLLECTION).doc(String(id));
   const reqDoc = await reqRef.get();
@@ -1234,11 +1256,24 @@ const confirmHospitalReceipt = async (id, { note = '' }, actingUser) => {
     throw err;
   }
 
+  if (reqData.hospitalReceiptConfirmedAt) {
+    const err = new Error('Receipt confirmation has already been recorded for this request.');
+    err.statusCode = 409;
+    throw err;
+  }
+
   const now = admin.firestore.Timestamp.now();
+  const qty = receivedQuantity !== null && receivedQuantity !== undefined ? Number(receivedQuantity) : Number(reqData.requiredQuantity || 1);
+  const cleanDiscrepancy = String(discrepancyNote || '').trim();
   const receiptNote = String(note || 'Hospital confirmed physical receipt of allocated blood units.').trim();
+  const fullNote = cleanDiscrepancy ? `${receiptNote} (Discrepancy noted: ${cleanDiscrepancy})` : receiptNote;
+
   await reqRef.update({
     hospitalReceiptConfirmedAt: now,
-    hospitalReceiptNote: receiptNote,
+    hospitalReceiptConfirmedBy: String(actingUser.id),
+    hospitalReceiptQuantity: qty,
+    hospitalReceiptDiscrepancyNote: cleanDiscrepancy,
+    hospitalReceiptNote: fullNote,
     updatedAt: now
   });
 
@@ -1246,7 +1281,7 @@ const confirmHospitalReceipt = async (id, { note = '' }, actingUser) => {
     requestId: id,
     senderUser: actingUser,
     messageType: 'RECEIPT_CONFIRMED',
-    bodyText: receiptNote
+    bodyText: fullNote
   });
 
   await recordAuditLog({
@@ -1254,8 +1289,133 @@ const confirmHospitalReceipt = async (id, { note = '' }, actingUser) => {
     action: 'CONFIRM_HOSPITAL_RECEIPT',
     entity: BLOOD_REQUESTS_COLLECTION,
     entityId: String(id),
-    metadata: { note: receiptNote }
+    metadata: { note: fullNote, receivedQuantity: qty, hasDiscrepancy: Boolean(cleanDiscrepancy) }
   });
+
+  if (reqData.bloodBankId) {
+    const bankStaffSnap = await db.collection(USERS_COLLECTION).where('bloodBankId', '==', String(reqData.bloodBankId)).get();
+    await Promise.allSettled(
+      bankStaffSnap.docs
+        .filter((stDoc) => stDoc.data().isActive !== false && stDoc.id !== actingUser.id)
+        .map((stDoc) =>
+          createNotification({
+            userId: stDoc.id,
+            title: cleanDiscrepancy ? 'Hospital Receipt Discrepancy Reported' : 'Hospital Confirmed Unit Receipt',
+            message: `Request ${id}: ${qty} unit(s) receipt confirmed.${cleanDiscrepancy ? ' Discrepancy: ' + cleanDiscrepancy : ''}`,
+            type: 'HOSPITAL_RECEIPT_CONFIRMED'
+          })
+        )
+    );
+  }
+
+  return await getBloodRequestDetails(id, actingUser);
+};
+
+const issueBloodRequest = async (id, { issuedTo = '', crossMatchRef = '', courierName = '', notes = '' }, actingUser) => {
+  assertDatabaseAvailable();
+  if (!actingUser || ![ROLES.ADMIN, ROLES.STAFF, ROLES.BLOOD_BANK].includes(String(actingUser.role || '').toUpperCase())) {
+    const err = new Error('Only authorized blood bank operators or administrators may record blood issuance.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const reqRef = db.collection(BLOOD_REQUESTS_COLLECTION).doc(String(id));
+  const issuanceRef = db.collection(BLOOD_ISSUANCES_COLLECTION).doc();
+
+  const txResult = await db.runTransaction(async (transaction) => {
+    const reqSnap = await transaction.get(reqRef);
+    if (!reqSnap.exists) {
+      const err = new Error(`Blood request with ID ${id} not found`);
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const reqData = reqSnap.data();
+    assertCanCoordinateRequest(reqData, actingUser);
+
+    const st = String(reqData.requestStatus || reqData.status || '').toUpperCase();
+    if (st === 'FULFILLED') {
+      const err = new Error('Blood units have already been issued for this request.');
+      err.statusCode = 409;
+      throw err;
+    }
+    if (st !== 'APPROVED') {
+      const err = new Error(`Cannot record issuance when request is '${st}'. Request must have allocated stock (APPROVED) first.`);
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const now = admin.firestore.Timestamp.now();
+    const cleanIssuedTo = String(issuedTo || reqData.hospital || reqData.requesterOrgName || 'Authorized Collector').trim();
+    const cleanCrossMatchRef = String(crossMatchRef || '').trim();
+    const cleanCourierName = String(courierName || '').trim();
+    const cleanNotes = String(notes || '').trim();
+    const summaryText = `Units issued to ${cleanIssuedTo}${cleanCrossMatchRef ? ` (Cross-match ref: ${cleanCrossMatchRef})` : ''}.${cleanNotes ? ` ${cleanNotes}` : ''}`;
+
+    const issuanceDoc = {
+      issuanceId: issuanceRef.id,
+      requestId: String(id),
+      bloodBankId: reqData.bloodBankId || null,
+      requesterId: reqData.requesterId || null,
+      requesterOrgId: reqData.requesterOrgId || null,
+      bloodGroup: reqData.bloodGroup,
+      componentType: reqData.componentType,
+      requiredQuantity: Number(reqData.requiredQuantity || 1),
+      allocatedBatches: Array.isArray(reqData.allocatedBatches) ? reqData.allocatedBatches : [],
+      issuedTo: cleanIssuedTo,
+      crossMatchRef: cleanCrossMatchRef || null,
+      courierName: cleanCourierName || null,
+      notes: cleanNotes || null,
+      issuedBy: String(actingUser.id),
+      issuedByName: actingUser.name || actingUser.role || 'Staff',
+      issuedAt: now,
+      createdAt: now
+    };
+
+    transaction.set(issuanceRef, issuanceDoc);
+    transaction.update(reqRef, {
+      requestStatus: 'FULFILLED',
+      coordinationStatus: 'FULFILLED',
+      fulfilledAt: reqData.fulfilledAt || now,
+      fulfilledBy: String(actingUser.id),
+      issuanceId: issuanceRef.id,
+      issuedTo: cleanIssuedTo,
+      crossMatchRef: cleanCrossMatchRef || null,
+      courierName: cleanCourierName || null,
+      responseSummary: summaryText,
+      lastResponseAt: now,
+      updatedAt: now
+    });
+
+    return { reqData, summaryText, issuanceId: issuanceRef.id };
+  });
+
+  await Promise.allSettled([
+    addRequestMessageRecord({
+      requestId: id,
+      senderUser: actingUser,
+      messageType: 'UNITS_ISSUED',
+      bodyText: txResult.summaryText
+    }),
+    recordAuditLog({
+      userId: actingUser.id,
+      action: 'ISSUE_BLOOD_UNITS',
+      entity: BLOOD_ISSUANCES_COLLECTION,
+      entityId: txResult.issuanceId,
+      metadata: {
+        requestId: String(id),
+        bloodBankId: txResult.reqData.bloodBankId || null,
+        bloodGroup: txResult.reqData.bloodGroup,
+        quantity: Number(txResult.reqData.requiredQuantity || 1)
+      }
+    }),
+    createNotification({
+      userId: txResult.reqData.requesterId,
+      title: 'Blood Units Issued / Fulfilled',
+      message: txResult.summaryText,
+      type: 'REQUEST_FULFILLED'
+    })
+  ]);
 
   return await getBloodRequestDetails(id, actingUser);
 };
@@ -1315,6 +1475,7 @@ module.exports = {
   respondToBloodRequest,
   postBloodRequestMessage,
   confirmHospitalReceipt,
+  issueBloodRequest,
   computeRequestAvailabilitySnapshot,
   updateBloodRequest,
   deleteBloodRequest,

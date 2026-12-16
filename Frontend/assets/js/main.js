@@ -91,17 +91,31 @@ function initSidebar() {
   const backdrop = document.querySelector('.sidebar-backdrop');
 
   if (sidebarToggle && sidebar) {
+    const syncAria = (open) => sidebarToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    syncAria(sidebar.classList.contains('show-mobile'));
+
     sidebarToggle.addEventListener('click', () => {
-      sidebar.classList.toggle('show-mobile');
-      if (backdrop) backdrop.classList.toggle('show');
+      const isOpen = sidebar.classList.toggle('show-mobile');
+      if (backdrop) backdrop.classList.toggle('show', isOpen);
+      syncAria(isOpen);
     });
 
     if (backdrop) {
       backdrop.addEventListener('click', () => {
         sidebar.classList.remove('show-mobile');
         backdrop.classList.remove('show');
+        syncAria(false);
       });
     }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && sidebar.classList.contains('show-mobile')) {
+        sidebar.classList.remove('show-mobile');
+        if (backdrop) backdrop.classList.remove('show');
+        syncAria(false);
+        sidebarToggle.focus({ preventScroll: true });
+      }
+    });
   }
 }
 
@@ -245,7 +259,11 @@ function initRoleScopedSidebar() {
 /**
  * Load real user notifications into any `[data-obms-notifications]` container or badge
  */
-async function initNotificationWidgets() {
+let notificationsFetchPromise = null;
+let notificationsCacheTime = 0;
+let notificationsCacheData = null;
+
+async function initNotificationWidgets(options = {}) {
   const user = window.OBMS_AUTH ? window.OBMS_AUTH.getCurrentUser() : null;
   if (!user || !window.OBMS_API || typeof window.OBMS_API.getNotifications !== 'function') return;
 
@@ -253,8 +271,35 @@ async function initNotificationWidgets() {
   const listContainers = document.querySelectorAll('[data-obms-notifications]');
   if (!badgeEls.length && !listContainers.length) return;
 
+  const force = Boolean(options && options.force);
+  const now = Date.now();
+  if (!force && notificationsCacheData && now - notificationsCacheTime < 1500) {
+    const unreadCached = notificationsCacheData.filter((n) => !n.read);
+    badgeEls.forEach((el) => {
+      el.textContent = String(unreadCached.length);
+      el.style.display = unreadCached.length > 0 ? 'inline-flex' : 'none';
+    });
+    document.querySelectorAll('.obms-notif-dot').forEach((el) => {
+      el.classList.toggle('d-none', unreadCached.length === 0);
+    });
+    listContainers.forEach((container) => renderNotificationsList(container, notificationsCacheData));
+    return;
+  }
+
   try {
-    const notifications = await window.OBMS_API.getNotifications();
+    if (!notificationsFetchPromise || force) {
+      notificationsFetchPromise = window.OBMS_API.getNotifications()
+        .then((res) => {
+          const data = Array.isArray(res) ? res : [];
+          notificationsCacheData = data;
+          notificationsCacheTime = Date.now();
+          return data;
+        })
+        .finally(() => {
+          notificationsFetchPromise = null;
+        });
+    }
+    const notifications = await notificationsFetchPromise;
     const unread = (notifications || []).filter((n) => !n.read);
 
     badgeEls.forEach((el) => {
@@ -306,7 +351,8 @@ function renderNotificationsList(container, notifications) {
       btn.disabled = true;
       try {
         await window.OBMS_API.markNotificationRead(id);
-        await initNotificationWidgets();
+        notificationsCacheTime = 0;
+        await initNotificationWidgets({ force: true });
       } catch (err) {
         showToast(err.message || 'Failed to update notification', 'error');
         btn.disabled = false;

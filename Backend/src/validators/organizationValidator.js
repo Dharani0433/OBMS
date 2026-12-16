@@ -51,7 +51,17 @@ const createInvitationValidator = [
     .toUpperCase()
     .isIn(['STAFF', 'BLOOD_BANK', 'HOSPITAL'])
     .withMessage('Invited role must be STAFF, BLOOD_BANK, or HOSPITAL'),
+  body('memberRole')
+    .optional({ checkFalsy: true })
+    .trim()
+    .toUpperCase()
+    .isIn(['ORG_MANAGER', 'HOSPITAL_STAFF', 'STAFF'])
+    .withMessage('memberRole must be ORG_MANAGER, HOSPITAL_STAFF, or STAFF'),
   body('expiresInHours').optional().isInt({ min: 1, max: 336 })
+];
+
+const switchOrganizationValidator = [
+  body('organizationId').trim().notEmpty().withMessage('organizationId is required')
 ];
 
 const acceptInvitationValidator = [
@@ -68,5 +78,6 @@ module.exports = {
   reviewOrganizationValidator,
   updateOrganizationProfileValidator,
   createInvitationValidator,
-  acceptInvitationValidator
+  acceptInvitationValidator,
+  switchOrganizationValidator
 };

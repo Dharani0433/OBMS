@@ -9,14 +9,15 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://obms-backend-0k6j.onrender.com" crossorigin>
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-  <link rel="stylesheet" href="../assets/css/style.css?v=3.3.1">
-  <link rel="stylesheet" href="../assets/css/auth.css?v=3.3.1">
-  <link rel="stylesheet" href="../assets/css/responsive.css?v=3.3.1">
+  <link rel="stylesheet" href="../assets/css/style.css?v=4.0.0">
+  <link rel="stylesheet" href="../assets/css/auth.css?v=4.0.0">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=4.0.0">
 </head>
 <body>
   <a href="#mainContent" class="skip-link">Skip to sign-in form</a>
@@ -130,10 +131,10 @@
     </div>
   </main>
 
-  <script src="../assets/js/config.js?v=3.3.1"></script>
-  <script src="../assets/js/api.js?v=3.3.1"></script>
-  <script src="../assets/js/auth.js?v=3.3.1"></script>
-  <script src="../assets/js/main.js?v=3.3.1"></script>
+  <script src="../assets/js/config.js?v=4.0.0"></script>
+  <script src="../assets/js/api.js?v=4.0.0"></script>
+  <script src="../assets/js/auth.js?v=4.0.0"></script>
+  <script src="../assets/js/main.js?v=4.0.0"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       const form = document.getElementById('loginForm');
@@ -177,6 +178,15 @@
         submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Connecting...';
         try {
           authConfig = await window.OBMS_AUTH.initFirebaseAuthIfEnabled();
+          if (authConfig && authConfig.firebaseAuthEnabled && !window.OBMS_AUTH.isAuthenticated()) {
+            const fbAuth = window.OBMS_AUTH.getFirebaseAuth();
+            if (fbAuth && typeof window.OBMS_AUTH.waitForFirebaseAuthState === 'function') {
+              await window.OBMS_AUTH.waitForFirebaseAuthState();
+              if (fbAuth.currentUser) {
+                await fbAuth.signOut().catch(() => {});
+              }
+            }
+          }
           authInitReady = true;
           return true;
         } catch (err) {
@@ -207,6 +217,8 @@
       const reason = urlParams.get('reason');
       if (reason === 'session_expired') {
         showAlert('Your session expired for security reasons. Please sign in again.', 'info');
+      } else if (urlParams.get('logout') === 'partial') {
+        showAlert('Signed out of this browser, but server-side session revocation could not be confirmed.', 'info');
       } else if (urlParams.get('verified') === '1') {
         showAlert('Email verified successfully. Please sign in to access your portal.', 'success');
       } else if (urlParams.get('registered') === '1') {
@@ -326,9 +338,9 @@
               return;
             }
 
-            const idToken = await cred.user.getIdToken(true);
+            const idToken = await cred.user.getIdToken();
             window.OBMS_AUTH.setToken(idToken);
-            const syncRes = await window.OBMS_API.firebaseSync({ name: cred.user.displayName || undefined });
+            const syncRes = await window.OBMS_API.firebaseSync({ name: cred.user.displayName || undefined, syncContext: 'login' });
             loggedInUser = (syncRes && syncRes.user) || syncRes;
             activeToken = idToken;
           } else {
