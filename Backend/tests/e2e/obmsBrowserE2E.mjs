@@ -1334,33 +1334,150 @@ describe('OBMS Browser E2E Suite (Edge Headless + Mock Backend)', () => {
     })`));
     assert.deepStrictEqual(mobileLinks, { individual: true, hospital: true, bloodBank: true });
 
-    // 3. Clicking Hospital registration route selects Hospital card, shows 4-step Institutional Roadmap & preserves returnUrl to login
+    // 3. Clicking Hospital registration route selects Hospital card, shows 6-step roadmap, dedicated Hospital fields & hides personal donor fields
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     await browser.navigate(`http://127.0.0.1:${fePort}/pages/register.html?type=hospital`);
     await browser.waitForText('#registerAccountTypeGrid', 'Hospital');
     const regHospitalState = JSON.parse(await browser.eval(`JSON.stringify({
       hospitalActive: document.getElementById('regOptHospital')?.classList.contains('active'),
+      individualHidden: document.getElementById('individualRegistrationPanel')?.classList.contains('d-none'),
+      instShown: !document.getElementById('institutionalRegistrationPanel')?.classList.contains('d-none'),
+      licValidHidden: document.getElementById('instLicenseValidUntilWrap')?.classList.contains('d-none'),
+      licLabel: document.getElementById('instLicenseLabel')?.textContent || '',
       roadmapVisible: !document.getElementById('orgOnboardingRoadmap')?.classList.contains('d-none'),
       roadmapText: document.getElementById('orgOnboardingRoadmap')?.innerText || '',
-      loginHref: document.querySelector('.auth-footer a[href*="login.html"]')?.getAttribute('href') || ''
+      loginHref: document.querySelector('.auth-footer a[href*="login.html"]')?.getAttribute('href') || '',
+      noOverflow: document.documentElement.scrollWidth <= window.innerWidth
     })`));
     assert.strictEqual(regHospitalState.hospitalActive, true);
+    assert.strictEqual(regHospitalState.individualHidden, true);
+    assert.strictEqual(regHospitalState.instShown, true);
+    assert.strictEqual(regHospitalState.licValidHidden, true);
+    assert.match(regHospitalState.licLabel, /Hospital Registration Number/i);
     assert.strictEqual(regHospitalState.roadmapVisible, true);
-    assert.match(regHospitalState.roadmapText, /Hospital Application/i);
+    assert.match(regHospitalState.roadmapText, /Hospital Info/i);
     assert.match(regHospitalState.loginHref, /organization-onboarding\.html/);
+    assert.strictEqual(regHospitalState.noOverflow, true);
 
-    // 4. Switching interactively to Blood Bank updates roadmap & preserves organization-onboarding?type=BLOOD_BANK
+    // 4. Switching interactively to Blood Bank updates URL ?type=blood_bank, roadmap & reveals Licence Validity Date
     await browser.click('#regOptBloodBank');
     const regBankState = JSON.parse(await browser.eval(`JSON.stringify({
+      urlSearch: window.location.search,
       bankActive: document.getElementById('regOptBloodBank')?.classList.contains('active'),
+      licValidShown: !document.getElementById('instLicenseValidUntilWrap')?.classList.contains('d-none'),
+      licLabel: document.getElementById('instLicenseLabel')?.textContent || '',
       roadmapText: document.getElementById('orgOnboardingRoadmap')?.innerText || '',
       loginHref: document.querySelector('.auth-footer a[href*="login.html"]')?.getAttribute('href') || ''
     })`));
+    assert.match(regBankState.urlSearch, /type=blood_bank/i);
     assert.strictEqual(regBankState.bankActive, true);
-    assert.match(regBankState.roadmapText, /Blood Bank Application/i);
+    assert.strictEqual(regBankState.licValidShown, true);
+    assert.match(regBankState.licLabel, /Blood Bank Licence Number/i);
+    assert.match(regBankState.roadmapText, /Blood Bank Info/i);
     assert.match(regBankState.loginHref, /BLOOD_BANK/);
 
-    // 5. Login page surfaces the 3-option quick bar alongside recovery & auth forms
+    // Switch back to Individual & verify 375px mobile fit and zero overflow
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
+    await browser.click('#regOptIndividual');
+    const regMobileState = JSON.parse(await browser.eval(`JSON.stringify({
+      urlSearch: window.location.search,
+      individualShown: !document.getElementById('individualRegistrationPanel')?.classList.contains('d-none'),
+      instHidden: document.getElementById('institutionalRegistrationPanel')?.classList.contains('d-none'),
+      noOverflow: document.documentElement.scrollWidth <= window.innerWidth
+    })`));
+    assert.match(regMobileState.urlSearch, /type=individual/i);
+    assert.strictEqual(regMobileState.individualShown, true);
+    assert.strictEqual(regMobileState.instHidden, true);
+    assert.strictEqual(regMobileState.noOverflow, true);
+
+    // 5. Institutional Step 1 -> Step 2 Account-Bound Draft Preservation & Explicit Confirmation on organization-onboarding.html
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    const existingEmail = 'auto.hosp.v402@obms.test';
+    const unintendedEmail = 'unintended.v402@obms.test';
+    await createUserAccount({
+      name: 'Dr. Existing Rep',
+      email: existingEmail,
+      phone: '+919800040200',
+      password: 'Password@123',
+      role: 'USER',
+      isVerified: true,
+      actorId: 'E2E_SEED'
+    });
+    await createUserAccount({
+      name: 'Wrong User',
+      email: unintendedEmail,
+      phone: '+919800040201',
+      password: 'Password@123',
+      role: 'USER',
+      isVerified: true,
+      actorId: 'E2E_SEED'
+    });
+    await browser.navigate(`http://127.0.0.1:${fePort}/pages/register.html?type=hospital`);
+    await browser.setValue('#instName', 'Sahyadri V402 Medical Centre');
+    await browser.setValue('#instSubType', 'MULTI_SPECIALTY');
+    await browser.setValue('#instLicenseNumber', 'MH-CEA-2026-402');
+    await browser.setValue('#instAuthority', 'Maharashtra Health Authority');
+    await browser.setValue('#instOfficialEmail', 'desk@sahyadri402.org');
+    await browser.setValue('#instPhone', '+91 20 2600 4020');
+    await browser.setValue('#instStreet', '18 Senapati Bapat Road');
+    await browser.setValue('#instCity', 'Pune');
+    await browser.setValue('#instDistrict', 'Pune');
+    await browser.setValue('#instState', 'Maharashtra');
+    await browser.setValue('#instPincode', '411004');
+    await browser.setValue('#instHours', '24 Hours Emergency');
+    await browser.click('#instStep1NextBtn');
+    await browser.waitFor(async () => await browser.eval('!document.getElementById("instStep2Form")?.classList.contains("d-none")'));
+    await browser.waitForText('#instDraftSummaryName', 'Sahyadri V402 Medical Centre');
+
+    // Bind draft explicitly to existingEmail before existing-account sign-in
+    await browser.setValue('#repEmail', existingEmail);
+    await browser.click('#instUseExistingAccountBtn');
+    await browser.waitForUrlIncludes('login.html');
+    await browser.waitFor(() => browser.eval('Boolean(document.getElementById("loginEmail"))'));
+    const onboardingLoginUrl = await browser.eval('window.location.href');
+
+    // Security check: if an unintended account signs in on this browser, draft is withheld and NOT submitted
+    await browser.setValue('#loginEmail', unintendedEmail);
+    await browser.setValue('#loginPassword', 'Password@123');
+    await browser.click('#loginSubmitBtn');
+    await browser.waitForUrlIncludes('organization-onboarding.html');
+    await browser.waitFor(async () => await browser.eval(`(() => {
+      const n = document.getElementById("foreignDraftNotice");
+      return Boolean(n && !n.classList.contains("d-none") && getComputedStyle(n).display !== "none");
+    })()`));
+    const unintendedConfirmShown = await browser.eval(`(() => {
+      const c = document.getElementById("pendingDraftConfirmCard");
+      return Boolean(c && (!c.classList.contains("d-none") || getComputedStyle(c).display !== "none"));
+    })()`);
+    assert.strictEqual(unintendedConfirmShown, false, 'Unintended user must NEVER see or submit another rep draft');
+    await browser.eval('window.OBMS_AUTH.logout()');
+    await browser.waitForUrlIncludes('login.html');
+
+    // Now the intended representative opens the onboarding login URL -> sees pre-filled Confirmation Card -> clicks Confirm & Submit
+    await browser.navigate(onboardingLoginUrl);
+    await browser.waitFor(() => browser.eval('Boolean(document.getElementById("loginEmail"))'));
+    await browser.setValue('#loginEmail', existingEmail);
+    await browser.setValue('#loginPassword', 'Password@123');
+    await browser.click('#loginSubmitBtn');
+    await browser.waitForUrlIncludes('organization-onboarding.html');
+    await browser.waitFor(async () => await browser.eval(`(() => {
+      const c = document.getElementById("pendingDraftConfirmCard");
+      return Boolean(c && !c.classList.contains("d-none") && getComputedStyle(c).display !== "none");
+    })()`));
+    const intendedForeignHidden = await browser.eval(`(() => {
+      const n = document.getElementById("foreignDraftNotice");
+      return Boolean(n && n.classList.contains("d-none") && getComputedStyle(n).display === "none");
+    })()`);
+    assert.strictEqual(intendedForeignHidden, true, 'Foreign draft notice must stay hidden for intended account');
+    await browser.waitForText('#pendingDraftConfirmCard', 'Sahyadri V402 Medical Centre');
+    await browser.click('#confirmSubmitDraftBtn');
+    await browser.waitForText('#myApplicationsContainer', 'Sahyadri V402 Medical Centre');
+    await browser.waitForText('#myApplicationsContainer', 'PENDING');
+
+    await browser.eval('window.OBMS_AUTH.logout()');
+    await browser.waitForUrlIncludes('login.html');
+
+    // 6. Login page surfaces the 3-option quick bar alongside recovery & auth forms
     await browser.navigate(`http://127.0.0.1:${fePort}/pages/login.html`);
     await browser.waitForText('.auth-quick-options', 'Blood Bank');
     const loginQuickCount = await browser.eval('document.querySelectorAll(".auth-quick-options a").length');

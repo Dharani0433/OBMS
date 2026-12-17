@@ -7,7 +7,8 @@ const AUTH_KEYS = {
   TOKEN: 'obms_token',
   USER: 'obms_user',
   REMEMBER: 'obms_remember_me',
-  PENDING_VERIFY: 'obms_pending_verify'
+  PENDING_VERIFY: 'obms_pending_verify',
+  PENDING_ORG_APP: 'obms_pending_org_application'
 };
 
 const ROLES = {
@@ -167,6 +168,65 @@ function getPendingVerificationContext() {
   } catch (_) {
     return null;
   }
+}
+
+function sanitizeOrgDraft(draft) {
+  if (!draft || typeof draft !== 'object') return null;
+  const clone = { ...draft };
+  delete clone.password;
+  delete clone.confirmPassword;
+  delete clone.token;
+  if (clone.orgData && typeof clone.orgData === 'object') {
+    const orgCopy = { ...clone.orgData };
+    delete orgCopy.password;
+    delete orgCopy.confirmPassword;
+    delete orgCopy.token;
+    clone.orgData = orgCopy;
+  }
+  return clone;
+}
+
+function setPendingOrgApplicationDraft(draft) {
+  try {
+    const clean = sanitizeOrgDraft(draft);
+    if (!clean) {
+      localStorage.removeItem(AUTH_KEYS.PENDING_ORG_APP);
+    } else {
+      localStorage.setItem(AUTH_KEYS.PENDING_ORG_APP, JSON.stringify({ ...clean, savedAt: Date.now() }));
+    }
+  } catch (_) {}
+}
+
+function getPendingOrgApplicationDraft() {
+  try {
+    const raw = localStorage.getItem(AUTH_KEYS.PENDING_ORG_APP);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.savedAt && Date.now() - Number(parsed.savedAt) > 7 * 24 * 60 * 60 * 1000) {
+      localStorage.removeItem(AUTH_KEYS.PENDING_ORG_APP);
+      return null;
+    }
+    return sanitizeOrgDraft(parsed);
+  } catch (_) {
+    return null;
+  }
+}
+
+function clearPendingOrgApplicationDraft() {
+  try {
+    localStorage.removeItem(AUTH_KEYS.PENDING_ORG_APP);
+  } catch (_) {}
+}
+
+function isOrgDraftBoundToUser(draft, user) {
+  if (!draft || !draft.orgData || !user) return false;
+  if (draft.intendedUserId && user.id) {
+    return String(draft.intendedUserId) === String(user.id);
+  }
+  const draftEmail = String(draft.intendedAccountEmail || '').trim().toLowerCase();
+  const userEmail = String(user.email || '').trim().toLowerCase();
+  if (!draftEmail || !userEmail) return false;
+  return draftEmail === userEmail;
 }
 
 async function applyAuthPersistence(rememberMe = true) {
@@ -727,6 +787,10 @@ const obmsAuthApi = {
   getRememberPreference,
   setPendingVerificationContext,
   getPendingVerificationContext,
+  setPendingOrgApplicationDraft,
+  getPendingOrgApplicationDraft,
+  clearPendingOrgApplicationDraft,
+  isOrgDraftBoundToUser,
   initFirebaseAuthIfEnabled,
   waitForFirebaseAuthState,
   getStoredTokenRemainingSeconds,

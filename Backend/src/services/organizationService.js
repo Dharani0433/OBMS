@@ -50,24 +50,28 @@ function isSyntheticOrgNameOrLicense(name = '', licenseNumber = '') {
 function formatOrganization(docId, data = {}) {
   const addr = data.address && typeof data.address === 'object'
     ? data.address
-    : { street: data.address || '', city: data.city || '', state: data.state || '', pincode: '' };
+    : { street: data.address || '', city: data.city || '', district: data.district || '', state: data.state || '', pincode: '' };
 
   return {
     id: docId,
     orgId: docId,
     name: data.name || '',
     organizationType: data.organizationType || 'BLOOD_BANK',
+    facilitySubType: data.facilitySubType || null,
     status: data.status || 'PENDING_VERIFICATION',
     isVerified: data.status === 'VERIFIED' && data.isActive !== false,
     isActive: data.isActive !== false,
     address: addr,
-    formattedAddress: [addr.street, addr.city || data.city, addr.state || data.state, addr.pincode].filter(Boolean).join(', '),
+    formattedAddress: [addr.street, addr.city || data.city, addr.district || data.district, addr.state || data.state, addr.pincode].filter(Boolean).join(', '),
     city: data.city || addr.city || '',
+    district: data.district || addr.district || '',
     state: data.state || addr.state || '',
+    pincode: addr.pincode || data.pincode || '',
     officialEmail: data.officialEmail || '',
     phone: data.phone || '',
     operatingHours: data.operatingHours || '',
     licenseNumber: data.licenseNumber || '',
+    licenseValidUntil: data.licenseValidUntil || null,
     registrationAuthority: data.registrationAuthority || '',
     authorizedContact: data.authorizedContact || { name: '', title: '', email: '', phone: '' },
     applicantUserId: data.applicantUserId || null,
@@ -153,32 +157,58 @@ async function isOrgManagerOrAdmin(orgId, actingUser) {
 async function applyForOrganization(payload, actingUser) {
   assertDatabaseAvailable();
 
-  const existingOrgsSnap = await db
-    .collection(ORGANIZATIONS_COLLECTION)
-    .where('applicantUserId', '==', String(actingUser.id))
-    .get();
+  const orgType = String(payload.organizationType || 'BLOOD_BANK').trim().toUpperCase();
+  const orgName = String(payload.name || '').trim();
+  const officialEmail = String(payload.officialEmail || '').trim().toLowerCase();
+  const licenseNumber = String(payload.licenseNumber || '').trim();
+  const normalizedLicKey = licenseNumber.toUpperCase();
+  const city = String(payload.city || '').trim();
+  const district = String(payload.district || payload.address?.district || '').trim();
+  const state = String(payload.state || '').trim();
+  const street = String(payload.street || (typeof payload.address === 'string' ? payload.address : payload.address?.street) || '').trim();
+  const pincode = String(payload.pincode || payload.address?.pincode || '').trim();
+  const facilitySubType = payload.facilitySubType ? String(payload.facilitySubType).trim().toUpperCase() : null;
+  const licenseValidUntil = payload.licenseValidUntil ? String(payload.licenseValidUntil).trim().slice(0, 10) : null;
 
-  let hasOpenApp = false;
-  existingOrgsSnap.forEach((doc) => {
-    const st = String(doc.data().status || '').toUpperCase();
-    if (st === 'PENDING_VERIFICATION' || st === 'CORRECTION_REQUESTED' || st === 'VERIFIED') {
-      hasOpenApp = true;
+  const allOrgsSnap = await db.collection(ORGANIZATIONS_COLLECTION).get();
+  let duplicateApplicant = false;
+  let duplicateLicense = false;
+  let duplicateEmail = false;
+
+  allOrgsSnap.forEach((doc) => {
+    const d = doc.data() || {};
+    const st = String(d.status || '').toUpperCase();
+    if (st === 'REJECTED') return;
+    if (String(d.applicantUserId || '') === String(actingUser.id) && ['PENDING_VERIFICATION', 'UNDER_REVIEW', 'CORRECTION_REQUESTED', 'VERIFIED', 'SUSPENDED'].includes(st)) {
+      duplicateApplicant = true;
+    }
+    if (
+      String(d.organizationType || '').toUpperCase() === orgType &&
+      normalizedLicKey &&
+      String(d.licenseNumber || '').trim().toUpperCase() === normalizedLicKey
+    ) {
+      duplicateLicense = true;
+    }
+    if (officialEmail && String(d.officialEmail || '').trim().toLowerCase() === officialEmail) {
+      duplicateEmail = true;
     }
   });
 
-  if (hasOpenApp && String(actingUser.role || '').toUpperCase() !== ROLES.ADMIN) {
+  if (duplicateApplicant && String(actingUser.role || '').toUpperCase() !== ROLES.ADMIN) {
     const err = new Error('You already have an active or pending organization onboarding application.');
     err.statusCode = 409;
     throw err;
   }
-
-  const orgType = String(payload.organizationType || 'BLOOD_BANK').trim().toUpperCase();
-  const orgName = String(payload.name || '').trim();
-  const officialEmail = String(payload.officialEmail || '').trim().toLowerCase();
-  const city = String(payload.city || '').trim();
-  const state = String(payload.state || '').trim();
-  const street = String(payload.street || (typeof payload.address === 'string' ? payload.address : payload.address?.street) || '').trim();
-  const pincode = String(payload.pincode || payload.address?.pincode || '').trim();
+  if (duplicateLicense) {
+    const err = new Error(`An active or pending ${orgType.replace('_', ' ').toLowerCase()} record already exists for registration/licence number ${licenseNumber}.`);
+    err.statusCode = 409;
+    throw err;
+  }
+  if (duplicateEmail) {
+    const err = new Error('An active or pending organization onboarding record already exists for this official email address.');
+    err.statusCode = 409;
+    throw err;
+  }
 
   const now = admin.firestore.Timestamp.now();
   const docRef = db.collection(ORGANIZATIONS_COLLECTION).doc();
@@ -188,19 +218,23 @@ async function applyForOrganization(payload, actingUser) {
     orgId,
     name: orgName,
     organizationType: orgType,
+    facilitySubType,
     status: 'PENDING_VERIFICATION',
-    address: { street, city, state, pincode },
+    address: { street, city, district, state, pincode },
     city,
+    district,
     state,
+    pincode,
     officialEmail,
     phone: String(payload.phone || '').trim(),
     operatingHours: String(payload.operatingHours || '').trim(),
     licenseNumber: String(payload.licenseNumber || '').trim(),
+    licenseValidUntil,
     registrationAuthority: String(payload.registrationAuthority || '').trim(),
     authorizedContact: {
       name: String(payload.authorizedContactName || actingUser.name || '').trim(),
-      title: String(payload.authorizedContactTitle || 'Authorized Representative').trim(),
-      email: String(payload.authorizedContactEmail || officialEmail).trim().toLowerCase(),
+      title: String(payload.authorizedContactTitle || actingUser.designation || 'Authorized Representative').trim(),
+      email: String(payload.authorizedContactEmail || actingUser.email || officialEmail).trim().toLowerCase(),
       phone: String(payload.authorizedContactPhone || payload.phone || '').trim()
     },
     applicantUserId: String(actingUser.id),
@@ -273,6 +307,9 @@ async function resubmitOrganization(orgId, payload, actingUser) {
 
   const now = admin.firestore.Timestamp.now();
   const city = payload.city !== undefined ? String(payload.city).trim() : current.city;
+  const district = payload.district !== undefined
+    ? String(payload.district).trim()
+    : current.district || (current.address && current.address.district) || '';
   const state = payload.state !== undefined ? String(payload.state).trim() : current.state;
   const street = payload.street !== undefined
     ? String(payload.street).trim()
@@ -293,13 +330,19 @@ async function resubmitOrganization(orgId, payload, actingUser) {
 
   const updates = {
     name: payload.name ? String(payload.name).trim() : current.name,
-    address: { street, city, state, pincode },
+    facilitySubType: payload.facilitySubType !== undefined ? String(payload.facilitySubType).trim().toUpperCase() : current.facilitySubType || null,
+    address: { street, city, district, state, pincode },
     city,
+    district,
     state,
+    pincode,
     officialEmail: payload.officialEmail ? String(payload.officialEmail).trim().toLowerCase() : current.officialEmail,
     phone: payload.phone ? String(payload.phone).trim() : current.phone,
     operatingHours: payload.operatingHours ? String(payload.operatingHours).trim() : current.operatingHours,
     licenseNumber: payload.licenseNumber ? String(payload.licenseNumber).trim() : current.licenseNumber,
+    licenseValidUntil: payload.licenseValidUntil !== undefined
+      ? (payload.licenseValidUntil ? String(payload.licenseValidUntil).trim().slice(0, 10) : null)
+      : (current.licenseValidUntil || null),
     registrationAuthority: payload.registrationAuthority !== undefined
       ? String(payload.registrationAuthority).trim()
       : current.registrationAuthority,

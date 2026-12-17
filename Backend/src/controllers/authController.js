@@ -33,7 +33,9 @@ const register = async (req, res, next) => {
       address,
       city,
       state,
-      pincode
+      pincode,
+      registrationIntent,
+      designation
     } = req.body;
 
     const result = await authService.registerUser({
@@ -50,7 +52,9 @@ const register = async (req, res, next) => {
       address,
       city,
       state,
-      pincode
+      pincode,
+      registrationIntent,
+      designation
     });
 
     return sendCreated(res, 'User registered successfully', result);
@@ -294,6 +298,8 @@ const firebaseSync = async (req, res, next) => {
       city: req.body.city,
       state: req.body.state,
       pincode: req.body.pincode,
+      registrationIntent: req.body.registrationIntent,
+      designation: req.body.designation,
       syncContext: req.body.syncContext
     });
     return sendSuccess(res, 'User profile synchronized successfully', user);

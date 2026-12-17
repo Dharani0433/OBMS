@@ -1980,12 +1980,14 @@ window.openAdminOrgReviewModal = function (orgId) {
       <div class="audit-modal-meta-card">
         <div class="small text-muted">Organization</div>
         <div class="fw-bold">${e(org.name)}</div>
-        <div class="small text-muted">${e(org.organizationType)} &middot; ${e(org.city)}</div>
+        <div class="small text-muted">${e(org.organizationType)}${org.facilitySubType ? ` &middot; ${e(org.facilitySubType.replace(/_/g, ' '))}` : ''}</div>
+        <div class="small text-muted">${e(org.formattedAddress || [org.city, org.district, org.state].filter(Boolean).join(', '))}</div>
       </div>
       <div class="audit-modal-meta-card">
-        <div class="small text-muted">License &amp; Contact</div>
-        <div class="font-monospace small">${e(org.licenseNumber || '—')} (${e(org.registrationAuthority || 'Authority N/A')})</div>
-        <div class="small text-muted">${e(org.authorizedContact?.name || '')} &middot; ${e(org.phone || '')}</div>
+        <div class="small text-muted">License &amp; Authorized Representative</div>
+        <div class="font-monospace small">${e(org.licenseNumber || '—')}${org.licenseValidUntil ? ` (Valid: ${e(org.licenseValidUntil)})` : ''}</div>
+        <div class="small text-muted">${e(org.registrationAuthority || 'Authority N/A')}</div>
+        <div class="small text-muted">${e(org.authorizedContact?.name || '')}${org.authorizedContact?.title ? ` (${e(org.authorizedContact.title)})` : ''} &middot; ${e(org.phone || '')}</div>
       </div>
     </div>
 

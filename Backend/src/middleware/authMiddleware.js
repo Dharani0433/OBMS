@@ -269,6 +269,7 @@ const authMiddleware = async (req, res, next) => {
           emailVerified: authenticatedPrincipal.emailVerified ?? Boolean(userData.isVerified),
           role: resolvedRole,
           name: userData.name || authenticatedPrincipal.name,
+          designation: userData.designation || null,
           isActive: userData.isActive !== false,
           isVerified: resolvedVerified,
           bloodBankId: userData.bloodBankId || userData.assignedBloodBankId || null,
