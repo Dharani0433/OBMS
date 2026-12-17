@@ -14,9 +14,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-  <link rel="stylesheet" href="../assets/css/style.css?v=4.0.1">
-  <link rel="stylesheet" href="../assets/css/auth.css?v=4.0.1">
-  <link rel="stylesheet" href="../assets/css/responsive.css?v=4.0.1">
+  <link rel="stylesheet" href="../assets/css/style.css?v=4.0.2">
+  <link rel="stylesheet" href="../assets/css/auth.css?v=4.0.2">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=4.0.2">
 </head>
 <body>
   <a href="#mainContent" class="skip-link">Skip to registration form</a>
@@ -74,7 +74,7 @@
 
         <div class="reg-path-grid" id="registerAccountTypeGrid" role="radiogroup" aria-label="Account registration type">
           <button type="button" class="reg-path-card active" data-reg-type="individual" role="radio" aria-checked="true" id="regOptIndividual">
-            <span class="reg-path-icon" aria-hidden="true"><i class="fa-solid fa-user-heart"></i></span>
+            <span class="reg-path-icon" aria-hidden="true"><i class="fa-solid fa-hand-holding-heart"></i></span>
             <span class="reg-path-title">Individual</span>
             <span class="reg-path-desc">Donate blood, request blood and book appointments.</span>
           </button>
@@ -91,10 +91,12 @@
         </div>
 
         <div class="reg-stepper-bar d-none" id="orgOnboardingRoadmap" aria-live="polite">
-          <div class="reg-stepper-item current"><span class="reg-stepper-num">1</span>Representative Account</div>
-          <div class="reg-stepper-item"><span class="reg-stepper-num">2</span>Email Verification</div>
-          <div class="reg-stepper-item"><span class="reg-stepper-num">3</span><span id="roadmapOrgTypeLabel">Organization</span> Application</div>
-          <div class="reg-stepper-item"><span class="reg-stepper-num">4</span>Admin Review &amp; Portal</div>
+          <div class="reg-stepper-item current" id="roadmapStep1"><span class="reg-stepper-num">1</span><span id="roadmapOrgTypeLabel">Organization</span> Info</div>
+          <div class="reg-stepper-item" id="roadmapStep2"><span class="reg-stepper-num">2</span>Representative Account</div>
+          <div class="reg-stepper-item" id="roadmapStep3"><span class="reg-stepper-num">3</span>Email Verification</div>
+          <div class="reg-stepper-item" id="roadmapStep4"><span class="reg-stepper-num">4</span>Application Submit</div>
+          <div class="reg-stepper-item" id="roadmapStep5"><span class="reg-stepper-num">5</span>Admin Review</div>
+          <div class="reg-stepper-item" id="roadmapStep6"><span class="reg-stepper-num">6</span>Institutional Portal</div>
         </div>
 
         <div class="auth-alert" id="registerAlertBox" role="alert" aria-live="assertive">
@@ -105,178 +107,393 @@
               <a href="login.html" class="btn-blood-outline btn-sm" id="regExistingLoginLink"><i class="fa-solid fa-right-to-bracket"></i> Sign In Instead</a>
               <a href="forgot-password.html" class="btn-blood-ghost btn-sm"><i class="fa-solid fa-key"></i> Forgot Password</a>
             </div>
-            <div class="small mt-2 text-secondary">If your profile was previously deleted or you need to restore a missing profile, sign in with your verified email to submit a recovery request.</div>
+            <div class="small mt-2 text-secondary">If you already hold a verified OBMS account (or your profile was previously removed), sign in with that email to continue without losing your facility application.</div>
           </div>
         </div>
 
-        <form id="registerForm" novalidate>
-          <div class="row g-3">
-            <div class="col-12 col-md-6 obms-form-group mb-0">
-              <label for="regFullName" class="obms-form-label"><span>Full Name</span><span class="required-star" aria-hidden="true">*</span></label>
-              <div class="input-with-icon">
-                <i class="fa-regular fa-user input-icon-prefix" aria-hidden="true"></i>
-                <input type="text" id="regFullName" class="obms-input" placeholder="Aarav Sharma" autocomplete="name" required>
+        <!-- ========== PATH A: INDIVIDUAL REGISTRATION ========== -->
+        <div id="individualRegistrationPanel">
+          <form id="registerForm" novalidate>
+            <div class="row g-3">
+              <div class="col-12 col-md-4 obms-form-group mb-0">
+                <label for="regFullName" class="obms-form-label"><span>Full Name</span><span class="required-star" aria-hidden="true">*</span></label>
+                <div class="input-with-icon">
+                  <i class="fa-regular fa-user input-icon-prefix" aria-hidden="true"></i>
+                  <input type="text" id="regFullName" class="obms-input" placeholder="Aarav Sharma" autocomplete="name" required>
+                </div>
+                <div class="input-error-msg">Full name must be at least 2 characters.</div>
               </div>
-              <div class="input-error-msg">Full name must be at least 2 characters.</div>
-            </div>
 
-            <div class="col-12 col-md-6 obms-form-group mb-0">
-              <label for="regEmail" class="obms-form-label"><span>Email Address</span><span class="required-star" aria-hidden="true">*</span></label>
-              <div class="input-with-icon">
-                <i class="fa-regular fa-envelope input-icon-prefix" aria-hidden="true"></i>
-                <input type="email" id="regEmail" class="obms-input" placeholder="name@example.com" autocomplete="email" required>
+              <div class="col-12 col-md-4 obms-form-group mb-0">
+                <label for="regEmail" class="obms-form-label"><span>Email Address</span><span class="required-star" aria-hidden="true">*</span></label>
+                <div class="input-with-icon">
+                  <i class="fa-regular fa-envelope input-icon-prefix" aria-hidden="true"></i>
+                  <input type="email" id="regEmail" class="obms-input" placeholder="name@example.com" autocomplete="email" required>
+                </div>
+                <div class="input-error-msg">Please enter a valid email address.</div>
               </div>
-              <div class="input-error-msg">Please enter a valid email address.</div>
-            </div>
 
-            <div class="col-12 col-md-6 obms-form-group mb-0">
-              <label for="regPhone" class="obms-form-label"><span>Phone Number</span><span class="required-star" aria-hidden="true">*</span></label>
-              <div class="input-with-icon">
-                <i class="fa-solid fa-phone input-icon-prefix" aria-hidden="true"></i>
-                <input type="tel" id="regPhone" class="obms-input" placeholder="+91 9876543210" autocomplete="tel" required>
+              <div class="col-12 col-md-4 obms-form-group mb-0">
+                <label for="regPhone" class="obms-form-label"><span>Phone Number</span><span class="required-star" aria-hidden="true">*</span></label>
+                <div class="input-with-icon">
+                  <i class="fa-solid fa-phone input-icon-prefix" aria-hidden="true"></i>
+                  <input type="tel" id="regPhone" class="obms-input" placeholder="+91 9876543210" autocomplete="tel" required>
+                </div>
+                <div class="input-error-msg">Please enter a valid 7-20 digit phone number.</div>
               </div>
-              <div class="input-error-msg">Please enter a valid 7-20 digit phone number.</div>
+
+              <div class="col-6 col-md-3 obms-form-group mb-0">
+                <label for="regDob" class="obms-form-label"><span>Date of Birth</span></label>
+                <input type="date" id="regDob" class="obms-input" autocomplete="bday">
+              </div>
+
+              <div class="col-6 col-md-3 obms-form-group mb-0">
+                <label for="regGender" class="obms-form-label"><span>Gender</span></label>
+                <select id="regGender" class="obms-input form-select">
+                  <option value="">Select</option>
+                  <option value="MALE">Male</option>
+                  <option value="FEMALE">Female</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </div>
+
+              <div class="col-12 col-md-6 obms-form-group mb-0">
+                <label for="regCity" class="obms-form-label"><span>City (Optional)</span></label>
+                <input type="text" id="regCity" class="obms-input" placeholder="Mumbai" autocomplete="address-level2">
+              </div>
             </div>
 
-            <div class="col-6 col-md-3 obms-form-group mb-0">
-              <label for="regDob" class="obms-form-label"><span>Date of Birth</span></label>
-              <input type="date" id="regDob" class="obms-input" autocomplete="bday">
+            <!-- Optional Blood Group (never guessed/inferred) -->
+            <div class="obms-form-group mt-3" id="bloodGroupSection">
+              <div class="d-flex align-items-baseline justify-content-between gap-2 mb-1">
+                <label class="obms-form-label mb-0" style="display:flex;align-items:baseline;gap:0.45rem;flex-wrap:wrap;justify-content:flex-start;">
+                  <span style="white-space:nowrap;">Blood Group</span>
+                  <span class="text-muted fw-normal" id="bgOptionalLabel" style="font-size:0.78rem;">(Optional &mdash; can also be completed when donating)</span>
+                </label>
+                <button type="button" class="btn btn-link p-0 small text-muted" id="clearBloodGroupBtn" style="font-size:0.75rem;flex-shrink:0;">Clear</button>
+              </div>
+              <div class="blood-group-grid">
+                <div class="blood-type-option"><input type="radio" name="bloodGroup" id="bgAp" value="A+"><label class="blood-type-pill" for="bgAp">A+</label></div>
+                <div class="blood-type-option"><input type="radio" name="bloodGroup" id="bgAn" value="A-"><label class="blood-type-pill" for="bgAn">A-</label></div>
+                <div class="blood-type-option"><input type="radio" name="bloodGroup" id="bgBp" value="B+"><label class="blood-type-pill" for="bgBp">B+</label></div>
+                <div class="blood-type-option"><input type="radio" name="bloodGroup" id="bgBn" value="B-"><label class="blood-type-pill" for="bgBn">B-</label></div>
+                <div class="blood-type-option"><input type="radio" name="bloodGroup" id="bgABp" value="AB+"><label class="blood-type-pill" for="bgABp">AB+</label></div>
+                <div class="blood-type-option"><input type="radio" name="bloodGroup" id="bgABn" value="AB-"><label class="blood-type-pill" for="bgABn">AB-</label></div>
+                <div class="blood-type-option"><input type="radio" name="bloodGroup" id="bgOp" value="O+"><label class="blood-type-pill" for="bgOp">O+</label></div>
+                <div class="blood-type-option"><input type="radio" name="bloodGroup" id="bgOn" value="O-"><label class="blood-type-pill" for="bgOn">O-</label></div>
+              </div>
             </div>
 
-            <div class="col-6 col-md-3 obms-form-group mb-0">
-              <label for="regGender" class="obms-form-label"><span>Gender</span></label>
-              <select id="regGender" class="obms-input form-select">
-                <option value="">Select</option>
-                <option value="MALE">Male</option>
-                <option value="FEMALE">Female</option>
-                <option value="OTHER">Other</option>
-              </select>
+            <!-- Optional Location Details -->
+            <div class="row g-3 mt-1">
+              <div class="col-12 col-md-4 obms-form-group mb-0">
+                <label for="regAddress" class="obms-form-label"><span>Street Address (Optional)</span></label>
+                <input type="text" id="regAddress" class="obms-input" placeholder="123 Health Ave" autocomplete="street-address">
+              </div>
+              <div class="col-6 col-md-4 obms-form-group mb-0">
+                <label for="regState" class="obms-form-label"><span>State (Optional)</span></label>
+                <input type="text" id="regState" class="obms-input" placeholder="Maharashtra" autocomplete="address-level1">
+              </div>
+              <div class="col-6 col-md-4 obms-form-group mb-0">
+                <label for="regPincode" class="obms-form-label"><span>Pincode (Optional)</span></label>
+                <input type="text" id="regPincode" class="obms-input" placeholder="400001" autocomplete="postal-code">
+              </div>
             </div>
-          </div>
 
-          <!-- Optional Blood Group (never guessed/inferred) -->
-          <div class="obms-form-group mt-3" id="bloodGroupSection">
-            <div class="d-flex align-items-baseline justify-content-between gap-2 mb-1">
-              <label class="obms-form-label mb-0" style="display:flex;align-items:baseline;gap:0.45rem;flex-wrap:wrap;justify-content:flex-start;">
-                <span style="white-space:nowrap;">Blood Group</span>
-                <span class="text-muted fw-normal" id="bgOptionalLabel" style="font-size:0.78rem;">(Optional &mdash; can also be completed when donating)</span>
+            <!-- Passwords -->
+            <div class="row g-3 mt-1">
+              <div class="col-12 col-md-6 obms-form-group mb-0">
+                <label for="regPassword" class="obms-form-label"><span>Password</span><span class="required-star" aria-hidden="true">*</span></label>
+                <div class="input-with-icon">
+                  <i class="fa-solid fa-lock input-icon-prefix" aria-hidden="true"></i>
+                  <input type="password" id="regPassword" class="obms-input" placeholder="Minimum 6 characters" autocomplete="new-password" required style="padding-right:2.6rem;">
+                  <button type="button" id="toggleRegPasswordBtn" aria-label="Show password" style="position:absolute;right:0.8rem;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-muted);cursor:pointer;">
+                    <i class="fa-regular fa-eye" aria-hidden="true"></i>
+                  </button>
+                </div>
+                <div class="strength-meter-box">
+                  <div class="strength-bar-track"><div class="strength-bar-fill" id="strengthFill"></div></div>
+                  <span class="strength-text" id="strengthText">Password strength</span>
+                </div>
+                <div class="input-error-msg">Password must be at least 6 characters long.</div>
+              </div>
+
+              <div class="col-12 col-md-6 obms-form-group mb-0">
+                <label for="regConfirmPassword" class="obms-form-label"><span>Confirm Password</span><span class="required-star" aria-hidden="true">*</span></label>
+                <div class="input-with-icon">
+                  <i class="fa-solid fa-shield-halved input-icon-prefix" aria-hidden="true"></i>
+                  <input type="password" id="regConfirmPassword" class="obms-input" placeholder="Confirm your password" autocomplete="new-password" required style="padding-right:2.6rem;">
+                  <button type="button" id="toggleRegConfirmBtn" aria-label="Show confirmation password" style="position:absolute;right:0.8rem;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-muted);cursor:pointer;">
+                    <i class="fa-regular fa-eye" aria-hidden="true"></i>
+                  </button>
+                </div>
+                <div class="input-error-msg">Passwords do not match.</div>
+              </div>
+            </div>
+
+            <div class="my-3">
+              <label class="d-flex align-items-start gap-2" style="cursor:pointer;font-size:0.86rem;color:var(--text-secondary);">
+                <input type="checkbox" id="termsConsent" required style="margin-top:0.25rem;width:16px;height:16px;accent-color:#C1121F;">
+                <span>I verify that the information provided is accurate and agree to OBMS's terms for donor eligibility &amp; clinical privacy.</span>
               </label>
-              <button type="button" class="btn btn-link p-0 small text-muted" id="clearBloodGroupBtn" style="font-size:0.75rem;flex-shrink:0;">Clear</button>
             </div>
-            <div class="blood-group-grid">
-              <div class="blood-type-option"><input type="radio" name="bloodGroup" id="bgAp" value="A+"><label class="blood-type-pill" for="bgAp">A+</label></div>
-              <div class="blood-type-option"><input type="radio" name="bloodGroup" id="bgAn" value="A-"><label class="blood-type-pill" for="bgAn">A-</label></div>
-              <div class="blood-type-option"><input type="radio" name="bloodGroup" id="bgBp" value="B+"><label class="blood-type-pill" for="bgBp">B+</label></div>
-              <div class="blood-type-option"><input type="radio" name="bloodGroup" id="bgBn" value="B-"><label class="blood-type-pill" for="bgBn">B-</label></div>
-              <div class="blood-type-option"><input type="radio" name="bloodGroup" id="bgABp" value="AB+"><label class="blood-type-pill" for="bgABp">AB+</label></div>
-              <div class="blood-type-option"><input type="radio" name="bloodGroup" id="bgABn" value="AB-"><label class="blood-type-pill" for="bgABn">AB-</label></div>
-              <div class="blood-type-option"><input type="radio" name="bloodGroup" id="bgOp" value="O+"><label class="blood-type-pill" for="bgOp">O+</label></div>
-              <div class="blood-type-option"><input type="radio" name="bloodGroup" id="bgOn" value="O-"><label class="blood-type-pill" for="bgOn">O-</label></div>
-            </div>
-          </div>
 
-          <!-- Optional Address Grid -->
-          <div class="row g-3 mt-1">
-            <div class="col-12 col-md-6 obms-form-group mb-0">
-              <label for="regAddress" class="obms-form-label"><span>Street Address</span></label>
-              <input type="text" id="regAddress" class="obms-input" placeholder="123 Health Ave" autocomplete="street-address">
-            </div>
-            <div class="col-12 col-md-6 obms-form-group mb-0">
-              <label for="regCity" class="obms-form-label"><span>City</span></label>
-              <input type="text" id="regCity" class="obms-input" placeholder="Mumbai" autocomplete="address-level2">
-            </div>
-            <div class="col-6 obms-form-group mb-0">
-              <label for="regState" class="obms-form-label"><span>State</span></label>
-              <input type="text" id="regState" class="obms-input" placeholder="Maharashtra" autocomplete="address-level1">
-            </div>
-            <div class="col-6 obms-form-group mb-0">
-              <label for="regPincode" class="obms-form-label"><span>Pincode</span></label>
-              <input type="text" id="regPincode" class="obms-input" placeholder="400001" autocomplete="postal-code">
-            </div>
-          </div>
+            <button type="submit" class="btn-blood-primary" id="registerSubmitBtn" style="width:100%;justify-content:center;padding:0.82rem;">
+              <i class="fa-solid fa-user-plus" aria-hidden="true"></i> Create Account
+            </button>
+          </form>
+        </div>
 
-          <!-- Passwords -->
-          <div class="row g-3 mt-1">
-            <div class="col-12 col-md-6 obms-form-group mb-0">
-              <label for="regPassword" class="obms-form-label"><span>Password</span><span class="required-star" aria-hidden="true">*</span></label>
-              <div class="input-with-icon">
-                <i class="fa-solid fa-lock input-icon-prefix" aria-hidden="true"></i>
-                <input type="password" id="regPassword" class="obms-input" placeholder="Minimum 6 characters" autocomplete="new-password" required style="padding-right:2.6rem;">
-                <button type="button" id="toggleRegPasswordBtn" aria-label="Show password" style="position:absolute;right:0.8rem;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-muted);cursor:pointer;">
-                  <i class="fa-regular fa-eye" aria-hidden="true"></i>
-                </button>
+        <!-- ========== PATHS B & C: HOSPITAL / BLOOD BANK MULTI-STEP INSTITUTIONAL REGISTRATION ========== -->
+        <div id="institutionalRegistrationPanel" class="d-none">
+          <!-- Step 1: Institutional Information -->
+          <form id="instStep1Form" novalidate>
+            <div class="row g-3">
+              <div class="col-12 col-md-7 obms-form-group mb-0">
+                <label for="instName" class="obms-form-label"><span id="instNameLabel">Hospital Name</span><span class="required-star" aria-hidden="true">*</span></label>
+                <input type="text" id="instName" class="obms-input" required minlength="3" maxlength="200" placeholder="e.g. Sahyadri Specialty Hospital">
+                <div class="input-error-msg">Facility name must be at least 3 characters.</div>
               </div>
-              <div class="strength-meter-box">
-                <div class="strength-bar-track"><div class="strength-bar-fill" id="strengthFill"></div></div>
-                <span class="strength-text" id="strengthText">Password strength</span>
+
+              <div class="col-12 col-md-5 obms-form-group mb-0">
+                <label for="instSubType" class="obms-form-label"><span id="instSubTypeLabel">Hospital Type</span><span class="required-star" aria-hidden="true">*</span></label>
+                <select id="instSubType" class="obms-input form-select" required></select>
+                <div class="input-error-msg">Please select an institutional type.</div>
               </div>
-              <div class="input-error-msg">Password must be at least 6 characters long.</div>
-            </div>
 
-            <div class="col-12 col-md-6 obms-form-group mb-0">
-              <label for="regConfirmPassword" class="obms-form-label"><span>Confirm Password</span><span class="required-star" aria-hidden="true">*</span></label>
-              <div class="input-with-icon">
-                <i class="fa-solid fa-shield-check input-icon-prefix" aria-hidden="true"></i>
-                <input type="password" id="regConfirmPassword" class="obms-input" placeholder="Confirm your password" autocomplete="new-password" required style="padding-right:2.6rem;">
-                <button type="button" id="toggleRegConfirmBtn" aria-label="Show confirmation password" style="position:absolute;right:0.8rem;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-muted);cursor:pointer;">
-                  <i class="fa-regular fa-eye" aria-hidden="true"></i>
-                </button>
+              <div class="col-12 col-md-6 obms-form-group mb-0">
+                <label for="instLicenseNumber" class="obms-form-label"><span id="instLicenseLabel">Hospital Registration Number</span><span class="required-star" aria-hidden="true">*</span></label>
+                <input type="text" id="instLicenseNumber" class="obms-input" required minlength="3" maxlength="120" placeholder="e.g. MH-CEA-2026-8841">
+                <div class="input-error-msg">Registration / licence number is required.</div>
               </div>
-              <div class="input-error-msg">Passwords do not match.</div>
-            </div>
-          </div>
 
-          <div class="my-4">
-            <label class="d-flex align-items-start gap-2" style="cursor:pointer;font-size:0.875rem;color:var(--text-secondary);">
-              <input type="checkbox" id="termsConsent" required style="margin-top:0.25rem;width:16px;height:16px;accent-color:#C1121F;">
-              <span>I verify that the information provided is accurate and agree to OBMS's terms for donor eligibility &amp; clinical privacy.</span>
-            </label>
-          </div>
+              <div class="col-12 col-md-6 obms-form-group mb-0 d-none" id="instLicenseValidUntilWrap">
+                <label for="instLicenseValidUntil" class="obms-form-label"><span>Licence Validity Date</span><span class="required-star" aria-hidden="true">*</span></label>
+                <input type="date" id="instLicenseValidUntil" class="obms-input">
+                <div class="input-error-msg">Non-expired blood bank licence validity date is required.</div>
+              </div>
 
-          <button type="submit" class="btn-blood-primary" id="registerSubmitBtn" style="width:100%;justify-content:center;padding:0.85rem;">
-            <i class="fa-solid fa-user-plus" aria-hidden="true"></i> Create Account
-          </button>
+              <div class="col-12 col-md-6 obms-form-group mb-0" id="instAuthorityWrap">
+                <label for="instAuthority" class="obms-form-label"><span id="instAuthorityLabel">Licensing / Accrediting Authority</span></label>
+                <input type="text" id="instAuthority" class="obms-input" maxlength="140" placeholder="e.g. State Health Authority / NABH / SBTC">
+              </div>
 
-          <div class="auth-progress-panel" id="registerProgressPanel" style="display:none;" aria-live="polite">
-            <div class="d-flex justify-content-between align-items-center fw-semibold">
-              <span id="registerProgressText">Initializing account registration...</span>
-              <span id="registerProgressPct">20%</span>
+              <div class="col-12 col-md-6 obms-form-group mb-0">
+                <label for="instOfficialEmail" class="obms-form-label"><span>Official Facility Email</span><span class="required-star" aria-hidden="true">*</span></label>
+                <input type="email" id="instOfficialEmail" class="obms-input" required placeholder="transfusion@institution.org">
+                <div class="input-error-msg">Please enter a valid official facility email.</div>
+              </div>
+
+              <div class="col-12 col-md-6 obms-form-group mb-0">
+                <label for="instPhone" class="obms-form-label"><span>Official Contact Number</span><span class="required-star" aria-hidden="true">*</span></label>
+                <input type="tel" id="instPhone" class="obms-input" required minlength="7" maxlength="25" placeholder="+91 20 2500 1000">
+                <div class="input-error-msg">Valid official contact number is required.</div>
+              </div>
+
+              <div class="col-12 obms-form-group mb-0">
+                <label for="instStreet" class="obms-form-label"><span>Facility Street Address</span><span class="required-star" aria-hidden="true">*</span></label>
+                <input type="text" id="instStreet" class="obms-input" required minlength="3" maxlength="200" placeholder="Campus Road, Plot / Wing Number">
+                <div class="input-error-msg">Facility address is required.</div>
+              </div>
+
+              <div class="col-6 col-md-3 obms-form-group mb-0">
+                <label for="instCity" class="obms-form-label"><span>City</span><span class="required-star" aria-hidden="true">*</span></label>
+                <input type="text" id="instCity" class="obms-input" required maxlength="100" placeholder="Pune">
+                <div class="input-error-msg">City is required.</div>
+              </div>
+
+              <div class="col-6 col-md-3 obms-form-group mb-0">
+                <label for="instDistrict" class="obms-form-label"><span>District</span><span class="required-star" aria-hidden="true">*</span></label>
+                <input type="text" id="instDistrict" class="obms-input" required maxlength="100" placeholder="Pune">
+                <div class="input-error-msg">District is required.</div>
+              </div>
+
+              <div class="col-6 col-md-3 obms-form-group mb-0">
+                <label for="instState" class="obms-form-label"><span>State</span><span class="required-star" aria-hidden="true">*</span></label>
+                <input type="text" id="instState" class="obms-input" required maxlength="100" placeholder="Maharashtra">
+                <div class="input-error-msg">State is required.</div>
+              </div>
+
+              <div class="col-6 col-md-3 obms-form-group mb-0">
+                <label for="instPincode" class="obms-form-label"><span>Pincode</span><span class="required-star" aria-hidden="true">*</span></label>
+                <input type="text" id="instPincode" class="obms-input" required minlength="4" maxlength="12" placeholder="411004">
+                <div class="input-error-msg">Valid pincode is required.</div>
+              </div>
+
+              <div class="col-12 obms-form-group mb-0">
+                <label for="instHours" class="obms-form-label"><span>Operating / Emergency Hours</span><span class="required-star" aria-hidden="true">*</span></label>
+                <input type="text" id="instHours" class="obms-input" required maxlength="160" placeholder="24 Hours Emergency &amp; Mon-Sat 08:00-20:00">
+                <div class="input-error-msg">Operating hours are required.</div>
+              </div>
             </div>
-            <div class="auth-progress-bar-track">
-              <div class="auth-progress-bar-fill" id="registerProgressBar" style="width:20%;"></div>
+
+            <div class="d-flex justify-content-end gap-2 mt-3">
+              <button type="submit" class="btn-blood-primary" id="instStep1NextBtn" style="width:100%;justify-content:center;padding:0.82rem;">
+                <span>Next: Authorized Representative Account</span> <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+              </button>
             </div>
+          </form>
+
+          <!-- Step 2: Authorized Representative Account (NO personal blood group / DOB / gender / residential address) -->
+          <form id="instStep2Form" class="d-none" novalidate>
+            <div class="inst-summary-banner">
+              <div>
+                <div class="fw-bold text-dark" id="instDraftSummaryName">Facility Summary</div>
+                <div class="text-muted small" id="instDraftSummaryMeta">Registration / Location</div>
+              </div>
+              <button type="button" class="btn-blood-ghost btn-sm" id="instEditStep1Btn">
+                <i class="fa-solid fa-pen" aria-hidden="true"></i> Edit Facility Info
+              </button>
+            </div>
+
+            <div class="alert alert-light border small d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 px-3 mb-3" id="instExistingAccountBanner">
+              <span id="instExistingAccountMsg">Already have a verified OBMS Individual account? Apply without creating a second login.</span>
+              <button type="button" class="btn-blood-outline btn-sm" id="instUseExistingAccountBtn">
+                <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> <span id="instUseExistingBtnLabel">Sign In With Existing Account</span>
+              </button>
+            </div>
+
+            <div class="row g-3">
+              <div class="col-12 col-md-6 obms-form-group mb-0">
+                <label for="repName" class="obms-form-label"><span>Authorized Representative Name</span><span class="required-star" aria-hidden="true">*</span></label>
+                <div class="input-with-icon">
+                  <i class="fa-regular fa-user input-icon-prefix" aria-hidden="true"></i>
+                  <input type="text" id="repName" class="obms-input" required minlength="2" maxlength="100" placeholder="Dr. Ananya Rao" autocomplete="name">
+                </div>
+                <div class="input-error-msg">Representative full name is required (min 2 chars).</div>
+              </div>
+
+              <div class="col-12 col-md-6 obms-form-group mb-0">
+                <label for="repTitle" class="obms-form-label"><span>Representative Designation</span><span class="required-star" aria-hidden="true">*</span></label>
+                <div class="input-with-icon">
+                  <i class="fa-solid fa-id-badge input-icon-prefix" aria-hidden="true"></i>
+                  <input type="text" id="repTitle" class="obms-input" required minlength="2" maxlength="120" placeholder="Medical Superintendent / Blood Bank Officer">
+                </div>
+                <div class="input-error-msg">Official designation / title is required.</div>
+              </div>
+
+              <div class="col-12 col-md-6 obms-form-group mb-0">
+                <label for="repEmail" class="obms-form-label"><span>Representative Work Email</span><span class="required-star" aria-hidden="true">*</span></label>
+                <div class="input-with-icon">
+                  <i class="fa-regular fa-envelope input-icon-prefix" aria-hidden="true"></i>
+                  <input type="email" id="repEmail" class="obms-input" required placeholder="coordinator@institution.org" autocomplete="email">
+                </div>
+                <div class="input-error-msg">Please enter a valid work email address.</div>
+              </div>
+
+              <div class="col-12 col-md-6 obms-form-group mb-0">
+                <label for="repPhone" class="obms-form-label"><span>Representative Contact Number</span><span class="required-star" aria-hidden="true">*</span></label>
+                <div class="input-with-icon">
+                  <i class="fa-solid fa-phone input-icon-prefix" aria-hidden="true"></i>
+                  <input type="tel" id="repPhone" class="obms-input" required minlength="7" maxlength="20" placeholder="+91 9876543210" autocomplete="tel">
+                </div>
+                <div class="input-error-msg">Please enter a valid contact number (7-20 chars).</div>
+              </div>
+
+              <div class="col-12 col-md-6 obms-form-group mb-0">
+                <label for="repPassword" class="obms-form-label"><span>Password</span><span class="required-star" aria-hidden="true">*</span></label>
+                <div class="input-with-icon">
+                  <i class="fa-solid fa-lock input-icon-prefix" aria-hidden="true"></i>
+                  <input type="password" id="repPassword" class="obms-input" required minlength="6" placeholder="Minimum 6 characters" autocomplete="new-password" style="padding-right:2.6rem;">
+                  <button type="button" id="toggleRepPasswordBtn" aria-label="Show password" style="position:absolute;right:0.8rem;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-muted);cursor:pointer;">
+                    <i class="fa-regular fa-eye" aria-hidden="true"></i>
+                  </button>
+                </div>
+                <div class="input-error-msg">Password must be at least 6 characters long.</div>
+              </div>
+
+              <div class="col-12 col-md-6 obms-form-group mb-0">
+                <label for="repConfirmPassword" class="obms-form-label"><span>Confirm Password</span><span class="required-star" aria-hidden="true">*</span></label>
+                <div class="input-with-icon">
+                  <i class="fa-solid fa-shield-halved input-icon-prefix" aria-hidden="true"></i>
+                  <input type="password" id="repConfirmPassword" class="obms-input" required minlength="6" placeholder="Confirm your password" autocomplete="new-password" style="padding-right:2.6rem;">
+                  <button type="button" id="toggleRepConfirmBtn" aria-label="Show confirmation password" style="position:absolute;right:0.8rem;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-muted);cursor:pointer;">
+                    <i class="fa-regular fa-eye" aria-hidden="true"></i>
+                  </button>
+                </div>
+                <div class="input-error-msg">Passwords do not match.</div>
+              </div>
+            </div>
+
+            <div class="my-3">
+              <label class="d-flex align-items-start gap-2" style="cursor:pointer;font-size:0.85rem;color:var(--text-secondary);">
+                <input type="checkbox" id="instTermsConsent" required style="margin-top:0.25rem;width:16px;height:16px;accent-color:#C1121F;">
+                <span>I confirm that I am an authorized representative of this institution. I understand institutional portal privileges activate only after independent OBMS administrator review.</span>
+              </label>
+            </div>
+
+            <button type="submit" class="btn-blood-primary" id="instStep2SubmitBtn" style="width:100%;justify-content:center;padding:0.82rem;">
+              <i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Create Representative Account &amp; Verify Email
+            </button>
+          </form>
+        </div>
+
+        <div class="auth-progress-panel" id="registerProgressPanel" style="display:none;" aria-live="polite">
+          <div class="d-flex justify-content-between align-items-center fw-semibold">
+            <span id="registerProgressText">Initializing account registration...</span>
+            <span id="registerProgressPct">20%</span>
           </div>
-        </form>
+          <div class="auth-progress-bar-track">
+            <div class="auth-progress-bar-fill" id="registerProgressBar" style="width:20%;"></div>
+          </div>
+        </div>
 
         <div class="auth-footer">
           Already have an account? <a href="login.html">Log In</a>
           <div class="mt-2 pt-2 border-top small text-muted">
-            Representing a Blood Bank or Hospital? <a href="organization-onboarding.html" class="fw-semibold">Register Your Organization</a>
+            Representing a Blood Bank or Hospital? <a href="organization-onboarding.html" class="fw-semibold">Track Application Status</a>
           </div>
         </div>
       </div>
     </div>
   </main>
 
-  <script src="../assets/js/config.js?v=4.0.1"></script>
-  <script src="../assets/js/api.js?v=4.0.1"></script>
-  <script src="../assets/js/auth.js?v=4.0.1"></script>
-  <script src="../assets/js/main.js?v=4.0.1"></script>
+  <script src="../assets/js/config.js?v=4.0.2"></script>
+  <script src="../assets/js/api.js?v=4.0.2"></script>
+  <script src="../assets/js/auth.js?v=4.0.2"></script>
+  <script src="../assets/js/main.js?v=4.0.2"></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {
+      const HOSPITAL_SUBTYPES = [
+        { value: 'MULTI_SPECIALTY', label: 'Multi-Specialty Hospital' },
+        { value: 'GOVERNMENT_GENERAL', label: 'Government / General Hospital' },
+        { value: 'TEACHING_MEDICAL_COLLEGE', label: 'Teaching / Medical College Hospital' },
+        { value: 'SPECIALTY_CARE', label: 'Specialty Care / Surgical Centre' },
+        { value: 'COMMUNITY_HEALTH_CENTRE', label: 'Community Health Centre' }
+      ];
+      const BLOOD_BANK_SUBTYPES = [
+        { value: 'HOSPITAL_BASED', label: 'Hospital-Based Blood Centre' },
+        { value: 'STANDALONE_CHARITABLE', label: 'Standalone Charitable Blood Bank' },
+        { value: 'VOLUNTARY_RED_CROSS', label: 'Voluntary / Red Cross Blood Centre' },
+        { value: 'COMPONENT_SEPARATION_CENTRE', label: 'Regional Component Separation Centre' }
+      ];
+
       const form = document.getElementById('registerForm');
+      const individualPanel = document.getElementById('individualRegistrationPanel');
+      const institutionalPanel = document.getElementById('institutionalRegistrationPanel');
+      const instStep1Form = document.getElementById('instStep1Form');
+      const instStep2Form = document.getElementById('instStep2Form');
       const passwordInput = document.getElementById('regPassword');
       const confirmInput = document.getElementById('regConfirmPassword');
+      const repPasswordInput = document.getElementById('repPassword');
+      const repConfirmInput = document.getElementById('repConfirmPassword');
       const strengthFill = document.getElementById('strengthFill');
       const strengthText = document.getElementById('strengthText');
       const alertBox = document.getElementById('registerAlertBox');
       const alertMsg = document.getElementById('registerAlertMsg');
       const submitBtn = document.getElementById('registerSubmitBtn');
+      const instStep2SubmitBtn = document.getElementById('instStep2SubmitBtn');
       const progressPanel = document.getElementById('registerProgressPanel');
       const progressText = document.getElementById('registerProgressText');
       const progressPct = document.getElementById('registerProgressPct');
       const progressBar = document.getElementById('registerProgressBar');
       const intentBanner = document.getElementById('registerIntentBanner');
+      const headingDesc = document.getElementById('registerHeadingDesc');
+      const roadmapEl = document.getElementById('orgOnboardingRoadmap');
+      const roadmapOrgTypeLabel = document.getElementById('roadmapOrgTypeLabel');
+      const typeCards = Array.from(document.querySelectorAll('#registerAccountTypeGrid .reg-path-card'));
+      const existingActionsWrap = document.getElementById('registerExistingAccountActions');
+      const regExistingLoginLink = document.getElementById('regExistingLoginLink');
 
       let authConfig = null;
       let authInitError = null;
@@ -284,17 +501,10 @@
         .then((cfg) => { authConfig = cfg; return cfg; })
         .catch((err) => { authInitError = err; return null; });
 
-      // Preserve intended destination (Donate Blood / Request Blood / Institutional Onboarding)
       const params = new URLSearchParams(window.location.search);
       const rawTypeParam = String(params.get('type') || '').trim().toLowerCase();
       const rawReturnParam = params.get('returnUrl');
       const legacyRoleIntent = params.get('role');
-      const headingDesc = document.getElementById('registerHeadingDesc');
-      const roadmapEl = document.getElementById('orgOnboardingRoadmap');
-      const roadmapOrgTypeLabel = document.getElementById('roadmapOrgTypeLabel');
-      const typeCards = Array.from(document.querySelectorAll('#registerAccountTypeGrid .reg-path-card'));
-      const existingActionsWrap = document.getElementById('registerExistingAccountActions');
-      const regExistingLoginLink = document.getElementById('regExistingLoginLink');
 
       const inferInitialType = () => {
         if (['hospital', 'blood_bank', 'individual'].includes(rawTypeParam)) return rawTypeParam;
@@ -306,6 +516,7 @@
       };
 
       let selectedRegType = inferInitialType();
+      let currentInstStep = 1;
       let rawIntendedDest = rawReturnParam;
       if (!rawIntendedDest && legacyRoleIntent === 'DONOR') {
         rawIntendedDest = '/pages/donation.html';
@@ -315,9 +526,9 @@
 
       const resolveSafeReturn = (typeVal) => {
         let candidate = rawIntendedDest;
-        if (!candidate && typeVal === 'hospital') {
+        if (typeVal === 'hospital') {
           candidate = '/pages/organization-onboarding.html?type=HOSPITAL';
-        } else if (!candidate && typeVal === 'blood_bank') {
+        } else if (typeVal === 'blood_bank') {
           candidate = '/pages/organization-onboarding.html?type=BLOOD_BANK';
         }
         return candidate
@@ -327,9 +538,118 @@
 
       let safeReturnUrl = resolveSafeReturn(selectedRegType);
 
-      const applyAccountTypeSelection = (nextType) => {
+      const syncBrowserTypeQuery = (typeVal) => {
+        if (!window.history || typeof window.history.replaceState !== 'function') return;
+        const url = new URL(window.location.href);
+        url.searchParams.set('type', typeVal);
+        window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+      };
+
+      const configureInstitutionalFieldsForType = (typeVal) => {
+        const isBank = typeVal === 'blood_bank';
+        const subTypeSelect = document.getElementById('instSubType');
+        const options = isBank ? BLOOD_BANK_SUBTYPES : HOSPITAL_SUBTYPES;
+        if (subTypeSelect) {
+          const prevVal = subTypeSelect.value;
+          subTypeSelect.innerHTML = `<option value="">Select ${isBank ? 'blood bank' : 'hospital'} type</option>` +
+            options.map((o) => `<option value="${o.value}">${o.label}</option>`).join('');
+          if (options.some((o) => o.value === prevVal)) subTypeSelect.value = prevVal;
+        }
+        document.getElementById('instNameLabel').textContent = isBank ? 'Blood Bank Name' : 'Hospital Name';
+        document.getElementById('instName').placeholder = isBank ? 'e.g. Sahyadri Blood Centre' : 'e.g. Sahyadri Specialty Hospital';
+        document.getElementById('instSubTypeLabel').textContent = isBank ? 'Blood Bank Type' : 'Hospital Type';
+        document.getElementById('instLicenseLabel').textContent = isBank ? 'Blood Bank Licence Number' : 'Hospital Registration Number';
+        document.getElementById('instLicenseNumber').placeholder = isBank ? 'e.g. MH-SBTC-2026-441' : 'e.g. MH-CEA-2026-8841';
+        document.getElementById('instAuthorityLabel').textContent = isBank ? 'Licensing Authority (SBTC / CDSCO)' : 'Registration / Accrediting Authority';
+        document.getElementById('instAuthority').placeholder = isBank ? 'e.g. State Blood Transfusion Council / CDSCO' : 'e.g. State Health Authority / NABH';
+        document.getElementById('repTitle').placeholder = isBank ? 'Blood Bank Medical Officer / Director' : 'Medical Superintendent / Transfusion Coordinator';
+
+        const validityWrap = document.getElementById('instLicenseValidUntilWrap');
+        const validityInput = document.getElementById('instLicenseValidUntil');
+        const authWrap = document.getElementById('instAuthorityWrap');
+        if (validityWrap && validityInput) {
+          validityWrap.classList.toggle('d-none', !isBank);
+          validityInput.required = isBank;
+          validityInput.disabled = !isBank;
+          if (!isBank) validityInput.value = '';
+          validityInput.min = new Date().toISOString().slice(0, 10);
+        }
+        if (authWrap) {
+          authWrap.className = isBank ? 'col-12 obms-form-group mb-0' : 'col-12 col-md-6 obms-form-group mb-0';
+        }
+      };
+
+      const setInstStep = (stepNum) => {
+        currentInstStep = stepNum === 2 ? 2 : 1;
+        instStep1Form.classList.toggle('d-none', currentInstStep !== 1);
+        instStep2Form.classList.toggle('d-none', currentInstStep !== 2);
+        document.getElementById('roadmapStep1')?.classList.toggle('current', currentInstStep === 1);
+        document.getElementById('roadmapStep2')?.classList.toggle('current', currentInstStep === 2);
+
+        const isAuthed = Boolean(window.OBMS_AUTH.isAuthenticated());
+        const curUser = window.OBMS_AUTH.getCurrentUser();
+        const existingBtnLabel = document.getElementById('instUseExistingBtnLabel');
+        const existingMsg = document.getElementById('instExistingAccountMsg');
+        if (isAuthed && curUser) {
+          if (existingMsg) existingMsg.textContent = `Signed in as ${curUser.email} — submit your facility application directly with this verified account.`;
+          if (existingBtnLabel) existingBtnLabel.textContent = 'Continue With Signed-In Account';
+        } else {
+          if (existingMsg) existingMsg.textContent = 'Already have a verified OBMS Individual account? Sign in without creating a duplicate account.';
+          if (existingBtnLabel) existingBtnLabel.textContent = 'Sign In With Existing Account';
+        }
+      };
+
+      const collectInstStep1Data = () => ({
+        organizationType: selectedRegType === 'blood_bank' ? 'BLOOD_BANK' : 'HOSPITAL',
+        name: document.getElementById('instName').value.trim(),
+        facilitySubType: document.getElementById('instSubType').value.trim(),
+        licenseNumber: document.getElementById('instLicenseNumber').value.trim(),
+        licenseValidUntil: selectedRegType === 'blood_bank' ? document.getElementById('instLicenseValidUntil').value : null,
+        registrationAuthority: document.getElementById('instAuthority').value.trim(),
+        officialEmail: document.getElementById('instOfficialEmail').value.trim(),
+        phone: document.getElementById('instPhone').value.trim(),
+        street: document.getElementById('instStreet').value.trim(),
+        city: document.getElementById('instCity').value.trim(),
+        district: document.getElementById('instDistrict').value.trim(),
+        state: document.getElementById('instState').value.trim(),
+        pincode: document.getElementById('instPincode').value.trim(),
+        operatingHours: document.getElementById('instHours').value.trim()
+      });
+
+      const hydrateInstStep1FromDraft = () => {
+        const draft = window.OBMS_AUTH.getPendingOrgApplicationDraft();
+        if (!draft || !draft.orgData) return;
+        const expectedOrgType = selectedRegType === 'blood_bank' ? 'BLOOD_BANK' : 'HOSPITAL';
+        if (draft.organizationType && draft.organizationType !== expectedOrgType) return;
+        const d = draft.orgData;
+        if (d.name) document.getElementById('instName').value = d.name;
+        if (d.facilitySubType) document.getElementById('instSubType').value = d.facilitySubType;
+        if (d.licenseNumber) document.getElementById('instLicenseNumber').value = d.licenseNumber;
+        if (d.licenseValidUntil && expectedOrgType === 'BLOOD_BANK') document.getElementById('instLicenseValidUntil').value = d.licenseValidUntil;
+        if (d.registrationAuthority) document.getElementById('instAuthority').value = d.registrationAuthority;
+        if (d.officialEmail) document.getElementById('instOfficialEmail').value = d.officialEmail;
+        if (d.phone) document.getElementById('instPhone').value = d.phone;
+        if (d.street) document.getElementById('instStreet').value = d.street;
+        if (d.city) document.getElementById('instCity').value = d.city;
+        if (d.district) document.getElementById('instDistrict').value = d.district;
+        if (d.state) document.getElementById('instState').value = d.state;
+        if (d.pincode) document.getElementById('instPincode').value = d.pincode;
+        if (d.operatingHours) document.getElementById('instHours').value = d.operatingHours;
+        if (d.authorizedContactName) document.getElementById('repName').value = d.authorizedContactName;
+        if (d.authorizedContactTitle) document.getElementById('repTitle').value = d.authorizedContactTitle;
+        if (d.authorizedContactEmail) document.getElementById('repEmail').value = d.authorizedContactEmail;
+        if (d.authorizedContactPhone) document.getElementById('repPhone').value = d.authorizedContactPhone;
+      };
+
+      const applyAccountTypeSelection = (nextType, { updateUrl = true } = {}) => {
         selectedRegType = ['hospital', 'blood_bank', 'individual'].includes(nextType) ? nextType : 'individual';
         safeReturnUrl = resolveSafeReturn(selectedRegType);
+        alertBox.style.display = 'none';
+        if (existingActionsWrap) existingActionsWrap.classList.add('d-none');
+
+        if (updateUrl) {
+          syncBrowserTypeQuery(selectedRegType);
+        }
 
         typeCards.forEach((card) => {
           const isMatch = card.dataset.regType === selectedRegType;
@@ -338,41 +658,33 @@
         });
 
         const isOrg = selectedRegType === 'hospital' || selectedRegType === 'blood_bank';
-        if (roadmapEl) {
-          roadmapEl.classList.toggle('d-none', !isOrg);
-        }
-        if (roadmapOrgTypeLabel) {
-          roadmapOrgTypeLabel.textContent = selectedRegType === 'hospital' ? 'Hospital' : 'Blood Bank';
-        }
+        individualPanel.classList.toggle('d-none', isOrg);
+        institutionalPanel.classList.toggle('d-none', !isOrg);
+        if (roadmapEl) roadmapEl.classList.toggle('d-none', !isOrg);
+        if (roadmapOrgTypeLabel) roadmapOrgTypeLabel.textContent = selectedRegType === 'hospital' ? 'Hospital' : 'Blood Bank';
+
         if (headingDesc) {
           if (selectedRegType === 'hospital') {
-            headingDesc.textContent =
-              'Step 1: Create your personal authorized representative account. After email verification, you will submit your Hospital onboarding application for administrator review.';
+            headingDesc.textContent = 'Register a hospital in two guided steps: facility verification details followed by your authorized representative account.';
           } else if (selectedRegType === 'blood_bank') {
-            headingDesc.textContent =
-              'Step 1: Create your personal authorized representative account. After email verification, you will submit your Blood Bank onboarding application for administrator review.';
+            headingDesc.textContent = 'Register a licensed blood bank in two guided steps: licence details followed by your authorized representative account.';
           } else {
-            headingDesc.textContent =
-              'Sign up once to donate blood, book appointments, and submit blood requests across verified blood banks.';
-          }
-        }
-        if (submitBtn && !submitBtn.disabled) {
-          if (selectedRegType === 'hospital') {
-            submitBtn.innerHTML = '<i class="fa-solid fa-hospital" aria-hidden="true"></i> Create Representative Account &amp; Continue to Hospital Application';
-          } else if (selectedRegType === 'blood_bank') {
-            submitBtn.innerHTML = '<i class="fa-solid fa-droplet" aria-hidden="true"></i> Create Representative Account &amp; Continue to Blood Bank Application';
-          } else {
-            submitBtn.innerHTML = '<i class="fa-solid fa-user-plus" aria-hidden="true"></i> Create Account';
+            headingDesc.textContent = 'Sign up once to donate blood, book appointments, and submit blood requests across verified blood banks.';
           }
         }
 
+        if (isOrg) {
+          configureInstitutionalFieldsForType(selectedRegType);
+          hydrateInstStep1FromDraft();
+          setInstStep(1);
+        }
+
         const effectiveReturnForLogin =
-          rawIntendedDest ||
-          (selectedRegType === 'hospital'
+          selectedRegType === 'hospital'
             ? '/pages/organization-onboarding.html?type=HOSPITAL'
             : selectedRegType === 'blood_bank'
             ? '/pages/organization-onboarding.html?type=BLOOD_BANK'
-            : null);
+            : rawIntendedDest;
 
         document.querySelectorAll('a[href^="login.html"]').forEach((lnk) => {
           lnk.href = effectiveReturnForLogin
@@ -385,13 +697,11 @@
       };
 
       typeCards.forEach((card) => {
-        card.addEventListener('click', () => {
-          applyAccountTypeSelection(card.dataset.regType);
-        });
+        card.addEventListener('click', () => applyAccountTypeSelection(card.dataset.regType, { updateUrl: true }));
       });
-      applyAccountTypeSelection(selectedRegType);
+      applyAccountTypeSelection(selectedRegType, { updateUrl: false });
 
-      if (safeReturnUrl && intentBanner) {
+      if (safeReturnUrl && intentBanner && selectedRegType === 'individual') {
         const isDonateIntent = safeReturnUrl.includes('donation.html');
         const isRequestIntent = safeReturnUrl.includes('blood-request.html');
         if (isDonateIntent || isRequestIntent) {
@@ -413,13 +723,13 @@
           const isPass = inputEl.type === 'password';
           inputEl.type = isPass ? 'text' : 'password';
           btn.setAttribute('aria-label', isPass ? 'Hide password' : 'Show password');
-          btn.innerHTML = isPass
-            ? '<i class="fa-regular fa-eye-slash" aria-hidden="true"></i>'
-            : '<i class="fa-regular fa-eye" aria-hidden="true"></i>';
+          btn.innerHTML = isPass ? '<i class="fa-regular fa-eye-slash" aria-hidden="true"></i>' : '<i class="fa-regular fa-eye" aria-hidden="true"></i>';
         });
       };
       bindEyeToggle('toggleRegPasswordBtn', passwordInput);
       bindEyeToggle('toggleRegConfirmBtn', confirmInput);
+      bindEyeToggle('toggleRepPasswordBtn', repPasswordInput);
+      bindEyeToggle('toggleRepConfirmBtn', repConfirmInput);
 
       passwordInput.addEventListener('input', () => {
         const res = window.OBMS_UI.ValidationUtils.checkPasswordStrength(passwordInput.value);
@@ -438,13 +748,111 @@
         progressPanel.style.display = 'none';
         alertBox.className = 'auth-alert auth-alert-error';
         alertMsg.textContent = msg;
-        if (existingActionsWrap) {
-          existingActionsWrap.classList.toggle('d-none', !existingEmail);
-        }
+        if (existingActionsWrap) existingActionsWrap.classList.toggle('d-none', !existingEmail);
         alertBox.style.display = 'block';
         window.scrollTo({ top: 0, behavior: 'smooth' });
       };
 
+      async function executeAccountSignup(profilePayload, passwordValue, activeBtn, defaultBtnHtml) {
+        activeBtn.disabled = true;
+        activeBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Creating account...';
+        setProgress('Step 1 of 3: Creating your secure account...', 30);
+
+        try {
+          if (!authConfig) await authInitPromise;
+          if (!authConfig) throw authInitError || new Error('Authentication service initialization failed. Please retry.');
+
+          if (authConfig.firebaseAuthEnabled) {
+            const fbAuth = window.OBMS_AUTH.getFirebaseAuth();
+            if (!fbAuth) throw new Error('Firebase Auth SDK failed to initialize.');
+
+            let cred;
+            try {
+              cred = await fbAuth.createUserWithEmailAndPassword(profilePayload.email, passwordValue);
+            } catch (fbErr) {
+              const mappedErr = new Error(window.OBMS_AUTH.formatFirebaseAuthError(fbErr, 'Account registration failed.'));
+              mappedErr.fbCode = fbErr && fbErr.code ? fbErr.code : null;
+              throw mappedErr;
+            }
+
+            setProgress('Step 2 of 3: Saving profile & permissions...', 65);
+            await cred.user.updateProfile({ displayName: profilePayload.name }).catch(() => {});
+
+            const idToken = await cred.user.getIdToken();
+            window.OBMS_AUTH.setToken(idToken);
+            await window.OBMS_API.firebaseSync(profilePayload);
+
+            setProgress('Step 3 of 3: Preparing email verification...', 90);
+            let otpSent = false;
+            if (authConfig.emailOtpEnabled) {
+              try {
+                await window.OBMS_API.sendEmailOtp();
+                otpSent = true;
+              } catch (_) { otpSent = false; }
+            } else {
+              await cred.user.sendEmailVerification().catch(() => {});
+            }
+
+            window.OBMS_AUTH.setPendingVerificationContext({
+              email: profilePayload.email,
+              name: profilePayload.name,
+              role: 'USER',
+              otpSent,
+              returnUrl: safeReturnUrl
+            });
+
+            const redirectDest = safeReturnUrl
+              ? `verify-email.html?returnUrl=${encodeURIComponent(new URL(safeReturnUrl).pathname + new URL(safeReturnUrl).search)}`
+              : 'verify-email.html';
+
+            setProgress('Redirecting to email verification...', 100);
+            window.location.href = redirectDest;
+            return;
+          }
+
+          setProgress('Step 2 of 2: Registering profile...', 75);
+          const regRes = await window.OBMS_API.register({ ...profilePayload, password: passwordValue });
+
+          if (authConfig.emailOtpEnabled && regRes && (regRes.token || (regRes.data && regRes.data.token))) {
+            const tok = regRes.token || regRes.data.token;
+            const usr = regRes.user || regRes.data.user;
+            window.OBMS_AUTH.setToken(tok);
+            window.OBMS_AUTH.setCurrentUser(usr);
+            let otpSent = false;
+            try { await window.OBMS_API.sendEmailOtp(); otpSent = true; } catch (_) {}
+            window.OBMS_AUTH.setPendingVerificationContext({
+              email: profilePayload.email,
+              name: profilePayload.name,
+              role: 'USER',
+              otpSent,
+              returnUrl: safeReturnUrl
+            });
+            setProgress('Redirecting to verification...', 100);
+            window.location.href = safeReturnUrl
+              ? `verify-email.html?returnUrl=${encodeURIComponent(new URL(safeReturnUrl).pathname + new URL(safeReturnUrl).search)}`
+              : 'verify-email.html';
+            return;
+          }
+
+          window.OBMS_UI.showToast('Account created! Please sign in.', 'success');
+          window.location.href = safeReturnUrl
+            ? `login.html?registered=1&returnUrl=${encodeURIComponent(new URL(safeReturnUrl).pathname + new URL(safeReturnUrl).search)}`
+            : 'login.html?registered=1';
+        } catch (err) {
+          const isDuplicateEmail =
+            (err && err.fbCode === 'auth/email-already-in-use') ||
+            (err && err.status === 409) ||
+            /already (?:registered|in use|exists)/i.test((err && err.message) || '');
+          const friendlyMsg = isDuplicateEmail
+            ? 'An OBMS account already exists with this email address. Sign in with your existing account or reset your password if forgotten.'
+            : (err && err.message) || 'Registration failed. Please check your details and try again.';
+          showErrorAlert(friendlyMsg, { existingEmail: isDuplicateEmail });
+          activeBtn.disabled = false;
+          activeBtn.innerHTML = defaultBtnHtml;
+        }
+      }
+
+      // Individual form submit
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         window.OBMS_UI.ValidationUtils.clearAllErrors(form);
@@ -490,130 +898,185 @@
         }
         if (!valid) return;
 
-        submitBtn.disabled = true;
-        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Creating account...';
-        setProgress('Step 1 of 3: Creating your secure account...', 30);
+        await executeAccountSignup(
+          {
+            name: fullName.value.trim(),
+            email: email.value.trim(),
+            phone: phone.value.trim(),
+            role: 'USER',
+            registrationIntent: 'INDIVIDUAL',
+            bloodGroup: bloodGroup || undefined,
+            dateOfBirth: dob || undefined,
+            gender: gender || undefined,
+            address: address || undefined,
+            city: city || undefined,
+            state: state || undefined,
+            pincode: pincode || undefined
+          },
+          passwordInput.value,
+          submitBtn,
+          '<i class="fa-solid fa-user-plus" aria-hidden="true"></i> Create Account'
+        );
+      });
 
-        const profilePayload = {
-          name: fullName.value.trim(),
-          email: email.value.trim(),
-          phone: phone.value.trim(),
-          role: 'USER',
-          bloodGroup: bloodGroup || undefined,
-          dateOfBirth: dob || undefined,
-          gender: gender || undefined,
-          address: address || undefined,
-          city: city || undefined,
-          state: state || undefined,
-          pincode: pincode || undefined
-        };
+      // Institutional Step 1 -> Step 2 (persist non-secret facility draft ONLY, never password)
+      instStep1Form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        window.OBMS_UI.ValidationUtils.clearAllErrors(instStep1Form);
+        alertBox.style.display = 'none';
 
-        try {
-          if (!authConfig) {
-            await authInitPromise;
+        const instNameEl = document.getElementById('instName');
+        const instSubEl = document.getElementById('instSubType');
+        const instLicEl = document.getElementById('instLicenseNumber');
+        const instValidEl = document.getElementById('instLicenseValidUntil');
+        const instEmailEl = document.getElementById('instOfficialEmail');
+        const instPhoneEl = document.getElementById('instPhone');
+        const instStreetEl = document.getElementById('instStreet');
+        const instCityEl = document.getElementById('instCity');
+        const instDistEl = document.getElementById('instDistrict');
+        const instStateEl = document.getElementById('instState');
+        const instPinEl = document.getElementById('instPincode');
+        const instHoursEl = document.getElementById('instHours');
+        const isBank = selectedRegType === 'blood_bank';
+
+        let valid = true;
+        if (instNameEl.value.trim().length < 3) { window.OBMS_UI.ValidationUtils.showError(instNameEl, 'Facility name (min 3 chars) is required.'); valid = false; }
+        if (!instSubEl.value) { window.OBMS_UI.ValidationUtils.showError(instSubEl, 'Please select a facility type.'); valid = false; }
+        if (instLicEl.value.trim().length < 3) { window.OBMS_UI.ValidationUtils.showError(instLicEl, 'Registration / licence number is required.'); valid = false; }
+        if (isBank) {
+          const valDate = instValidEl.value;
+          const todayIso = new Date().toISOString().slice(0, 10);
+          if (!valDate || valDate < todayIso) {
+            window.OBMS_UI.ValidationUtils.showError(instValidEl, 'A valid future blood bank licence validity date is required.');
+            valid = false;
           }
-          if (!authConfig) {
-            throw authInitError || new Error('Authentication service initialization failed. Please retry.');
-          }
-
-          if (authConfig.firebaseAuthEnabled) {
-            const fbAuth = window.OBMS_AUTH.getFirebaseAuth();
-            if (!fbAuth) {
-              throw new Error('Firebase Auth SDK failed to initialize.');
-            }
-
-            let cred;
-            try {
-              cred = await fbAuth.createUserWithEmailAndPassword(email.value.trim(), passwordInput.value);
-            } catch (fbErr) {
-              const mappedErr = new Error(window.OBMS_AUTH.formatFirebaseAuthError(fbErr, 'Account registration failed.'));
-              mappedErr.fbCode = fbErr && fbErr.code ? fbErr.code : null;
-              throw mappedErr;
-            }
-
-            setProgress('Step 2 of 3: Saving profile & permissions...', 65);
-            await cred.user.updateProfile({ displayName: profilePayload.name }).catch(() => {});
-
-            const idToken = await cred.user.getIdToken();
-            window.OBMS_AUTH.setToken(idToken);
-            await window.OBMS_API.firebaseSync(profilePayload);
-
-            setProgress('Step 3 of 3: Preparing email verification...', 90);
-            let otpSent = false;
-            if (authConfig.emailOtpEnabled) {
-              try {
-                await window.OBMS_API.sendEmailOtp();
-                otpSent = true;
-              } catch (_) {
-                otpSent = false;
-              }
-            } else {
-              await cred.user.sendEmailVerification().catch(() => {});
-            }
-
-            window.OBMS_AUTH.setPendingVerificationContext({
-              email: email.value.trim(),
-              name: profilePayload.name,
-              role: 'USER',
-              otpSent,
-              returnUrl: safeReturnUrl
-            });
-
-            const redirectDest = safeReturnUrl
-              ? `verify-email.html?returnUrl=${encodeURIComponent(new URL(safeReturnUrl).pathname + new URL(safeReturnUrl).search)}`
-              : 'verify-email.html';
-
-            setProgress('Redirecting to email verification...', 100);
-            window.location.href = redirectDest;
-            return;
-          }
-
-          setProgress('Step 2 of 2: Registering profile...', 75);
-          const regRes = await window.OBMS_API.register({
-            ...profilePayload,
-            password: passwordInput.value
-          });
-
-          if (authConfig.emailOtpEnabled && regRes && (regRes.token || (regRes.data && regRes.data.token))) {
-            const tok = regRes.token || regRes.data.token;
-            const usr = regRes.user || regRes.data.user;
-            window.OBMS_AUTH.setToken(tok);
-            window.OBMS_AUTH.setCurrentUser(usr);
-            let otpSent = false;
-            try {
-              await window.OBMS_API.sendEmailOtp();
-              otpSent = true;
-            } catch (_) {}
-            window.OBMS_AUTH.setPendingVerificationContext({
-              email: email.value.trim(),
-              name: profilePayload.name,
-              role: 'USER',
-              otpSent,
-              returnUrl: safeReturnUrl
-            });
-            setProgress('Redirecting to verification...', 100);
-            window.location.href = safeReturnUrl
-              ? `verify-email.html?returnUrl=${encodeURIComponent(new URL(safeReturnUrl).pathname + new URL(safeReturnUrl).search)}`
-              : 'verify-email.html';
-            return;
-          }
-
-          window.OBMS_UI.showToast('Account created! Please sign in.', 'success');
-          window.location.href = safeReturnUrl
-            ? `login.html?registered=1&returnUrl=${encodeURIComponent(new URL(safeReturnUrl).pathname + new URL(safeReturnUrl).search)}`
-            : 'login.html?registered=1';
-        } catch (err) {
-          const isDuplicateEmail =
-            (err && err.fbCode === 'auth/email-already-in-use') ||
-            (err && err.status === 409) ||
-            /already (?:registered|in use|exists)/i.test((err && err.message) || '');
-          const friendlyMsg = isDuplicateEmail
-            ? 'An OBMS account already exists with this email address. Sign in with your existing account or reset your password if forgotten.'
-            : (err && err.message) || 'Registration failed. Please check your details and try again.';
-          showErrorAlert(friendlyMsg, { existingEmail: isDuplicateEmail });
-          submitBtn.disabled = false;
-          applyAccountTypeSelection(selectedRegType);
         }
+        if (!window.OBMS_UI.ValidationUtils.validateEmail(instEmailEl.value.trim())) { window.OBMS_UI.ValidationUtils.showError(instEmailEl, 'Valid official email is required.'); valid = false; }
+        if (!window.OBMS_UI.ValidationUtils.validatePhone(instPhoneEl.value.trim())) { window.OBMS_UI.ValidationUtils.showError(instPhoneEl, 'Valid official contact number is required.'); valid = false; }
+        if (instStreetEl.value.trim().length < 3) { window.OBMS_UI.ValidationUtils.showError(instStreetEl, 'Facility street address is required.'); valid = false; }
+        if (!instCityEl.value.trim()) { window.OBMS_UI.ValidationUtils.showError(instCityEl, 'City is required.'); valid = false; }
+        if (!instDistEl.value.trim()) { window.OBMS_UI.ValidationUtils.showError(instDistEl, 'District is required.'); valid = false; }
+        if (!instStateEl.value.trim()) { window.OBMS_UI.ValidationUtils.showError(instStateEl, 'State is required.'); valid = false; }
+        if (instPinEl.value.trim().length < 4) { window.OBMS_UI.ValidationUtils.showError(instPinEl, 'Valid pincode is required.'); valid = false; }
+        if (!instHoursEl.value.trim()) { window.OBMS_UI.ValidationUtils.showError(instHoursEl, 'Operating hours are required.'); valid = false; }
+        if (!valid) return;
+
+        const orgData = collectInstStep1Data();
+        const curUserStep1 = window.OBMS_AUTH.getCurrentUser();
+        const existingRepEmail = document.getElementById('repEmail')?.value.trim().toLowerCase() || '';
+        window.OBMS_AUTH.setPendingOrgApplicationDraft({
+          organizationType: orgData.organizationType,
+          intendedUserId: (window.OBMS_AUTH.isAuthenticated() && curUserStep1?.id) ? curUserStep1.id : null,
+          intendedAccountEmail: (window.OBMS_AUTH.isAuthenticated() && curUserStep1?.email)
+            ? String(curUserStep1.email).toLowerCase()
+            : existingRepEmail || null,
+          orgData,
+          submitted: false
+        });
+
+        document.getElementById('instDraftSummaryName').textContent = `${orgData.name} (${orgData.organizationType === 'BLOOD_BANK' ? 'Blood Bank' : 'Hospital'})`;
+        document.getElementById('instDraftSummaryMeta').textContent = `${orgData.licenseNumber} · ${orgData.city}, ${orgData.district}, ${orgData.state} ${orgData.pincode}`;
+        setInstStep(2);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+
+      document.getElementById('instEditStep1Btn')?.addEventListener('click', () => setInstStep(1));
+
+      document.getElementById('instUseExistingAccountBtn')?.addEventListener('click', () => {
+        const repEmailInput = document.getElementById('repEmail');
+        const rName = document.getElementById('repName')?.value.trim();
+        const rTitle = document.getElementById('repTitle')?.value.trim();
+        const rEmail = repEmailInput?.value.trim() || '';
+        const rPhone = document.getElementById('repPhone')?.value.trim();
+        const isAuthedNow = Boolean(window.OBMS_AUTH.isAuthenticated());
+        const curUser = window.OBMS_AUTH.getCurrentUser();
+
+        if (!isAuthedNow && (!rEmail || !window.OBMS_UI.ValidationUtils.validateEmail(rEmail))) {
+          window.OBMS_UI.ValidationUtils.clearAllErrors(instStep2Form);
+          window.OBMS_UI.ValidationUtils.showError(
+            repEmailInput,
+            'Enter the email address of your existing OBMS account so your facility draft stays bound to that account.'
+          );
+          repEmailInput?.focus();
+          return;
+        }
+
+        const orgData = collectInstStep1Data();
+        if (rName) orgData.authorizedContactName = rName;
+        if (rTitle) orgData.authorizedContactTitle = rTitle;
+        if (rEmail || curUser?.email) orgData.authorizedContactEmail = rEmail || curUser.email;
+        if (rPhone) orgData.authorizedContactPhone = rPhone;
+
+        window.OBMS_AUTH.setPendingOrgApplicationDraft({
+          organizationType: orgData.organizationType,
+          intendedUserId: isAuthedNow && curUser?.id ? curUser.id : null,
+          intendedAccountEmail: String((isAuthedNow && curUser?.email) || rEmail).trim().toLowerCase(),
+          orgData,
+          submitted: false
+        });
+
+        const dest = `/pages/organization-onboarding.html?type=${encodeURIComponent(orgData.organizationType)}`;
+        if (isAuthedNow) {
+          window.location.href = dest.replace('/pages/', '');
+        } else {
+          window.location.href = `login.html?returnUrl=${encodeURIComponent(dest)}`;
+        }
+      });
+
+      // Institutional Step 2 -> Representative account creation (ZERO personal donor fields)
+      instStep2Form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        window.OBMS_UI.ValidationUtils.clearAllErrors(instStep2Form);
+        alertBox.style.display = 'none';
+        if (existingActionsWrap) existingActionsWrap.classList.add('d-none');
+
+        const repName = document.getElementById('repName');
+        const repTitle = document.getElementById('repTitle');
+        const repEmail = document.getElementById('repEmail');
+        const repPhone = document.getElementById('repPhone');
+        const consent = document.getElementById('instTermsConsent').checked;
+
+        let valid = true;
+        if (repName.value.trim().length < 2) { window.OBMS_UI.ValidationUtils.showError(repName, 'Representative name is required (min 2 chars).'); valid = false; }
+        if (repTitle.value.trim().length < 2) { window.OBMS_UI.ValidationUtils.showError(repTitle, 'Official designation is required.'); valid = false; }
+        if (!window.OBMS_UI.ValidationUtils.validateEmail(repEmail.value.trim())) { window.OBMS_UI.ValidationUtils.showError(repEmail, 'Valid work email address is required.'); valid = false; }
+        if (!window.OBMS_UI.ValidationUtils.validatePhone(repPhone.value.trim())) { window.OBMS_UI.ValidationUtils.showError(repPhone, 'Valid contact number is required.'); valid = false; }
+        if (repPasswordInput.value.length < 6) { window.OBMS_UI.ValidationUtils.showError(repPasswordInput, 'Password must be at least 6 characters long.'); valid = false; }
+        if (repPasswordInput.value !== repConfirmInput.value) { window.OBMS_UI.ValidationUtils.showError(repConfirmInput, 'Passwords do not match.'); valid = false; }
+        if (!consent) {
+          showErrorAlert('Please confirm your institutional representation and review terms before continuing.');
+          valid = false;
+        }
+        if (!valid) return;
+
+        // Save authorized contact fields onto non-secret org draft (ZERO password saved!)
+        const orgData = {
+          ...collectInstStep1Data(),
+          authorizedContactName: repName.value.trim(),
+          authorizedContactTitle: repTitle.value.trim(),
+          authorizedContactEmail: repEmail.value.trim(),
+          authorizedContactPhone: repPhone.value.trim()
+        };
+        window.OBMS_AUTH.setPendingOrgApplicationDraft({
+          organizationType: orgData.organizationType,
+          intendedAccountEmail: repEmail.value.trim().toLowerCase(),
+          orgData,
+          submitted: false
+        });
+
+        await executeAccountSignup(
+          {
+            name: repName.value.trim(),
+            email: repEmail.value.trim(),
+            phone: repPhone.value.trim(),
+            designation: repTitle.value.trim(),
+            role: 'USER',
+            registrationIntent: orgData.organizationType === 'BLOOD_BANK' ? 'BLOOD_BANK_REPRESENTATIVE' : 'HOSPITAL_REPRESENTATIVE'
+          },
+          repPasswordInput.value,
+          instStep2SubmitBtn,
+          '<i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Create Representative Account &amp; Verify Email'
+        );
       });
     });
   </script>

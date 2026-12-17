@@ -17,6 +17,67 @@ const DELETED_ACCOUNTS_COLLECTION = 'deletedAccounts';
 const RECOVERY_REQUESTS_COLLECTION = 'accountRecoveryRequests';
 const ORG_MEMBERS_COLLECTION = 'organizationMembers';
 
+const INSTITUTIONAL_INTENTS = Object.freeze(['HOSPITAL_REPRESENTATIVE', 'BLOOD_BANK_REPRESENTATIVE']);
+const VALID_REG_INTENTS = Object.freeze(['INDIVIDUAL', ...INSTITUTIONAL_INTENTS]);
+
+const normalizeRegistrationIntent = (rawIntent) => {
+  const val = String(rawIntent || 'INDIVIDUAL').trim().toUpperCase();
+  return VALID_REG_INTENTS.includes(val) ? val : 'INDIVIDUAL';
+};
+
+const enforceRoleSpecificRegistrationRules = ({
+  registrationIntent = 'INDIVIDUAL',
+  bloodGroup = null,
+  dateOfBirth = null,
+  gender = null,
+  address = null,
+  city = null,
+  state = null,
+  pincode = null,
+  designation = null
+} = {}) => {
+  const intent = normalizeRegistrationIntent(registrationIntent);
+  const isInstitutional = INSTITUTIONAL_INTENTS.includes(intent);
+  if (isInstitutional) {
+    if (bloodGroup || dateOfBirth || gender) {
+      const err = new Error(
+        'Personal donor fields (blood group, date of birth, gender) cannot be submitted for institutional representative registration.'
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+    return {
+      intent,
+      isInstitutional: true,
+      designation: designation ? String(designation).trim().slice(0, 120) : null,
+      bloodGroup: null,
+      dateOfBirth: null,
+      gender: null,
+      address: null
+    };
+  }
+  const normalizedAddress =
+    address && typeof address === 'object'
+      ? address
+      : address || city || state || pincode
+      ? {
+          street: address || '',
+          city: city || '',
+          state: state || '',
+          pincode: pincode || ''
+        }
+      : null;
+  return {
+    intent,
+    isInstitutional: false,
+    designation: null,
+    bloodGroup: bloodGroup ? String(bloodGroup).toUpperCase() : null,
+    dateOfBirth: dateOfBirth || null,
+    gender: gender ? String(gender).toUpperCase() : null,
+    address: normalizedAddress
+  };
+};
+
 const DEFAULT_NOTIFICATION_PREFS = Object.freeze({
   appointments: true,
   bloodRequests: true,
@@ -104,6 +165,8 @@ const registerUser = async ({
   city = null,
   state = null,
   pincode = null,
+  registrationIntent = 'INDIVIDUAL',
+  designation = null,
   syncContext = null
 }) => {
   assertDatabaseAvailable();
@@ -136,6 +199,8 @@ const registerUser = async ({
     city,
     state,
     pincode,
+    registrationIntent,
+    designation,
     isVerified: false,
     bloodBankId: null,
     actorId: 'SELF_REGISTER'
@@ -158,6 +223,8 @@ const createUserAccount = async ({
   city = null,
   state = null,
   pincode = null,
+  registrationIntent = 'INDIVIDUAL',
+  designation = null,
   isVerified = false,
   bloodBankId = null,
   actorId = 'SYSTEM'
@@ -236,6 +303,17 @@ const createUserAccount = async ({
   }
 
   const now = admin.firestore.Timestamp.now();
+  const roleSpecific = enforceRoleSpecificRegistrationRules({
+    registrationIntent,
+    bloodGroup,
+    dateOfBirth,
+    gender,
+    address,
+    city,
+    state,
+    pincode,
+    designation
+  });
 
   const userDocData = {
     userId: authUid,
@@ -243,21 +321,13 @@ const createUserAccount = async ({
     email: normalizedEmail,
     phone: userPhone,
     role: normalizedRole,
-    bloodGroup: bloodGroup ? String(bloodGroup).toUpperCase() : null,
+    registrationIntent: roleSpecific.intent,
+    ...(roleSpecific.designation ? { designation: roleSpecific.designation } : {}),
+    bloodGroup: roleSpecific.bloodGroup,
     bloodBankId: bloodBankId ? String(bloodBankId) : null,
-    dateOfBirth: dateOfBirth ? admin.firestore.Timestamp.fromDate(new Date(dateOfBirth)) : null,
-    gender: gender ? String(gender).toUpperCase() : null,
-    address:
-      address && typeof address === 'object'
-        ? address
-        : address || city || state || pincode
-        ? {
-            street: address || '',
-            city: city || '',
-            state: state || '',
-            pincode: pincode || ''
-          }
-        : null,
+    dateOfBirth: roleSpecific.dateOfBirth ? admin.firestore.Timestamp.fromDate(new Date(roleSpecific.dateOfBirth)) : null,
+    gender: roleSpecific.gender,
+    address: roleSpecific.address,
     profileImageUrl: null,
     isActive: true,
     isVerified: Boolean(isVerified),
@@ -267,12 +337,14 @@ const createUserAccount = async ({
     updatedAt: now
   };
 
-  // 4. Batch write user (+ donor profile ONLY if legacy DONOR role or explicit blood group for donor intent)
+  // 4. Batch write user (+ donor profile ONLY if legacy DONOR role or individual user with explicit blood group — NEVER for institutional reps)
   const batch = db.batch();
   const userRef = db.collection(USERS_COLLECTION).doc(authUid);
   batch.set(userRef, userDocData);
 
-  const shouldCreateDonorProfile = normalizedRole === ROLES.DONOR || Boolean(normalizedRole === ROLES.USER && bloodGroup);
+  const shouldCreateDonorProfile =
+    !roleSpecific.isInstitutional &&
+    (normalizedRole === ROLES.DONOR || Boolean(normalizedRole === ROLES.USER && roleSpecific.bloodGroup));
   if (shouldCreateDonorProfile) {
     const donorRef = db.collection(DONORS_COLLECTION).doc(authUid);
     batch.set(donorRef, {
@@ -531,6 +603,8 @@ const syncFirebaseAuthUser = async ({
   city = null,
   state = null,
   pincode = null,
+  registrationIntent = 'INDIVIDUAL',
+  designation = null,
   syncContext = null
 }) => {
   const normalizedEmail = String(email || '').trim().toLowerCase();
@@ -760,6 +834,18 @@ const syncFirebaseAuthUser = async ({
     throw error;
   }
 
+  const roleSpecific = enforceRoleSpecificRegistrationRules({
+    registrationIntent,
+    bloodGroup,
+    dateOfBirth,
+    gender,
+    address,
+    city,
+    state,
+    pincode,
+    designation
+  });
+
   const now = admin.firestore.Timestamp.now();
   const userDocData = {
     userId: String(uid),
@@ -768,21 +854,13 @@ const syncFirebaseAuthUser = async ({
     email: String(email || '').trim().toLowerCase(),
     phone: String(phone || '').trim(),
     role: normalizedRole,
-    bloodGroup: bloodGroup ? String(bloodGroup).toUpperCase() : null,
+    registrationIntent: roleSpecific.intent,
+    ...(roleSpecific.designation ? { designation: roleSpecific.designation } : {}),
+    bloodGroup: roleSpecific.bloodGroup,
     bloodBankId: null,
-    dateOfBirth: dateOfBirth ? admin.firestore.Timestamp.fromDate(new Date(dateOfBirth)) : null,
-    gender: gender ? String(gender).toUpperCase() : null,
-    address:
-      address && typeof address === 'object'
-        ? address
-        : address || city || state || pincode
-        ? {
-            street: address || '',
-            city: city || '',
-            state: state || '',
-            pincode: pincode || ''
-          }
-        : null,
+    dateOfBirth: roleSpecific.dateOfBirth ? admin.firestore.Timestamp.fromDate(new Date(roleSpecific.dateOfBirth)) : null,
+    gender: roleSpecific.gender,
+    address: roleSpecific.address,
     profileImageUrl: null,
     notificationPreferences: { ...DEFAULT_NOTIFICATION_PREFS },
     isActive: true,
@@ -795,7 +873,9 @@ const syncFirebaseAuthUser = async ({
   const batch = db.batch();
   batch.set(userRef, userDocData);
 
-  const shouldCreateDonorProfile = normalizedRole === ROLES.DONOR || Boolean(normalizedRole === ROLES.USER && bloodGroup);
+  const shouldCreateDonorProfile =
+    !roleSpecific.isInstitutional &&
+    (normalizedRole === ROLES.DONOR || Boolean(normalizedRole === ROLES.USER && roleSpecific.bloodGroup));
   if (shouldCreateDonorProfile) {
     const donorRef = db.collection(DONORS_COLLECTION).doc(String(uid));
     batch.set(donorRef, {

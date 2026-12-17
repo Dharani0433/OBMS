@@ -7,6 +7,7 @@ const validate = require('../middleware/validationMiddleware');
 const { authRateLimiter, bootstrapRateLimiter } = require('../middleware/rateLimitMiddleware');
 const {
   registerValidator,
+  firebaseSyncValidator,
   loginValidator,
   forgotPasswordValidator,
   verifyEmailOtpValidator
@@ -21,7 +22,7 @@ router.post('/logout', authController.logout);
 
 // Protected routes
 router.get('/profile', authMiddleware, authController.getProfile);
-router.post('/firebase-sync', authMiddleware, authController.firebaseSync);
+router.post('/firebase-sync', authMiddleware, firebaseSyncValidator, validate, authController.firebaseSync);
 router.get('/recovery-requests/me', authMiddleware, authController.getMyRecoveryRequest);
 router.post(
   '/recovery-requests',

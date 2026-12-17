@@ -1,8 +1,81 @@
 /**
- * OBMS 3.3 - Organization Onboarding Application & Tracking Controller
+ * OBMS 4.0.2 - Organization Onboarding Application, Draft Preservation & Status Tracking
  */
 
+const ORG_SUBTYPES_BY_TYPE = {
+  HOSPITAL: [
+    { value: 'MULTI_SPECIALTY', label: 'Multi-Specialty Hospital' },
+    { value: 'GOVERNMENT_GENERAL', label: 'Government / General Hospital' },
+    { value: 'TEACHING_MEDICAL_COLLEGE', label: 'Teaching / Medical College Hospital' },
+    { value: 'SPECIALTY_CARE', label: 'Specialty Care / Surgical Centre' },
+    { value: 'COMMUNITY_HEALTH_CENTRE', label: 'Community Health Centre' }
+  ],
+  BLOOD_BANK: [
+    { value: 'HOSPITAL_BASED', label: 'Hospital-Based Blood Centre' },
+    { value: 'STANDALONE_CHARITABLE', label: 'Standalone Charitable Blood Bank' },
+    { value: 'VOLUNTARY_RED_CROSS', label: 'Voluntary / Red Cross Blood Centre' },
+    { value: 'COMPONENT_SEPARATION_CENTRE', label: 'Regional Component Separation Centre' }
+  ]
+};
+
 let myOrgsCache = [];
+
+function syncOnboardingTypeFields(orgTypeVal) {
+  const isBank = String(orgTypeVal || 'BLOOD_BANK').toUpperCase() === 'BLOOD_BANK';
+  const nameLabel = document.getElementById('orgNameLabel');
+  const subTypeLabel = document.getElementById('orgSubTypeLabel');
+  const subTypeSelect = document.getElementById('orgSubType');
+  const licLabel = document.getElementById('orgLicenseNumberLabel');
+  const validWrap = document.getElementById('orgLicenseValidWrap');
+  const validInput = document.getElementById('orgLicenseValidUntil');
+
+  if (nameLabel) nameLabel.textContent = isBank ? 'Blood Bank Name' : 'Hospital Name';
+  if (subTypeLabel) subTypeLabel.textContent = isBank ? 'Blood Bank Type' : 'Hospital Type';
+  if (licLabel) licLabel.textContent = isBank ? 'Blood Bank Licence Number' : 'Hospital Registration Number';
+
+  if (subTypeSelect) {
+    const prev = subTypeSelect.value;
+    const opts = isBank ? ORG_SUBTYPES_BY_TYPE.BLOOD_BANK : ORG_SUBTYPES_BY_TYPE.HOSPITAL;
+    subTypeSelect.innerHTML =
+      `<option value="">Select ${isBank ? 'blood bank' : 'hospital'} type</option>` +
+      opts.map((o) => `<option value="${o.value}">${o.label}</option>`).join('');
+    if (opts.some((o) => o.value === prev)) subTypeSelect.value = prev;
+  }
+
+  if (validWrap && validInput) {
+    validWrap.classList.toggle('d-none', !isBank);
+    validInput.disabled = !isBank;
+    validInput.required = isBank;
+    if (!isBank) validInput.value = '';
+    validInput.min = new Date().toISOString().slice(0, 10);
+  }
+}
+
+function populateOnboardingFormFromData(d = {}) {
+  if (!d) return;
+  const typeSelect = document.getElementById('orgType');
+  if (typeSelect && d.organizationType) {
+    typeSelect.value = String(d.organizationType).toUpperCase();
+    syncOnboardingTypeFields(typeSelect.value);
+  }
+  if (d.name) document.getElementById('orgName').value = d.name;
+  if (d.facilitySubType) document.getElementById('orgSubType').value = d.facilitySubType;
+  if (d.officialEmail) document.getElementById('orgOfficialEmail').value = d.officialEmail;
+  if (d.phone) document.getElementById('orgPhone').value = d.phone;
+  if (d.licenseNumber) document.getElementById('orgLicenseNumber').value = d.licenseNumber;
+  if (d.licenseValidUntil) document.getElementById('orgLicenseValidUntil').value = d.licenseValidUntil;
+  if (d.registrationAuthority) document.getElementById('orgAuthority').value = d.registrationAuthority;
+  if (d.street || d.address?.street) document.getElementById('orgStreet').value = d.street || d.address.street;
+  if (d.city) document.getElementById('orgCity').value = d.city;
+  if (d.district || d.address?.district) document.getElementById('orgDistrict').value = d.district || d.address.district;
+  if (d.state) document.getElementById('orgState').value = d.state;
+  if (d.pincode || d.address?.pincode) document.getElementById('orgPincode').value = d.pincode || d.address.pincode;
+  if (d.operatingHours) document.getElementById('orgHours').value = d.operatingHours;
+  if (d.authorizedContactName || d.authorizedContact?.name) document.getElementById('orgContactName').value = d.authorizedContactName || d.authorizedContact.name;
+  if (d.authorizedContactTitle || d.authorizedContact?.title) document.getElementById('orgContactTitle').value = d.authorizedContactTitle || d.authorizedContact.title;
+  if (d.authorizedContactEmail || d.authorizedContact?.email) document.getElementById('orgContactEmail').value = d.authorizedContactEmail || d.authorizedContact.email;
+  if (d.authorizedContactPhone || d.authorizedContact?.phone) document.getElementById('orgContactPhone').value = d.authorizedContactPhone || d.authorizedContact.phone;
+}
 
 document.addEventListener('DOMContentLoaded', async () => {
   const isAuthed = window.OBMS_AUTH && window.OBMS_AUTH.isAuthenticated();
@@ -16,22 +89,37 @@ document.addEventListener('DOMContentLoaded', async () => {
     return;
   }
 
-  const user = window.OBMS_AUTH.getCurrentUser();
+  let user = window.OBMS_AUTH.getCurrentUser();
+  try {
+    const profileRes = await window.OBMS_API.getProfile();
+    const freshProfile = (profileRes && profileRes.data) || profileRes;
+    if (freshProfile && freshProfile.id) {
+      user = freshProfile;
+      window.OBMS_AUTH.setCurrentUser(freshProfile);
+    }
+  } catch (_) {}
+
   if (user && user.isVerified === false && unverifiedBanner) {
     unverifiedBanner.classList.remove('d-none');
   }
 
   const orgTypeParam = String(new URLSearchParams(window.location.search).get('type') || '').trim().toUpperCase();
   const orgTypeSelect = document.getElementById('orgType');
-  if (orgTypeSelect && (orgTypeParam === 'HOSPITAL' || orgTypeParam === 'BLOOD_BANK')) {
-    orgTypeSelect.value = orgTypeParam;
+  if (orgTypeSelect) {
+    if (orgTypeParam === 'HOSPITAL' || orgTypeParam === 'BLOOD_BANK') {
+      orgTypeSelect.value = orgTypeParam;
+    }
+    syncOnboardingTypeFields(orgTypeSelect.value);
+    orgTypeSelect.addEventListener('change', () => syncOnboardingTypeFields(orgTypeSelect.value));
   }
 
   if (user) {
     const contactNameInput = document.getElementById('orgContactName');
+    const contactTitleInput = document.getElementById('orgContactTitle');
     const contactEmailInput = document.getElementById('orgContactEmail');
     const contactPhoneInput = document.getElementById('orgContactPhone');
     if (contactNameInput && !contactNameInput.value) contactNameInput.value = user.name || '';
+    if (contactTitleInput && !contactTitleInput.value && user.designation) contactTitleInput.value = user.designation;
     if (contactEmailInput && !contactEmailInput.value) contactEmailInput.value = user.email || '';
     if (contactPhoneInput && !contactPhoneInput.value) contactPhoneInput.value = user.phone || '';
   }
@@ -39,6 +127,72 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('orgOnboardingForm')?.addEventListener('submit', handleOrgSubmit);
   document.getElementById('refreshMyOrgsBtn')?.addEventListener('click', loadMyOrganizations);
   document.getElementById('orgCancelEditBtn')?.addEventListener('click', resetResubmitMode);
+
+  // Restore draft ONLY when bound to the signed-in representative account and require explicit confirmation before submitting
+  const savedDraft = typeof window.OBMS_AUTH.getPendingOrgApplicationDraft === 'function'
+    ? window.OBMS_AUTH.getPendingOrgApplicationDraft()
+    : null;
+  const foreignNotice = document.getElementById('foreignDraftNotice');
+  const confirmCard = document.getElementById('pendingDraftConfirmCard');
+
+  document.getElementById('discardForeignDraftBtn')?.addEventListener('click', () => {
+    window.OBMS_AUTH.clearPendingOrgApplicationDraft?.();
+    foreignNotice?.classList.add('d-none');
+  });
+  document.getElementById('discardOwnDraftBtn')?.addEventListener('click', () => {
+    window.OBMS_AUTH.clearPendingOrgApplicationDraft?.();
+    confirmCard?.classList.add('d-none');
+  });
+
+  if (savedDraft && savedDraft.orgData && !savedDraft.submitted) {
+    const isBound =
+      typeof window.OBMS_AUTH.isOrgDraftBoundToUser === 'function' &&
+      window.OBMS_AUTH.isOrgDraftBoundToUser(savedDraft, user);
+
+    if (!isBound) {
+      if (foreignNotice) {
+        foreignNotice.classList.remove('d-none');
+      }
+    } else {
+      populateOnboardingFormFromData(savedDraft.orgData);
+      if (confirmCard) {
+        const d = savedDraft.orgData;
+        const typeLabel = d.organizationType === 'BLOOD_BANK' ? 'Blood Bank' : 'Hospital';
+        document.getElementById('draftConfirmTitle').textContent = `Confirm & Submit ${d.name} (${typeLabel})`;
+        document.getElementById('draftConfirmSummary').textContent =
+          `${d.organizationType === 'HOSPITAL' ? 'Reg No' : 'Licence'}: ${d.licenseNumber}` +
+          (d.licenseValidUntil ? ` (Valid until ${d.licenseValidUntil})` : '') +
+          ` · ${d.city}${d.district ? ', ' + d.district : ''}${d.state ? ', ' + d.state : ''} · ${d.officialEmail}`;
+        document.getElementById('draftConfirmRepresentative').textContent =
+          `Authorized Representative Account: ${user?.name || ''} (${user?.email || ''}). Your form below is pre-filled for inspection.`;
+        confirmCard.classList.remove('d-none');
+
+        const confirmBtn = document.getElementById('confirmSubmitDraftBtn');
+        if (confirmBtn) {
+          confirmBtn.disabled = Boolean(user && user.isVerified === false);
+          confirmBtn.addEventListener('click', async () => {
+            confirmBtn.disabled = true;
+            try {
+              await window.OBMS_API.applyForOrganization(d);
+              window.OBMS_AUTH.clearPendingOrgApplicationDraft?.();
+              confirmCard.classList.add('d-none');
+              document.getElementById('orgOnboardingForm')?.reset();
+              syncOnboardingTypeFields(orgTypeSelect?.value || 'BLOOD_BANK');
+              window.OBMS_UI.showToast('Facility onboarding application submitted for administrator verification!', 'success');
+              await loadMyOrganizations();
+            } catch (submitErr) {
+              if (submitErr && submitErr.status === 409) {
+                window.OBMS_AUTH.clearPendingOrgApplicationDraft?.();
+                confirmCard.classList.add('d-none');
+              }
+              window.OBMS_UI.showToast(submitErr.message || 'Unable to submit organization application.', 'error');
+              confirmBtn.disabled = false;
+            }
+          });
+        }
+      }
+    }
+  }
 
   await loadMyOrganizations();
 });
@@ -101,12 +255,15 @@ function renderMyOrganizations(orgs) {
         <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
           <div>
             <div class="fw-bold text-dark">${esc(org.name)}</div>
-            <div class="small text-muted">${esc(org.organizationType.replace('_', ' '))} &middot; ${esc(org.city)}</div>
+            <div class="small text-muted">${esc(org.organizationType.replace('_', ' '))}${org.facilitySubType ? ` &middot; ${esc(org.facilitySubType.replace(/_/g, ' '))}` : ''} &middot; ${esc(org.city)}</div>
           </div>
           ${window.OBMS_UI.renderStatusBadge(st)}
         </div>
         ${statusGuidance ? `<div class="small text-secondary mb-2">${esc(statusGuidance)}</div>` : ''}
-        <div class="small text-secondary mb-2">License: <span class="font-monospace">${esc(org.licenseNumber)}</span></div>
+        <div class="small text-secondary mb-2">
+          ${org.organizationType === 'HOSPITAL' ? 'Reg No' : 'Licence'}: <span class="font-monospace">${esc(org.licenseNumber)}</span>
+          ${org.licenseValidUntil ? ` &middot; Valid until ${esc(org.licenseValidUntil)}` : ''}
+        </div>
         ${org.verificationNotes ? `<div class="alert alert-light border small py-2 px-3 mb-2"><strong>Review Note:</strong> ${esc(org.verificationNotes)}</div>` : ''}
         ${historyHtml}
         <div class="d-flex gap-2 flex-wrap mt-3">
@@ -122,22 +279,8 @@ window.startCorrectionEdit = function (orgId) {
   const org = myOrgsCache.find((o) => o.id === orgId);
   if (!org) return;
   document.getElementById('editingOrgId').value = org.id;
-  document.getElementById('orgName').value = org.name || '';
-  document.getElementById('orgType').value = org.organizationType || 'BLOOD_BANK';
+  populateOnboardingFormFromData(org);
   document.getElementById('orgType').disabled = true;
-  document.getElementById('orgOfficialEmail').value = org.officialEmail || '';
-  document.getElementById('orgPhone').value = org.phone || '';
-  document.getElementById('orgLicenseNumber').value = org.licenseNumber || '';
-  document.getElementById('orgAuthority').value = org.registrationAuthority || '';
-  document.getElementById('orgStreet').value = org.address?.street || '';
-  document.getElementById('orgCity').value = org.city || '';
-  document.getElementById('orgState').value = org.state || '';
-  document.getElementById('orgPincode').value = org.address?.pincode || '';
-  document.getElementById('orgHours').value = org.operatingHours || '';
-  document.getElementById('orgContactName').value = org.authorizedContact?.name || '';
-  document.getElementById('orgContactTitle').value = org.authorizedContact?.title || '';
-  document.getElementById('orgContactEmail').value = org.authorizedContact?.email || '';
-  document.getElementById('orgContactPhone').value = org.authorizedContact?.phone || '';
 
   document.getElementById('orgFormModeBadge').textContent = 'Resubmitting Corrections';
   document.getElementById('orgSubmitBtn').innerHTML = '<i class="fa-solid fa-rotate"></i> Resubmit Corrected Application';
@@ -149,6 +292,7 @@ function resetResubmitMode() {
   document.getElementById('editingOrgId').value = '';
   document.getElementById('orgType').disabled = false;
   document.getElementById('orgOnboardingForm').reset();
+  syncOnboardingTypeFields(document.getElementById('orgType').value);
   document.getElementById('orgFormModeBadge').textContent = 'New Application';
   document.getElementById('orgSubmitBtn').innerHTML = '<i class="fa-solid fa-paper-plane"></i> Submit Onboarding Application';
   document.getElementById('orgCancelEditBtn').classList.add('d-none');
@@ -160,15 +304,19 @@ async function handleOrgSubmit(e) {
   btn.disabled = true;
 
   const editingId = document.getElementById('editingOrgId').value.trim();
+  const orgTypeVal = document.getElementById('orgType').value;
   const payload = {
     name: document.getElementById('orgName').value.trim(),
-    organizationType: document.getElementById('orgType').value,
+    organizationType: orgTypeVal,
+    facilitySubType: document.getElementById('orgSubType').value || undefined,
     officialEmail: document.getElementById('orgOfficialEmail').value.trim(),
     phone: document.getElementById('orgPhone').value.trim(),
     licenseNumber: document.getElementById('orgLicenseNumber').value.trim(),
+    licenseValidUntil: orgTypeVal === 'BLOOD_BANK' ? (document.getElementById('orgLicenseValidUntil').value || undefined) : undefined,
     registrationAuthority: document.getElementById('orgAuthority').value.trim(),
     street: document.getElementById('orgStreet').value.trim(),
     city: document.getElementById('orgCity').value.trim(),
+    district: document.getElementById('orgDistrict').value.trim(),
     state: document.getElementById('orgState').value.trim(),
     pincode: document.getElementById('orgPincode').value.trim(),
     operatingHours: document.getElementById('orgHours').value.trim(),
@@ -185,8 +333,10 @@ async function handleOrgSubmit(e) {
       resetResubmitMode();
     } else {
       await window.OBMS_API.applyForOrganization(payload);
+      window.OBMS_AUTH.clearPendingOrgApplicationDraft?.();
       window.OBMS_UI.showToast('Organization application submitted! An administrator will review your license details.', 'success');
       document.getElementById('orgOnboardingForm').reset();
+      syncOnboardingTypeFields(document.getElementById('orgType').value);
     }
     await loadMyOrganizations();
   } catch (err) {
