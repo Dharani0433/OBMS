@@ -1,4 +1,5 @@
 const express = require('express');
+const { body } = require('express-validator');
 const router = express.Router();
 const authController = require('../controllers/authController');
 const authMiddleware = require('../middleware/authMiddleware');
@@ -21,6 +22,19 @@ router.post('/logout', authController.logout);
 // Protected routes
 router.get('/profile', authMiddleware, authController.getProfile);
 router.post('/firebase-sync', authMiddleware, authController.firebaseSync);
+router.get('/recovery-requests/me', authMiddleware, authController.getMyRecoveryRequest);
+router.post(
+  '/recovery-requests',
+  authRateLimiter,
+  authMiddleware,
+  [
+    body('name').optional({ values: 'falsy' }).trim().isLength({ min: 2, max: 100 }),
+    body('phone').optional({ values: 'falsy' }).trim().isLength({ min: 7, max: 20 }),
+    body('reason').optional({ values: 'falsy' }).trim().isLength({ max: 500 })
+  ],
+  validate,
+  authController.submitRecoveryRequest
+);
 router.post('/otp/send', authRateLimiter, authMiddleware, authController.sendEmailOtp);
 router.post(
   '/otp/verify',

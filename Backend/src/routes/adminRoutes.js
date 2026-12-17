@@ -41,6 +41,49 @@ router.put(
   validate,
   adminController.updateUserByAdmin
 );
+router.delete(
+  '/users/:id',
+  [
+    param('id').trim().notEmpty().withMessage('User ID is required'),
+    body('confirmText').trim().equals('DELETE').withMessage('Confirmation text DELETE is required'),
+    body('confirmTargetId').trim().notEmpty().withMessage('Target confirmation ID is required'),
+    body('reason').trim().isLength({ min: 5, max: 300 }).withMessage('Deletion reason (5-300 chars) is required'),
+    body('allowReRegistration').optional().isBoolean()
+  ],
+  validate,
+  adminController.deleteAccountPermanently
+);
+router.post(
+  '/users/:id/reconcile-deletion',
+  [param('id').trim().notEmpty().withMessage('User ID is required')],
+  validate,
+  adminController.reconcileUserDeletion
+);
+router.post(
+  '/users/:uid/restore-profile',
+  [
+    param('uid').trim().notEmpty().withMessage('Target UID is required'),
+    body('note').optional({ values: 'falsy' }).trim().isLength({ max: 300 }),
+    body('name').optional({ values: 'falsy' }).trim().isLength({ min: 2, max: 100 }),
+    body('phone').optional({ values: 'falsy' }).trim().isLength({ min: 7, max: 20 })
+  ],
+  validate,
+  adminController.restoreMissingProfileByAdmin
+);
+
+router.get('/account-lifecycle', adminController.getAccountLifecycleOverview);
+router.post(
+  '/recovery-requests/:uid/review',
+  [
+    param('uid').trim().notEmpty().withMessage('Target UID is required'),
+    body('decision').trim().toUpperCase().isIn(['APPROVE', 'REJECT']).withMessage('Decision must be APPROVE or REJECT'),
+    body('note').optional({ values: 'falsy' }).trim().isLength({ max: 300 }),
+    body('name').optional({ values: 'falsy' }).trim().isLength({ min: 2, max: 100 }),
+    body('phone').optional({ values: 'falsy' }).trim().isLength({ min: 7, max: 20 })
+  ],
+  validate,
+  adminController.reviewAccountRecoveryRequest
+);
 
 router.get('/donations', adminController.getAdminDonations);
 router.get('/blood-requests', adminController.getAdminBloodRequests);

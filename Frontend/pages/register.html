@@ -14,9 +14,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-  <link rel="stylesheet" href="../assets/css/style.css?v=4.0.0">
-  <link rel="stylesheet" href="../assets/css/auth.css?v=4.0.0">
-  <link rel="stylesheet" href="../assets/css/responsive.css?v=4.0.0">
+  <link rel="stylesheet" href="../assets/css/style.css?v=4.0.1">
+  <link rel="stylesheet" href="../assets/css/auth.css?v=4.0.1">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=4.0.1">
 </head>
 <body>
   <a href="#mainContent" class="skip-link">Skip to registration form</a>
@@ -68,13 +68,45 @@
             </svg>
           </div>
           <h1>Create Your Account</h1>
-          <p>Sign up once to both donate blood and request blood across verified blood banks.</p>
+          <p id="registerHeadingDesc">Choose whether you are registering as an individual donor/requester, hospital, or blood bank.</p>
           <div id="registerIntentBanner" class="badge-blood badge-status-pending mt-2" style="display:none;"></div>
+        </div>
+
+        <div class="reg-path-grid" id="registerAccountTypeGrid" role="radiogroup" aria-label="Account registration type">
+          <button type="button" class="reg-path-card active" data-reg-type="individual" role="radio" aria-checked="true" id="regOptIndividual">
+            <span class="reg-path-icon" aria-hidden="true"><i class="fa-solid fa-user-heart"></i></span>
+            <span class="reg-path-title">Individual</span>
+            <span class="reg-path-desc">Donate blood, request blood and book appointments.</span>
+          </button>
+          <button type="button" class="reg-path-card" data-reg-type="hospital" role="radio" aria-checked="false" id="regOptHospital">
+            <span class="reg-path-icon" aria-hidden="true"><i class="fa-solid fa-hospital"></i></span>
+            <span class="reg-path-title">Hospital</span>
+            <span class="reg-path-desc">Register a hospital and apply for institutional access.</span>
+          </button>
+          <button type="button" class="reg-path-card" data-reg-type="blood_bank" role="radio" aria-checked="false" id="regOptBloodBank">
+            <span class="reg-path-icon" aria-hidden="true"><i class="fa-solid fa-droplet"></i></span>
+            <span class="reg-path-title">Blood Bank</span>
+            <span class="reg-path-desc">Register a blood bank and apply for institutional access.</span>
+          </button>
+        </div>
+
+        <div class="reg-stepper-bar d-none" id="orgOnboardingRoadmap" aria-live="polite">
+          <div class="reg-stepper-item current"><span class="reg-stepper-num">1</span>Representative Account</div>
+          <div class="reg-stepper-item"><span class="reg-stepper-num">2</span>Email Verification</div>
+          <div class="reg-stepper-item"><span class="reg-stepper-num">3</span><span id="roadmapOrgTypeLabel">Organization</span> Application</div>
+          <div class="reg-stepper-item"><span class="reg-stepper-num">4</span>Admin Review &amp; Portal</div>
         </div>
 
         <div class="auth-alert" id="registerAlertBox" role="alert" aria-live="assertive">
           <i class="fa-solid fa-circle-info me-2" aria-hidden="true"></i>
           <span id="registerAlertMsg"></span>
+          <div class="mt-2 d-none" id="registerExistingAccountActions">
+            <div class="d-flex gap-2 flex-wrap">
+              <a href="login.html" class="btn-blood-outline btn-sm" id="regExistingLoginLink"><i class="fa-solid fa-right-to-bracket"></i> Sign In Instead</a>
+              <a href="forgot-password.html" class="btn-blood-ghost btn-sm"><i class="fa-solid fa-key"></i> Forgot Password</a>
+            </div>
+            <div class="small mt-2 text-secondary">If your profile was previously deleted or you need to restore a missing profile, sign in with your verified email to submit a recovery request.</div>
+          </div>
         </div>
 
         <form id="registerForm" novalidate>
@@ -226,10 +258,10 @@
     </div>
   </main>
 
-  <script src="../assets/js/config.js?v=4.0.0"></script>
-  <script src="../assets/js/api.js?v=4.0.0"></script>
-  <script src="../assets/js/auth.js?v=4.0.0"></script>
-  <script src="../assets/js/main.js?v=4.0.0"></script>
+  <script src="../assets/js/config.js?v=4.0.1"></script>
+  <script src="../assets/js/api.js?v=4.0.1"></script>
+  <script src="../assets/js/auth.js?v=4.0.1"></script>
+  <script src="../assets/js/main.js?v=4.0.1"></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {
       const form = document.getElementById('registerForm');
@@ -252,34 +284,122 @@
         .then((cfg) => { authConfig = cfg; return cfg; })
         .catch((err) => { authInitError = err; return null; });
 
-      // Preserve intended destination (Donate Blood / Request Blood) cleanly & securely
+      // Preserve intended destination (Donate Blood / Request Blood / Institutional Onboarding)
       const params = new URLSearchParams(window.location.search);
+      const rawTypeParam = String(params.get('type') || '').trim().toLowerCase();
       const rawReturnParam = params.get('returnUrl');
       const legacyRoleIntent = params.get('role');
+      const headingDesc = document.getElementById('registerHeadingDesc');
+      const roadmapEl = document.getElementById('orgOnboardingRoadmap');
+      const roadmapOrgTypeLabel = document.getElementById('roadmapOrgTypeLabel');
+      const typeCards = Array.from(document.querySelectorAll('#registerAccountTypeGrid .reg-path-card'));
+      const existingActionsWrap = document.getElementById('registerExistingAccountActions');
+      const regExistingLoginLink = document.getElementById('regExistingLoginLink');
+
+      const inferInitialType = () => {
+        if (['hospital', 'blood_bank', 'individual'].includes(rawTypeParam)) return rawTypeParam;
+        if (rawReturnParam && /organization-onboarding\.html/i.test(rawReturnParam)) {
+          if (/type=HOSPITAL/i.test(rawReturnParam)) return 'hospital';
+          return 'blood_bank';
+        }
+        return 'individual';
+      };
+
+      let selectedRegType = inferInitialType();
       let rawIntendedDest = rawReturnParam;
       if (!rawIntendedDest && legacyRoleIntent === 'DONOR') {
         rawIntendedDest = '/pages/donation.html';
       } else if (!rawIntendedDest && legacyRoleIntent === 'RECIPIENT') {
         rawIntendedDest = '/pages/blood-request.html';
       }
-      const safeReturnUrl = rawIntendedDest
-        ? window.OBMS_AUTH.validateReturnUrl(rawIntendedDest, 'USER', window.location.origin)
-        : null;
 
-      if (safeReturnUrl) {
-        if (intentBanner) {
-          const isDonateIntent = safeReturnUrl.includes('donation.html');
-          const isRequestIntent = safeReturnUrl.includes('blood-request.html');
-          if (isDonateIntent || isRequestIntent) {
-            intentBanner.style.display = 'inline-flex';
-            intentBanner.innerHTML = isDonateIntent
-              ? '<i class="fa-solid fa-droplet" aria-hidden="true"></i> Next after verification: Schedule Donation'
-              : '<i class="fa-solid fa-file-medical" aria-hidden="true"></i> Next after verification: Request Blood';
+      const resolveSafeReturn = (typeVal) => {
+        let candidate = rawIntendedDest;
+        if (!candidate && typeVal === 'hospital') {
+          candidate = '/pages/organization-onboarding.html?type=HOSPITAL';
+        } else if (!candidate && typeVal === 'blood_bank') {
+          candidate = '/pages/organization-onboarding.html?type=BLOOD_BANK';
+        }
+        return candidate
+          ? window.OBMS_AUTH.validateReturnUrl(candidate, 'USER', window.location.origin)
+          : null;
+      };
+
+      let safeReturnUrl = resolveSafeReturn(selectedRegType);
+
+      const applyAccountTypeSelection = (nextType) => {
+        selectedRegType = ['hospital', 'blood_bank', 'individual'].includes(nextType) ? nextType : 'individual';
+        safeReturnUrl = resolveSafeReturn(selectedRegType);
+
+        typeCards.forEach((card) => {
+          const isMatch = card.dataset.regType === selectedRegType;
+          card.classList.toggle('active', isMatch);
+          card.setAttribute('aria-checked', isMatch ? 'true' : 'false');
+        });
+
+        const isOrg = selectedRegType === 'hospital' || selectedRegType === 'blood_bank';
+        if (roadmapEl) {
+          roadmapEl.classList.toggle('d-none', !isOrg);
+        }
+        if (roadmapOrgTypeLabel) {
+          roadmapOrgTypeLabel.textContent = selectedRegType === 'hospital' ? 'Hospital' : 'Blood Bank';
+        }
+        if (headingDesc) {
+          if (selectedRegType === 'hospital') {
+            headingDesc.textContent =
+              'Step 1: Create your personal authorized representative account. After email verification, you will submit your Hospital onboarding application for administrator review.';
+          } else if (selectedRegType === 'blood_bank') {
+            headingDesc.textContent =
+              'Step 1: Create your personal authorized representative account. After email verification, you will submit your Blood Bank onboarding application for administrator review.';
+          } else {
+            headingDesc.textContent =
+              'Sign up once to donate blood, book appointments, and submit blood requests across verified blood banks.';
           }
         }
-        document.querySelectorAll('a[href="login.html"]').forEach((lnk) => {
-          lnk.href = `login.html?returnUrl=${encodeURIComponent(rawIntendedDest)}`;
+        if (submitBtn && !submitBtn.disabled) {
+          if (selectedRegType === 'hospital') {
+            submitBtn.innerHTML = '<i class="fa-solid fa-hospital" aria-hidden="true"></i> Create Representative Account &amp; Continue to Hospital Application';
+          } else if (selectedRegType === 'blood_bank') {
+            submitBtn.innerHTML = '<i class="fa-solid fa-droplet" aria-hidden="true"></i> Create Representative Account &amp; Continue to Blood Bank Application';
+          } else {
+            submitBtn.innerHTML = '<i class="fa-solid fa-user-plus" aria-hidden="true"></i> Create Account';
+          }
+        }
+
+        const effectiveReturnForLogin =
+          rawIntendedDest ||
+          (selectedRegType === 'hospital'
+            ? '/pages/organization-onboarding.html?type=HOSPITAL'
+            : selectedRegType === 'blood_bank'
+            ? '/pages/organization-onboarding.html?type=BLOOD_BANK'
+            : null);
+
+        document.querySelectorAll('a[href^="login.html"]').forEach((lnk) => {
+          lnk.href = effectiveReturnForLogin
+            ? `login.html?returnUrl=${encodeURIComponent(effectiveReturnForLogin)}`
+            : 'login.html';
         });
+        if (regExistingLoginLink && effectiveReturnForLogin) {
+          regExistingLoginLink.href = `login.html?returnUrl=${encodeURIComponent(effectiveReturnForLogin)}`;
+        }
+      };
+
+      typeCards.forEach((card) => {
+        card.addEventListener('click', () => {
+          applyAccountTypeSelection(card.dataset.regType);
+        });
+      });
+      applyAccountTypeSelection(selectedRegType);
+
+      if (safeReturnUrl && intentBanner) {
+        const isDonateIntent = safeReturnUrl.includes('donation.html');
+        const isRequestIntent = safeReturnUrl.includes('blood-request.html');
+        if (isDonateIntent || isRequestIntent) {
+          intentBanner.style.display = 'inline-flex';
+          intentBanner.innerHTML = isDonateIntent
+            ? '<i class="fa-solid fa-droplet" aria-hidden="true"></i> Next after verification: Schedule Donation'
+            : '<i class="fa-solid fa-file-medical" aria-hidden="true"></i> Next after verification: Request Blood';
+        }
       }
 
       document.getElementById('clearBloodGroupBtn')?.addEventListener('click', () => {
@@ -314,10 +434,13 @@
         progressBar.style.width = `${pct}%`;
       };
 
-      const showErrorAlert = (msg) => {
+      const showErrorAlert = (msg, { existingEmail = false } = {}) => {
         progressPanel.style.display = 'none';
         alertBox.className = 'auth-alert auth-alert-error';
         alertMsg.textContent = msg;
+        if (existingActionsWrap) {
+          existingActionsWrap.classList.toggle('d-none', !existingEmail);
+        }
         alertBox.style.display = 'block';
         window.scrollTo({ top: 0, behavior: 'smooth' });
       };
@@ -326,6 +449,7 @@
         e.preventDefault();
         window.OBMS_UI.ValidationUtils.clearAllErrors(form);
         alertBox.style.display = 'none';
+        if (existingActionsWrap) existingActionsWrap.classList.add('d-none');
 
         const fullName = document.getElementById('regFullName');
         const email = document.getElementById('regEmail');
@@ -402,7 +526,9 @@
             try {
               cred = await fbAuth.createUserWithEmailAndPassword(email.value.trim(), passwordInput.value);
             } catch (fbErr) {
-              throw new Error(window.OBMS_AUTH.formatFirebaseAuthError(fbErr, 'Account registration failed.'));
+              const mappedErr = new Error(window.OBMS_AUTH.formatFirebaseAuthError(fbErr, 'Account registration failed.'));
+              mappedErr.fbCode = fbErr && fbErr.code ? fbErr.code : null;
+              throw mappedErr;
             }
 
             setProgress('Step 2 of 3: Saving profile & permissions...', 65);
@@ -433,10 +559,12 @@
               returnUrl: safeReturnUrl
             });
 
-            setProgress('Redirecting to email verification...', 100);
-            window.location.href = safeReturnUrl
-              ? `verify-email.html?returnUrl=${encodeURIComponent(rawIntendedDest)}`
+            const redirectDest = safeReturnUrl
+              ? `verify-email.html?returnUrl=${encodeURIComponent(new URL(safeReturnUrl).pathname + new URL(safeReturnUrl).search)}`
               : 'verify-email.html';
+
+            setProgress('Redirecting to email verification...', 100);
+            window.location.href = redirectDest;
             return;
           }
 
@@ -465,19 +593,26 @@
             });
             setProgress('Redirecting to verification...', 100);
             window.location.href = safeReturnUrl
-              ? `verify-email.html?returnUrl=${encodeURIComponent(rawIntendedDest)}`
+              ? `verify-email.html?returnUrl=${encodeURIComponent(new URL(safeReturnUrl).pathname + new URL(safeReturnUrl).search)}`
               : 'verify-email.html';
             return;
           }
 
           window.OBMS_UI.showToast('Account created! Please sign in.', 'success');
           window.location.href = safeReturnUrl
-            ? `login.html?registered=1&returnUrl=${encodeURIComponent(rawIntendedDest)}`
+            ? `login.html?registered=1&returnUrl=${encodeURIComponent(new URL(safeReturnUrl).pathname + new URL(safeReturnUrl).search)}`
             : 'login.html?registered=1';
         } catch (err) {
-          showErrorAlert((err && err.message) || 'Registration failed. Please check your details and try again.');
+          const isDuplicateEmail =
+            (err && err.fbCode === 'auth/email-already-in-use') ||
+            (err && err.status === 409) ||
+            /already (?:registered|in use|exists)/i.test((err && err.message) || '');
+          const friendlyMsg = isDuplicateEmail
+            ? 'An OBMS account already exists with this email address. Sign in with your existing account or reset your password if forgotten.'
+            : (err && err.message) || 'Registration failed. Please check your details and try again.';
+          showErrorAlert(friendlyMsg, { existingEmail: isDuplicateEmail });
           submitBtn.disabled = false;
-          submitBtn.innerHTML = '<i class="fa-solid fa-user-plus" aria-hidden="true"></i> Create Account';
+          applyAccountTypeSelection(selectedRegType);
         }
       });
     });

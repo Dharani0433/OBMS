@@ -74,6 +74,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /accountRecoveryRequests/{requestId} {
+      allow read, write: if false;
+    }
+
     match /notificationDeliveryLogs/{logId} {
       allow read, write: if false;
     }

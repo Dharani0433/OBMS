@@ -8,7 +8,7 @@
     "dev": "nodemon src/app.js",
     "test": "node scripts/runBackendTests.js",
     "test:e2e": "node --test tests/e2e/obmsBrowserE2E.mjs",
-    "test:emulator": "npx --yes firebase-tools emulators:exec --config ../firebase.json --project demo-obms-local --only firestore,auth \"node --test --test-concurrency=1 tests/emulator/*.test.mjs\"",
+    "test:emulator": "npx --yes firebase-tools@15 emulators:exec --config ../firebase.json --project demo-obms-local --only firestore,auth \"node --test --test-concurrency=1 tests/emulator/*.test.mjs\"",
     "test:restore": "node scripts/testEmulatorRestore.js",
     "seed": "node scripts/seed.js"
   },

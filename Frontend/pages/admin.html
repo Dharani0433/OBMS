@@ -15,9 +15,9 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" defer></script>
 
-  <link rel="stylesheet" href="../assets/css/style.css?v=4.0.0">
-  <link rel="stylesheet" href="../assets/css/dashboard.css?v=4.0.0">
-  <link rel="stylesheet" href="../assets/css/responsive.css?v=4.0.0">
+  <link rel="stylesheet" href="../assets/css/style.css?v=4.0.1">
+  <link rel="stylesheet" href="../assets/css/dashboard.css?v=4.0.1">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=4.0.1">
 </head>
 <body class="admin-shell">
   <a href="#adminDashboardContent" class="skip-link">Skip to admin console content</a>
@@ -132,7 +132,7 @@
                 <span class="metric-label">Total Accounts</span>
                 <div class="metric-icon-box blue"><i class="fa-solid fa-users"></i></div>
               </div>
-              <div class="metric-value" id="adminTotalUsers">â€”</div>
+              <div class="metric-value" id="adminTotalUsers">Ã¢â‚¬â€</div>
               <div class="metric-footer">
                 <span>Donor Profiles: <strong id="adminTotalDonors">0</strong></span>
                 <span>Requesters: <strong id="adminTotalRecipients">0</strong></span>
@@ -145,9 +145,9 @@
                 <span class="metric-label">Verified Banks</span>
                 <div class="metric-icon-box teal"><i class="fa-solid fa-hospital"></i></div>
               </div>
-              <div class="metric-value" id="adminVerifiedBanks">â€”</div>
+              <div class="metric-value" id="adminVerifiedBanks">Ã¢â‚¬â€</div>
               <div class="metric-footer">
-                <span>Registered: <strong id="adminBloodBanks">â€”</strong></span>
+                <span>Registered: <strong id="adminBloodBanks">Ã¢â‚¬â€</strong></span>
                 <span class="metric-chip-neutral" id="adminUnverifiedBanksChip">0 unverified</span>
               </div>
             </div>
@@ -157,7 +157,7 @@
                 <span class="metric-label">Cleared Available Units</span>
                 <div class="metric-icon-box red"><i class="fa-solid fa-droplet"></i></div>
               </div>
-              <div class="metric-value" id="adminBloodUnits">â€”</div>
+              <div class="metric-value" id="adminBloodUnits">Ã¢â‚¬â€</div>
               <div class="metric-footer">
                 <span>Active quarantine: <strong id="adminQuarantinedUnits">0 units</strong></span>
               </div>
@@ -168,7 +168,7 @@
                 <span class="metric-label">Pending Requests</span>
                 <div class="metric-icon-box amber"><i class="fa-regular fa-clock"></i></div>
               </div>
-              <div class="metric-value" id="adminPendingRequests">â€”</div>
+              <div class="metric-value" id="adminPendingRequests">Ã¢â‚¬â€</div>
               <div class="metric-footer">
                 <span class="metric-chip-neutral" id="adminEmergencyChip">Critical / High: <strong id="adminEmergencyRequests">0</strong></span>
               </div>
@@ -297,6 +297,7 @@
                   <option value="">All Statuses</option>
                   <option value="ACTIVE">Active</option>
                   <option value="SUSPENDED">Suspended</option>
+                  <option value="DEACTIVATED">Deactivated</option>
                 </select>
                 <select id="adminUserVerifyFilter" class="form-select form-select-sm" style="width:auto;" aria-label="Filter users by verification">
                   <option value="">All Verification</option>
@@ -309,6 +310,30 @@
               </div>
             </div>
             <div class="panel-body no-padding" id="adminUsersTable"></div>
+          </div>
+
+          <div class="dashboard-panel mt-4 mb-0">
+            <div class="panel-header">
+              <h3><i class="fa-solid fa-user-clock text-primary"></i> Account Recovery Requests &amp; Missing Profiles <span class="badge bg-light text-danger border ms-2" id="adminPendingRecoveryCount">0 pending</span></h3>
+              <button type="button" class="btn-blood-outline btn-sm" id="adminRefreshLifecycleBtn">
+                <i class="fa-solid fa-rotate"></i> Refresh Lifecycle
+              </button>
+            </div>
+            <div class="panel-body">
+              <div class="row g-3">
+                <div class="col-12 col-xl-6">
+                  <h4 class="h6 fw-bold mb-2">User-Submitted Recovery Requests</h4>
+                  <div id="adminRecoveryRequestsPanel" class="small text-muted">Loading recovery requests...</div>
+                </div>
+                <div class="col-12 col-xl-6">
+                  <h4 class="h6 fw-bold mb-2">Firebase Auth Accounts Missing Firestore Profiles</h4>
+                  <div id="adminMissingProfilesPanel" class="small text-muted">Scanning Authentication accounts...</div>
+                </div>
+              </div>
+              <hr class="my-3" style="border-color:var(--border-subtle);">
+              <h4 class="h6 fw-bold mb-2">Deactivated &amp; Permanently Deleted Tombstones</h4>
+              <div id="adminDeletedTombstonesPanel" class="small text-muted">Loading deletion tombstones...</div>
+            </div>
           </div>
         </section>
 
@@ -692,6 +717,41 @@
     </div>
   </div>
 
+  <!-- Permanent Account Deletion Modal -->
+  <div class="obms-modal-backdrop" id="deleteUserModal" role="dialog" aria-modal="true" aria-labelledby="deleteUserModalTitle" aria-hidden="true">
+    <div class="obms-modal-dialog">
+      <div class="obms-modal-header">
+        <h3 id="deleteUserModalTitle"><i class="fa-solid fa-triangle-exclamation text-danger me-2"></i> Permanently Delete Account</h3>
+        <button type="button" class="modal-close-btn" onclick="window.OBMS_UI.closeModal('deleteUserModal')" aria-label="Close modal">&times;</button>
+      </div>
+      <form id="deleteUserForm">
+        <div class="obms-modal-body">
+          <input type="hidden" id="delUserId">
+          <div class="alert alert-danger small mb-3">
+            <strong>Controlled Deletion Safeguard:</strong> This revokes all sessions, removes the Firebase Authentication account, removes the active directory profile, and records a deletion tombstone. Required donation, blood request, and audit history are preserved safely.
+          </div>
+          <p class="small text-muted mb-3" id="delUserSummary">Target account</p>
+          <div class="mb-3">
+            <label for="delUserReason" class="form-label fw-semibold">Deletion Reason <span class="text-danger">*</span></label>
+            <input type="text" id="delUserReason" class="form-control" required minlength="5" maxlength="300" placeholder="e.g. User GDPR / privacy removal request">
+          </div>
+          <div class="mb-3">
+            <label for="delConfirmText" class="form-label fw-semibold">Type <code class="text-danger">DELETE</code> to Confirm <span class="text-danger">*</span></label>
+            <input type="text" id="delConfirmText" class="form-control" required placeholder="DELETE" autocomplete="off">
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="delAllowReReg" checked>
+            <label class="form-check-label small" for="delAllowReReg">Allow this email address to re-register later as a brand-new public user (never inherits prior roles or records)</label>
+          </div>
+        </div>
+        <div class="obms-modal-footer">
+          <button type="button" class="btn-blood-ghost btn-sm" onclick="window.OBMS_UI.closeModal('deleteUserModal')">Cancel</button>
+          <button type="submit" class="btn btn-danger btn-sm" id="delUserSubmitBtn"><i class="fa-solid fa-trash-can me-1"></i> Confirm Permanent Deletion</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Create Blood Bank Modal -->
   <div class="obms-modal-backdrop" id="createBloodBankModal">
     <div class="obms-modal-dialog">
@@ -834,10 +894,10 @@
     </div>
   </div>
 
-  <script src="../assets/js/config.js?v=4.0.0"></script>
-  <script src="../assets/js/api.js?v=4.0.0"></script>
-  <script src="../assets/js/auth.js?v=4.0.0"></script>
-  <script src="../assets/js/main.js?v=4.0.0"></script>
-  <script src="../assets/js/admin.js?v=4.0.0"></script>
+  <script src="../assets/js/config.js?v=4.0.1"></script>
+  <script src="../assets/js/api.js?v=4.0.1"></script>
+  <script src="../assets/js/auth.js?v=4.0.1"></script>
+  <script src="../assets/js/main.js?v=4.0.1"></script>
+  <script src="../assets/js/admin.js?v=4.0.1"></script>
 </body>
 </html>

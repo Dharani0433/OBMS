@@ -58,6 +58,25 @@ const isFirebaseSyncRequest = (req) => {
   );
 };
 
+const isRecoveryRequestEndpoint = (req) => {
+  const reqPath = String(req.originalUrl || req.url || req.path || '').split('?')[0].replace(/\/+$/, '');
+  const subPath = String(req.path || '').replace(/\/+$/, '');
+  const method = String(req.method || '').toUpperCase();
+  if (method === 'POST') {
+    return (
+      reqPath === '/api/auth/recovery-requests' ||
+      (req.baseUrl === '/api/auth' && subPath === '/recovery-requests')
+    );
+  }
+  if (method === 'GET') {
+    return (
+      reqPath === '/api/auth/recovery-requests/me' ||
+      (req.baseUrl === '/api/auth' && subPath === '/recovery-requests/me')
+    );
+  }
+  return false;
+};
+
 const isLogoutRequest = (req) => {
   const reqPath = String(req.originalUrl || req.url || req.path || '').split('?')[0].replace(/\/+$/, '');
   const subPath = String(req.path || '').replace(/\/+$/, '');
@@ -266,8 +285,8 @@ const authMiddleware = async (req, res, next) => {
     }
   }
 
-  // Allow first-time Firebase profile synchronization ONLY on POST /api/auth/firebase-sync with a verified Firebase ID token
-  if (authenticatedPrincipal.authProvider === 'firebase' && isFirebaseSyncRequest(req)) {
+  // Allow Firebase profile synchronization & self-service missing-profile recovery requests ONLY with a verified Firebase ID token
+  if (authenticatedPrincipal.authProvider === 'firebase' && (isFirebaseSyncRequest(req) || isRecoveryRequestEndpoint(req))) {
     req.user = {
       id: authenticatedPrincipal.id,
       uid: authenticatedPrincipal.uid,

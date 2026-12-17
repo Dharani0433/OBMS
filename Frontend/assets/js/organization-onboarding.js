@@ -21,6 +21,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     unverifiedBanner.classList.remove('d-none');
   }
 
+  const orgTypeParam = String(new URLSearchParams(window.location.search).get('type') || '').trim().toUpperCase();
+  const orgTypeSelect = document.getElementById('orgType');
+  if (orgTypeSelect && (orgTypeParam === 'HOSPITAL' || orgTypeParam === 'BLOOD_BANK')) {
+    orgTypeSelect.value = orgTypeParam;
+  }
+
   if (user) {
     const contactNameInput = document.getElementById('orgContactName');
     const contactEmailInput = document.getElementById('orgContactEmail');
@@ -70,6 +76,17 @@ function renderMyOrganizations(orgs) {
     const canResubmit = st === 'CORRECTION_REQUESTED';
     const isVerified = st === 'VERIFIED' && org.isActive !== false;
     const portalTarget = org.organizationType === 'HOSPITAL' ? 'hospital.html' : 'staff.html';
+    const statusGuidanceMap = {
+      PENDING_VERIFICATION: 'Submitted and awaiting administrator license review. Privileged portal access activates only after approval.',
+      UNDER_REVIEW: 'Currently under active administrator review.',
+      CORRECTION_REQUESTED: 'Corrections required — review the administrator note below and resubmit your application.',
+      VERIFIED: org.isActive !== false
+        ? 'Approved and active. Refresh your session to enter your organization portal.'
+        : 'Verified organization is currently suspended.',
+      REJECTED: 'Application rejected — see review note below for reason.',
+      SUSPENDED: 'Organization access is suspended by platform administration.'
+    };
+    const statusGuidance = statusGuidanceMap[st] || '';
     const historyHtml = Array.isArray(org.reviewHistory) && org.reviewHistory.length
       ? org.reviewHistory.slice(-3).reverse().map((h) => `
           <div class="small border-top pt-2 mt-2">
@@ -88,12 +105,13 @@ function renderMyOrganizations(orgs) {
           </div>
           ${window.OBMS_UI.renderStatusBadge(st)}
         </div>
+        ${statusGuidance ? `<div class="small text-secondary mb-2">${esc(statusGuidance)}</div>` : ''}
         <div class="small text-secondary mb-2">License: <span class="font-monospace">${esc(org.licenseNumber)}</span></div>
         ${org.verificationNotes ? `<div class="alert alert-light border small py-2 px-3 mb-2"><strong>Review Note:</strong> ${esc(org.verificationNotes)}</div>` : ''}
         ${historyHtml}
         <div class="d-flex gap-2 flex-wrap mt-3">
           ${canResubmit ? `<button type="button" class="btn-blood-outline btn-sm" onclick="startCorrectionEdit('${esc(org.id)}')"><i class="fa-solid fa-pen"></i> Edit &amp; Resubmit</button>` : ''}
-          ${isVerified ? `<a href="${portalTarget}" class="btn-blood-primary btn-sm"><i class="fa-solid fa-arrow-right"></i> Open Organization Portal</a>` : ''}
+          ${isVerified ? `<button type="button" class="btn-blood-primary btn-sm" onclick="openApprovedOrganizationPortal('${portalTarget}')"><i class="fa-solid fa-arrow-right"></i> Open ${org.organizationType === 'HOSPITAL' ? 'Hospital' : 'Blood Bank'} Portal</button>` : ''}
         </div>
       </div>
     `;
@@ -177,3 +195,14 @@ async function handleOrgSubmit(e) {
     btn.disabled = false;
   }
 }
+
+window.openApprovedOrganizationPortal = async function (portalTarget) {
+  try {
+    const profileRes = await window.OBMS_API.getProfile();
+    const freshUser = (profileRes && profileRes.data) || profileRes;
+    if (freshUser && freshUser.role) {
+      window.OBMS_AUTH.setCurrentUser(freshUser);
+    }
+  } catch (_) {}
+  window.location.href = portalTarget;
+};

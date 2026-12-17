@@ -239,6 +239,7 @@ async function apiRequest(endpoint, options = {}) {
 
     const error = new Error(errorMsg);
     error.status = response.status;
+    error.code = (data && data.code) || null;
     error.data = data;
     if (response.status === 429) {
       error.isRateLimited = true;
@@ -310,6 +311,20 @@ async function firebaseSync(profileData) {
   return await apiRequest('/auth/firebase-sync', {
     method: 'POST',
     body: profileData
+  });
+}
+
+async function submitRecoveryRequest(payload = {}) {
+  return await apiRequest('/auth/recovery-requests', {
+    method: 'POST',
+    body: payload,
+    skipAuthRedirect: true
+  });
+}
+
+async function getMyRecoveryRequest() {
+  return await apiRequest('/auth/recovery-requests/me', {
+    skipAuthRedirect: true
   });
 }
 
@@ -763,6 +778,38 @@ async function getAdminNotificationFailures() {
   return await apiRequest('/admin/notification-failures');
 }
 
+async function getAdminAccountLifecycle() {
+  return await apiRequest('/admin/account-lifecycle');
+}
+
+async function reviewRecoveryRequest(uid, payload) {
+  return await apiRequest(`/admin/recovery-requests/${encodeURIComponent(uid)}/review`, {
+    method: 'POST',
+    body: payload
+  });
+}
+
+async function restoreMissingProfileByAdmin(uid, payload = {}) {
+  return await apiRequest(`/admin/users/${encodeURIComponent(uid)}/restore-profile`, {
+    method: 'POST',
+    body: payload
+  });
+}
+
+async function permanentlyDeleteUser(userId, payload) {
+  return await apiRequest(`/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
+    body: payload
+  });
+}
+
+async function reconcileUserDeletion(userId) {
+  return await apiRequest(`/admin/users/${encodeURIComponent(userId)}/reconcile-deletion`, {
+    method: 'POST',
+    body: {}
+  });
+}
+
 const obmsApiExport = {
   CONFIG: API_CONFIG,
   normalizeApiBaseUrl,
@@ -776,6 +823,8 @@ const obmsApiExport = {
   login,
   register,
   firebaseSync,
+  submitRecoveryRequest,
+  getMyRecoveryRequest,
   sendEmailOtp,
   verifyEmailOtp,
   syncPendingOtp,
@@ -853,7 +902,12 @@ const obmsApiExport = {
   getAdminInventory,
   getAdminAuditLogs,
   getAdminIntegrityReport,
-  getAdminNotificationFailures
+  getAdminNotificationFailures,
+  getAdminAccountLifecycle,
+  reviewRecoveryRequest,
+  restoreMissingProfileByAdmin,
+  permanentlyDeleteUser,
+  reconcileUserDeletion
 };
 
 if (typeof window !== 'undefined') {
