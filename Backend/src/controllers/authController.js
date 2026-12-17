@@ -298,7 +298,56 @@ const firebaseSync = async (req, res, next) => {
     });
     return sendSuccess(res, 'User profile synchronized successfully', user);
   } catch (error) {
-    next(error);
+    if (error && error.statusCode) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+        code: error.code || null,
+        recoveryEligible: Boolean(error.recoveryEligible),
+        emailVerified: Boolean(req.user && req.user.emailVerified),
+        errors: []
+      });
+    }
+    return next(error);
+  }
+};
+
+/**
+ * Submit a controlled profile recovery request for an email-verified Firebase Auth user whose Firestore profile is missing
+ */
+const submitRecoveryRequest = async (req, res, next) => {
+  try {
+    const requestRecord = await authService.submitProfileRecoveryRequest({
+      uid: req.user.uid || req.user.id,
+      email: req.user.email,
+      emailVerified: Boolean(req.user.emailVerified),
+      name: req.body.name || req.body.fullName || req.user.name,
+      phone: req.body.phone,
+      reason: req.body.reason
+    });
+    return sendCreated(res, 'Account recovery request submitted for administrator review', requestRecord);
+  } catch (error) {
+    if (error && error.statusCode) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+        code: error.code || null,
+        errors: []
+      });
+    }
+    return next(error);
+  }
+};
+
+/**
+ * Retrieve the signed-in Firebase Auth user's pending/resolved profile recovery request status
+ */
+const getMyRecoveryRequest = async (req, res, next) => {
+  try {
+    const requestRecord = await authService.getMyRecoveryRequest(req.user.uid || req.user.id);
+    return sendSuccess(res, 'Recovery request status retrieved', requestRecord);
+  } catch (error) {
+    return next(error);
   }
 };
 
@@ -310,6 +359,8 @@ module.exports = {
   getProfile,
   getAuthConfig,
   firebaseSync,
+  submitRecoveryRequest,
+  getMyRecoveryRequest,
   sendEmailOtp,
   verifyEmailOtp,
   syncPendingOtp

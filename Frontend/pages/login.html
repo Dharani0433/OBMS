@@ -15,9 +15,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
-  <link rel="stylesheet" href="../assets/css/style.css?v=4.0.0">
-  <link rel="stylesheet" href="../assets/css/auth.css?v=4.0.0">
-  <link rel="stylesheet" href="../assets/css/responsive.css?v=4.0.0">
+  <link rel="stylesheet" href="../assets/css/style.css?v=4.0.1">
+  <link rel="stylesheet" href="../assets/css/auth.css?v=4.0.1">
+  <link rel="stylesheet" href="../assets/css/responsive.css?v=4.0.1">
 </head>
 <body>
   <a href="#mainContent" class="skip-link">Skip to sign-in form</a>
@@ -41,6 +41,9 @@
           <li><a href="inventory.html">Blood Availability</a></li>
           <li><a href="blood-banks.html">Blood Banks</a></li>
           <li class="d-lg-none"><a href="register.html"><i class="fa-solid fa-user-plus me-1" aria-hidden="true"></i> Create Account</a></li>
+          <li class="d-lg-none"><a href="register.html?type=individual"><i class="fa-solid fa-heart-pulse me-1" aria-hidden="true"></i> Register Individual</a></li>
+          <li class="d-lg-none"><a href="register.html?type=hospital"><i class="fa-solid fa-hospital me-1" aria-hidden="true"></i> Register Hospital</a></li>
+          <li class="d-lg-none"><a href="register.html?type=blood_bank"><i class="fa-solid fa-droplet me-1" aria-hidden="true"></i> Register Blood Bank</a></li>
         </ul>
         <div class="nav-actions">
           <a href="register.html" class="btn-blood-outline btn-sm">
@@ -124,17 +127,55 @@
           </button>
         </form>
 
+        <div class="recovery-panel d-none" id="missingProfileRecoveryPanel" aria-live="polite">
+          <div class="d-flex align-items-start gap-2 mb-2">
+            <i class="fa-solid fa-user-clock text-danger mt-1" aria-hidden="true"></i>
+            <div>
+              <h2 class="h6 fw-bold mb-1" style="color:#9B111E;">Account Profile Missing â€” Request Recovery</h2>
+              <p class="small text-secondary mb-0" id="recoveryPanelIntro">
+                Your email ownership is verified, but your OBMS directory profile is missing. Submit a recovery request for administrator review using your original account UID.
+              </p>
+            </div>
+          </div>
+          <div id="recoveryStatusBox" class="alert alert-light border small py-2 px-3 mb-2 d-none"></div>
+          <form id="profileRecoveryForm" class="mt-2">
+            <div class="mb-2">
+              <label for="recFullName" class="form-label small fw-semibold mb-1">Full Name</label>
+              <input type="text" id="recFullName" class="obms-input" minlength="2" maxlength="100" required>
+            </div>
+            <div class="mb-2">
+              <label for="recPhone" class="form-label small fw-semibold mb-1">Contact Phone (optional)</label>
+              <input type="tel" id="recPhone" class="obms-input" maxlength="20" placeholder="+91 9876543210">
+            </div>
+            <div class="mb-3">
+              <label for="recReason" class="form-label small fw-semibold mb-1">Reason / Details</label>
+              <textarea id="recReason" class="obms-input" rows="2" maxlength="500" placeholder="e.g. Profile removed during database cleanup; restoring existing history"></textarea>
+            </div>
+            <div class="d-flex gap-2 flex-wrap">
+              <button type="submit" class="btn-blood-primary btn-sm" id="submitRecoveryBtn">
+                <i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Submit Recovery Request
+              </button>
+              <button type="button" class="btn-blood-ghost btn-sm" id="clearRecoverySessionBtn">Cancel &amp; Sign Out</button>
+            </div>
+          </form>
+        </div>
+
         <div class="auth-footer">
           Don't have an account? <a href="register.html">Register</a>
+          <div class="auth-quick-options" aria-label="Account registration types">
+            <a href="register.html?type=individual" class="auth-quick-pill"><i class="fa-solid fa-user-heart" aria-hidden="true"></i><span>Individual</span></a>
+            <a href="register.html?type=hospital" class="auth-quick-pill"><i class="fa-solid fa-hospital" aria-hidden="true"></i><span>Hospital</span></a>
+            <a href="register.html?type=blood_bank" class="auth-quick-pill"><i class="fa-solid fa-droplet" aria-hidden="true"></i><span>Blood Bank</span></a>
+          </div>
         </div>
       </div>
     </div>
   </main>
 
-  <script src="../assets/js/config.js?v=4.0.0"></script>
-  <script src="../assets/js/api.js?v=4.0.0"></script>
-  <script src="../assets/js/auth.js?v=4.0.0"></script>
-  <script src="../assets/js/main.js?v=4.0.0"></script>
+  <script src="../assets/js/config.js?v=4.0.1"></script>
+  <script src="../assets/js/api.js?v=4.0.1"></script>
+  <script src="../assets/js/auth.js?v=4.0.1"></script>
+  <script src="../assets/js/main.js?v=4.0.1"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       const form = document.getElementById('loginForm');
@@ -154,6 +195,78 @@
       let authConfig = null;
       let authInitError = null;
       let authInitReady = false;
+      const recoveryPanel = document.getElementById('missingProfileRecoveryPanel');
+      const recoveryForm = document.getElementById('profileRecoveryForm');
+      const recoveryStatusBox = document.getElementById('recoveryStatusBox');
+      const submitRecoveryBtn = document.getElementById('submitRecoveryBtn');
+      const clearRecoveryBtn = document.getElementById('clearRecoverySessionBtn');
+
+      const showRecoveryPanel = async (fbUser) => {
+        if (!recoveryPanel || !fbUser) return;
+        const nameInput = document.getElementById('recFullName');
+        if (nameInput && !nameInput.value) {
+          nameInput.value = fbUser.displayName || (fbUser.email ? fbUser.email.split('@')[0] : 'OBMS User');
+        }
+        recoveryPanel.classList.remove('d-none');
+        if (recoveryStatusBox) {
+          recoveryStatusBox.classList.add('d-none');
+          recoveryStatusBox.textContent = '';
+        }
+        if (recoveryForm) recoveryForm.style.display = 'block';
+        try {
+          const existing = await window.OBMS_API.getMyRecoveryRequest();
+          const reqData = existing && (existing.status ? existing : existing.data);
+          if (reqData && reqData.status) {
+            if (recoveryStatusBox) {
+              recoveryStatusBox.classList.remove('d-none');
+              recoveryStatusBox.innerHTML =
+                `<strong>Current Request Status: ${window.OBMS_UI.escapeHtml(reqData.status)}</strong>` +
+                (reqData.reviewNote ? `<div class="mt-1">${window.OBMS_UI.escapeHtml(reqData.reviewNote)}</div>` : '');
+            }
+            if (reqData.status === 'PENDING' && submitRecoveryBtn) {
+              submitRecoveryBtn.innerHTML = '<i class="fa-solid fa-rotate" aria-hidden="true"></i> Update Pending Recovery Request';
+            }
+          }
+        } catch (_) {}
+      };
+
+      clearRecoveryBtn?.addEventListener('click', async () => {
+        window.OBMS_AUTH.setToken(null);
+        const fbAuth = window.OBMS_AUTH.getFirebaseAuth();
+        if (fbAuth && typeof fbAuth.signOut === 'function') {
+          await fbAuth.signOut().catch(() => {});
+        }
+        recoveryPanel?.classList.add('d-none');
+        alertBox.style.display = 'none';
+      });
+
+      recoveryForm?.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        if (!submitRecoveryBtn) return;
+        submitRecoveryBtn.disabled = true;
+        submitRecoveryBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Submitting...';
+        try {
+          const res = await window.OBMS_API.submitRecoveryRequest({
+            name: document.getElementById('recFullName')?.value.trim(),
+            phone: document.getElementById('recPhone')?.value.trim() || undefined,
+            reason: document.getElementById('recReason')?.value.trim() || undefined
+          });
+          if (recoveryStatusBox) {
+            recoveryStatusBox.classList.remove('d-none');
+            recoveryStatusBox.innerHTML =
+              '<strong>Recovery Request Submitted (PENDING):</strong> An administrator can now review your verified email &amp; historical records in the Admin Console.';
+          }
+          window.OBMS_UI.showToast('Recovery request submitted for administrator review.', 'success');
+          if (res && res.status) {
+            submitRecoveryBtn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Request Submitted';
+          }
+        } catch (recErr) {
+          showAlert((recErr && recErr.message) || 'Could not submit recovery request.', 'error');
+          submitRecoveryBtn.innerHTML = '<i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Submit Recovery Request';
+        } finally {
+          submitRecoveryBtn.disabled = false;
+        }
+      });
 
       if (rememberInput && typeof window.OBMS_AUTH.getRememberPreference === 'function') {
         rememberInput.checked = window.OBMS_AUTH.getRememberPreference();
@@ -263,11 +376,12 @@
         }
       });
 
-      form.addEventListener('submit', async (e) => {
+        form.addEventListener('submit', async (e) => {
         e.preventDefault();
         window.OBMS_UI.ValidationUtils.clearAllErrors(form);
         alertBox.style.display = 'none';
         resendWrap.style.display = 'none';
+        if (recoveryPanel) recoveryPanel.classList.add('d-none');
         unverifiedFirebaseUser = null;
 
         const email = emailInput.value.trim();
@@ -340,9 +454,28 @@
 
             const idToken = await cred.user.getIdToken();
             window.OBMS_AUTH.setToken(idToken);
-            const syncRes = await window.OBMS_API.firebaseSync({ name: cred.user.displayName || undefined, syncContext: 'login' });
-            loggedInUser = (syncRes && syncRes.user) || syncRes;
-            activeToken = idToken;
+            try {
+              const syncRes = await window.OBMS_API.firebaseSync({ name: cred.user.displayName || undefined, syncContext: 'login' });
+              loggedInUser = (syncRes && syncRes.user) || syncRes;
+              activeToken = idToken;
+            } catch (syncErr) {
+              const code = syncErr && (syncErr.code || syncErr.data?.code);
+              if (
+                code === 'PROFILE_NOT_FOUND_OR_DELETED' ||
+                code === 'DELETED_PROFILE_RECOVERY_REQUIRED'
+              ) {
+                showAlert(
+                  syncErr.message || 'Your OBMS user profile is missing. Submit an administrator recovery request below.',
+                  'error'
+                );
+                await showRecoveryPanel(cred.user);
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = 'Sign In';
+                return;
+              }
+              window.OBMS_AUTH.setToken(null);
+              throw syncErr;
+            }
           } else {
             const res = await window.OBMS_API.login({ email, password });
             activeToken = res.token || (res.data && res.data.token);

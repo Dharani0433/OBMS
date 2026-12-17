@@ -3,7 +3,19 @@ const { sendSuccess, sendCreated, sendNotFound, sendBadRequest, sendForbidden, s
 const { getAllInventory, summarizeInventoryRecords } = require('../services/inventoryService');
 const { getDonations } = require('../services/donationService');
 const { getBloodRequests } = require('../services/bloodRequestService');
-const { toIsoString, createUserAccount, sanitizeUserOutput } = require('../services/authService');
+const {
+  toIsoString,
+  createUserAccount,
+  sanitizeUserOutput,
+  inspectMissingProfileAccount,
+  restoreMissingPublicProfile,
+  reviewRecoveryRequest,
+  permanentlyDeleteUserAccount,
+  reconcileInterruptedDeletion,
+  formatRecoveryRequestOutput,
+  RECOVERY_REQUESTS_COLLECTION,
+  DELETED_ACCOUNTS_COLLECTION
+} = require('../services/authService');
 const { getAuditLogs, recordAuditLog } = require('../services/auditService');
 const { ALL_ROLES, PUBLIC_ROLES, isPublicRole, ROLES } = require('../middleware/roleMiddleware');
 const { isKnownTestFacility } = require('../utils/facilityUtils');
@@ -207,8 +219,13 @@ const getAdminUsers = async (req, res, next) => {
       }
 
       const activeFlag = data.isActive !== false;
-      if (statusFilter === 'ACTIVE' && !activeFlag) return;
-      if ((statusFilter === 'INACTIVE' || statusFilter === 'SUSPENDED') && activeFlag) return;
+      const isDeactivated = !activeFlag && Boolean(data.deactivatedAt);
+      const accountStatus = activeFlag ? 'ACTIVE' : isDeactivated ? 'DEACTIVATED' : 'SUSPENDED';
+
+      if (statusFilter === 'ACTIVE' && accountStatus !== 'ACTIVE') return;
+      if (statusFilter === 'SUSPENDED' && accountStatus !== 'SUSPENDED') return;
+      if (statusFilter === 'DEACTIVATED' && accountStatus !== 'DEACTIVATED') return;
+      if (statusFilter === 'INACTIVE' && activeFlag) return;
       if (verifiedFilter === 'true' && !data.isVerified) return;
       if (verifiedFilter === 'false' && Boolean(data.isVerified)) return;
 
@@ -229,7 +246,11 @@ const getAdminUsers = async (req, res, next) => {
         Boolean(donorInfo && donorInfo.bloodGroup)
       );
       sanitized.hasDonorProfile = Boolean(donorInfo);
-      sanitized.status = sanitized.isActive ? 'ACTIVE' : 'INACTIVE';
+      sanitized.accountStatus = accountStatus;
+      sanitized.status = accountStatus;
+      sanitized.deactivatedAt = toIsoString(data.deactivatedAt);
+      sanitized.suspendedAt = toIsoString(data.suspendedAt);
+      sanitized.statusReason = data.suspensionReason || data.deactivationReason || null;
       sanitized.joined = sanitized.createdAt ? sanitized.createdAt.split('T')[0] : null;
       users.push(sanitized);
     });
@@ -365,6 +386,12 @@ const updateUserByAdmin = async (req, res, next) => {
         } else if (currentUserData.isActive === false) {
           updates.restoredAt = now;
           updates.restoredBy = String(req.user.id);
+          updates.deactivatedAt = null;
+          updates.deactivatedBy = null;
+          updates.deactivationReason = null;
+          updates.suspendedAt = null;
+          updates.suspendedBy = null;
+          updates.suspensionReason = null;
         }
       }
       if (isVerified !== undefined) updates.isVerified = Boolean(isVerified);
@@ -374,6 +401,15 @@ const updateUserByAdmin = async (req, res, next) => {
       updatedSnapshotData = { ...currentUserData, ...updates };
       transaction.update(userRef, updates);
     });
+
+    // Clear non-permanent deactivation tombstone when explicitly reactivated by admin
+    if (isActive === true) {
+      const tombRef = db.collection(DELETED_ACCOUNTS_COLLECTION).doc(targetId);
+      const tombSnap = await tombRef.get();
+      if (tombSnap.exists && tombSnap.data().deletionType !== 'PERMANENT_DELETE') {
+        await tombRef.delete().catch(() => {});
+      }
+    }
 
     // Synchronize Firebase Auth custom claims, disabled state & refresh token revocation
     if (auth && (hasConfiguredCredentials() || process.env.FIREBASE_AUTH_EMULATOR_HOST)) {
@@ -616,6 +652,197 @@ const getNotificationFailures = async (req, res, next) => {
   }
 };
 
+const getAccountLifecycleOverview = async (req, res, next) => {
+  try {
+    assertDatabaseAvailable();
+    const [usersSnap, recoverySnap, deletedSnap] = await Promise.all([
+      db.collection(USERS_COLLECTION).get(),
+      db.collection(RECOVERY_REQUESTS_COLLECTION).get(),
+      db.collection(DELETED_ACCOUNTS_COLLECTION).get()
+    ]);
+
+    const userIds = new Set(usersSnap.docs.map((d) => d.id));
+    let activeUsersCount = 0;
+    let suspendedUsersCount = 0;
+    let deactivatedUsersCount = 0;
+    usersSnap.docs.forEach((d) => {
+      const data = d.data() || {};
+      if (data.isActive !== false) {
+        activeUsersCount += 1;
+      } else if (data.deactivatedAt) {
+        deactivatedUsersCount += 1;
+      } else {
+        suspendedUsersCount += 1;
+      }
+    });
+
+    const recoveryRequests = recoverySnap.docs
+      .map((d) => formatRecoveryRequestOutput(d.id, d.data()))
+      .sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
+
+    const deletedAccounts = deletedSnap.docs
+      .map((d) => {
+        const dt = d.data() || {};
+        return {
+          uid: d.id,
+          previousRole: dt.previousRole || 'USER',
+          deletionType: dt.deletionType || 'DEACTIVATION',
+          allowReRegistration: Boolean(dt.allowReRegistration),
+          firebaseAuthDeleted: dt.firebaseAuthDeleted !== false,
+          reconciliationRequired: Boolean(dt.reconciliationRequired),
+          reconciliationError: dt.reconciliationError || null,
+          reason: dt.reason || '',
+          actedAt: toIsoString(dt.deletedAt || dt.deactivatedAt),
+          actedBy: dt.deletedBy || dt.deactivatedBy || null
+        };
+      })
+      .sort((a, b) => new Date(b.actedAt || 0) - new Date(a.actedAt || 0));
+
+    const missingCandidateIds = new Map();
+    const fbRuntimeReady = Boolean(
+      auth &&
+        typeof auth.listUsers === 'function' &&
+        (hasConfiguredCredentials() || process.env.FIREBASE_AUTH_EMULATOR_HOST)
+    );
+    if (fbRuntimeReady) {
+      let nextPageToken = undefined;
+      do {
+        const page = await auth.listUsers(1000, nextPageToken);
+        for (const u of page.users || []) {
+          if (!userIds.has(String(u.uid))) {
+            missingCandidateIds.set(String(u.uid), u.email || null);
+          }
+        }
+        nextPageToken = page.pageToken;
+      } while (nextPageToken);
+    }
+
+    recoveryRequests.forEach((r) => {
+      if (!userIds.has(String(r.uid)) && !missingCandidateIds.has(String(r.uid))) {
+        missingCandidateIds.set(String(r.uid), r.email || null);
+      }
+    });
+
+    const missingProfileAccounts = await Promise.all(
+      [...missingCandidateIds.entries()].map(async ([uid, fallbackEmail]) => {
+        const inspected = await inspectMissingProfileAccount(uid, fallbackEmail);
+        return {
+          uid: inspected.uid,
+          email: inspected.email,
+          displayName: inspected.displayName,
+          emailVerified: inspected.emailVerified,
+          disabled: inspected.disabled,
+          priorClaimRole: inspected.priorClaimRole,
+          hadPrivilegedHistory: inspected.hadPrivilegedHistory,
+          eligibility: inspected.eligibility,
+          linkedRecordsSummary: inspected.linkedRecordsSummary,
+          hasRecoveryRequest: Boolean(inspected.recoveryRequest),
+          recoveryRequestStatus: inspected.recoveryRequest ? inspected.recoveryRequest.status : null
+        };
+      })
+    );
+
+    const pendingRecoveryCount = recoveryRequests.filter((r) => r.status === 'PENDING').length;
+
+    return sendSuccess(res, 'Account lifecycle overview retrieved successfully', {
+      summary: {
+        activeUsersCount,
+        suspendedUsersCount,
+        deactivatedUsersCount,
+        missingProfileCount: missingProfileAccounts.length,
+        pendingRecoveryCount,
+        deletedTombstonesCount: deletedAccounts.length
+      },
+      recoveryRequests,
+      missingProfileAccounts,
+      deletedAccounts
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+const reviewAccountRecoveryRequest = async (req, res, next) => {
+  try {
+    const result = await reviewRecoveryRequest({
+      targetUid: req.params.uid,
+      decision: req.body.decision,
+      note: req.body.note,
+      overrideName: req.body.name,
+      overridePhone: req.body.phone,
+      adminUserId: req.user.id
+    });
+    return sendSuccess(
+      res,
+      result.decision === 'APPROVED'
+        ? 'Account profile restored cleanly under its original UID'
+        : 'Account recovery request rejected',
+      result
+    );
+  } catch (error) {
+    if (error && error.statusCode) {
+      return sendError(res, error.message, [], error.statusCode);
+    }
+    return next(error);
+  }
+};
+
+const restoreMissingProfileByAdmin = async (req, res, next) => {
+  try {
+    const restoredUser = await restoreMissingPublicProfile({
+      targetUid: req.params.uid,
+      adminUserId: req.user.id,
+      note: req.body.note || 'Restored via Administrator Account Lifecycle Console',
+      overrideName: req.body.name,
+      overridePhone: req.body.phone
+    });
+    return sendSuccess(res, 'Public user profile restored cleanly under original UID', restoredUser);
+  } catch (error) {
+    if (error && error.statusCode) {
+      return sendError(res, error.message, [], error.statusCode);
+    }
+    return next(error);
+  }
+};
+
+const deleteAccountPermanently = async (req, res, next) => {
+  try {
+    const result = await permanentlyDeleteUserAccount(req.params.id, {
+      confirmText: req.body.confirmText,
+      confirmTargetId: req.body.confirmTargetId,
+      reason: req.body.reason,
+      allowReRegistration: req.body.allowReRegistration !== false,
+      actingAdminId: req.user.id
+    });
+    return sendSuccess(
+      res,
+      result.reconciliationRequired
+        ? 'Firestore profile removed and Auth disabled, but Firebase Auth deletion requires reconciliation'
+        : 'Account permanently deleted with clinical & audit history preserved',
+      result
+    );
+  } catch (error) {
+    if (error && error.statusCode) {
+      return sendError(res, error.message, [], error.statusCode);
+    }
+    return next(error);
+  }
+};
+
+const reconcileUserDeletion = async (req, res, next) => {
+  try {
+    const result = await reconcileInterruptedDeletion(req.params.id, {
+      actingAdminId: req.user.id
+    });
+    return sendSuccess(res, 'Interrupted account deletion reconciled cleanly', result);
+  } catch (error) {
+    if (error && error.statusCode) {
+      return sendError(res, error.message, [], error.statusCode);
+    }
+    return next(error);
+  }
+};
+
 module.exports = {
   getDashboardStats,
   getAdminUsers,
@@ -626,5 +853,10 @@ module.exports = {
   getAdminInventory,
   getAdminAuditLogs,
   getIntegrityReport,
-  getNotificationFailures
+  getNotificationFailures,
+  getAccountLifecycleOverview,
+  reviewAccountRecoveryRequest,
+  restoreMissingProfileByAdmin,
+  deleteAccountPermanently,
+  reconcileUserDeletion
 };

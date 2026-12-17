@@ -380,3 +380,173 @@
     font-size: 1.2rem;
   }
 }
+
+/* OBMS 4.0.1 - Three-Option Registration Selector & Account Recovery UI */
+.reg-path-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.reg-path-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 0.4rem;
+  padding: 0.9rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-color);
+  background: var(--bg-body);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+  width: 100%;
+}
+
+.reg-path-card:hover {
+  border-color: var(--primary-border);
+  background: #ffffff;
+  transform: translateY(-1px);
+}
+
+.reg-path-card:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+.reg-path-card.active {
+  border-color: var(--primary-color);
+  background: var(--primary-light);
+  box-shadow: 0 4px 12px rgba(193, 18, 31, 0.12);
+}
+
+.reg-path-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.95rem;
+}
+
+.reg-path-card.active .reg-path-icon {
+  background: var(--primary-color);
+  border-color: var(--primary-color);
+  color: #ffffff;
+}
+
+.reg-path-title {
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: var(--text-primary);
+}
+
+.reg-path-card.active .reg-path-title {
+  color: var(--primary-color);
+}
+
+.reg-path-desc {
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.reg-stepper-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  padding: 0.85rem;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  border-radius: var(--radius-md);
+  margin-bottom: 1.25rem;
+}
+
+.reg-stepper-item {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.reg-stepper-item.current {
+  color: #9B111E;
+  font-weight: 700;
+}
+
+.reg-stepper-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1px solid #FECACA;
+  color: #C1121F;
+  font-weight: 700;
+  font-size: 0.72rem;
+  margin-right: 0.3rem;
+}
+
+.reg-stepper-item.current .reg-stepper-num {
+  background: #C1121F;
+  border-color: #C1121F;
+  color: #ffffff;
+}
+
+.auth-quick-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.auth-quick-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.55rem 0.4rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-body);
+  color: var(--text-primary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.auth-quick-pill i {
+  color: var(--primary-color);
+}
+
+.auth-quick-pill:hover {
+  border-color: var(--primary-color);
+  background: var(--primary-light);
+  color: var(--primary-color);
+}
+
+.recovery-panel {
+  margin-top: 1rem;
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid #FECACA;
+  background: #FEF2F2;
+  text-align: left;
+}
+
+@media (max-width: 680px) {
+  .reg-path-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .reg-stepper-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

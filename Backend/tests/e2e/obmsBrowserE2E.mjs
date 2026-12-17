@@ -1310,4 +1310,61 @@ describe('OBMS Browser E2E Suite (Edge Headless + Mock Backend)', () => {
     await browser.send('Emulation.clearDeviceMetricsOverride');
     assert.strictEqual(browser.exceptions.length, 0);
   });
+
+  test('OBMS v4.0.1 — Three-Option Registration Accessibility (Individual, Hospital, Blood Bank) across Landing, Mobile Nav, Login & Onboarding', async () => {
+    // 1. Desktop landing page displays all 3 registration pathways cleanly
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await browser.navigate(`http://127.0.0.1:${fePort}/`);
+    await browser.waitForText('#landingRegistrationChoices', 'Hospital');
+    const landingPaths = JSON.parse(await browser.eval(`JSON.stringify({
+      hasIndividual: !!document.getElementById('landingRegIndividualBtn'),
+      hasHospital: !!document.getElementById('landingRegHospitalBtn'),
+      hasBloodBank: !!document.getElementById('landingRegBloodBankBtn')
+    })`));
+    assert.deepStrictEqual(landingPaths, { hasIndividual: true, hasHospital: true, hasBloodBank: true });
+
+    // 2. Mobile nav drawer (375px) surfaces Individual, Hospital & Blood Bank without overlap
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
+    await browser.click('.mobile-toggle-btn');
+    await browser.waitFor(async () => await browser.eval('document.getElementById("navLinksPublic")?.classList.contains("open") === true'));
+    const mobileLinks = JSON.parse(await browser.eval(`JSON.stringify({
+      individual: !!document.querySelector('#navLinksPublic a[href*="type=individual"]'),
+      hospital: !!document.querySelector('#navLinksPublic a[href*="type=hospital"]'),
+      bloodBank: !!document.querySelector('#navLinksPublic a[href*="type=blood_bank"]')
+    })`));
+    assert.deepStrictEqual(mobileLinks, { individual: true, hospital: true, bloodBank: true });
+
+    // 3. Clicking Hospital registration route selects Hospital card, shows 4-step Institutional Roadmap & preserves returnUrl to login
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await browser.navigate(`http://127.0.0.1:${fePort}/pages/register.html?type=hospital`);
+    await browser.waitForText('#registerAccountTypeGrid', 'Hospital');
+    const regHospitalState = JSON.parse(await browser.eval(`JSON.stringify({
+      hospitalActive: document.getElementById('regOptHospital')?.classList.contains('active'),
+      roadmapVisible: !document.getElementById('orgOnboardingRoadmap')?.classList.contains('d-none'),
+      roadmapText: document.getElementById('orgOnboardingRoadmap')?.innerText || '',
+      loginHref: document.querySelector('.auth-footer a[href*="login.html"]')?.getAttribute('href') || ''
+    })`));
+    assert.strictEqual(regHospitalState.hospitalActive, true);
+    assert.strictEqual(regHospitalState.roadmapVisible, true);
+    assert.match(regHospitalState.roadmapText, /Hospital Application/i);
+    assert.match(regHospitalState.loginHref, /organization-onboarding\.html/);
+
+    // 4. Switching interactively to Blood Bank updates roadmap & preserves organization-onboarding?type=BLOOD_BANK
+    await browser.click('#regOptBloodBank');
+    const regBankState = JSON.parse(await browser.eval(`JSON.stringify({
+      bankActive: document.getElementById('regOptBloodBank')?.classList.contains('active'),
+      roadmapText: document.getElementById('orgOnboardingRoadmap')?.innerText || '',
+      loginHref: document.querySelector('.auth-footer a[href*="login.html"]')?.getAttribute('href') || ''
+    })`));
+    assert.strictEqual(regBankState.bankActive, true);
+    assert.match(regBankState.roadmapText, /Blood Bank Application/i);
+    assert.match(regBankState.loginHref, /BLOOD_BANK/);
+
+    // 5. Login page surfaces the 3-option quick bar alongside recovery & auth forms
+    await browser.navigate(`http://127.0.0.1:${fePort}/pages/login.html`);
+    await browser.waitForText('.auth-quick-options', 'Blood Bank');
+    const loginQuickCount = await browser.eval('document.querySelectorAll(".auth-quick-options a").length');
+    assert.strictEqual(loginQuickCount, 3);
+    assert.strictEqual(browser.exceptions.length, 0);
+  });
 });

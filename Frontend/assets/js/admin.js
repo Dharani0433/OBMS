@@ -251,6 +251,8 @@ function bindAdminEvents() {
 
   document.getElementById('provisionUserForm')?.addEventListener('submit', handleProvisionUser);
   document.getElementById('moderateUserForm')?.addEventListener('submit', handleModerateUser);
+  document.getElementById('deleteUserForm')?.addEventListener('submit', handlePermanentDeleteUser);
+  document.getElementById('adminRefreshLifecycleBtn')?.addEventListener('click', () => loadAccountLifecyclePanel({ silent: false }));
   document.getElementById('createBloodBankForm')?.addEventListener('submit', handleCreateBloodBank);
   document.getElementById('adminProfileForm')?.addEventListener('submit', handleSaveAdminProfile);
   document.getElementById('confirmAdminLogoutBtn')?.addEventListener('click', async () => {
@@ -315,7 +317,7 @@ async function loadViewSpecificData(view, { silent = true } = {}) {
       renderOverviewSummaries();
       break;
     case 'users':
-      await Promise.all([loadBloodBanksPanel({ silent }), loadUsersTable({ silent })]);
+      await Promise.all([loadBloodBanksPanel({ silent }), loadUsersTable({ silent }), loadAccountLifecyclePanel({ silent })]);
       break;
     case 'banks':
       await loadBloodBanksPanel({ silent });
@@ -887,8 +889,10 @@ async function loadUsersTable({ silent = false } = {}) {
     const rows = cachedUsers.map((u) => {
       const safeId = e(u.id);
       const isActive = u.isActive !== false;
+      const acctStatus = u.accountStatus || (isActive ? 'ACTIVE' : 'SUSPENDED');
       const verified = u.isVerified !== false;
       const isSelf = currentAdminId && String(u.id) === String(currentAdminId);
+      const isAdminRole = String(u.role || '').toUpperCase() === 'ADMIN';
       const disableSelfSuspend = isSelf && isActive;
 
       return `
@@ -904,7 +908,8 @@ async function loadUsersTable({ silent = false } = {}) {
           <td class="font-monospace small text-nowrap">${e(u.bloodBankId || '—')}</td>
           <td class="text-nowrap">
             <div class="d-inline-flex align-items-center gap-1 flex-wrap">
-              ${window.OBMS_UI.renderStatusBadge(isActive ? 'ACTIVE' : 'INACTIVE')}
+              ${window.OBMS_UI.renderStatusBadge(acctStatus === 'DEACTIVATED' ? 'CANCELLED' : acctStatus)}
+              ${acctStatus !== 'ACTIVE' ? `<span class="badge bg-light text-secondary border">${e(acctStatus)}</span>` : ''}
               <span class="badge ${verified ? 'bg-light text-success border' : 'bg-warning-subtle text-warning border'}">${verified ? 'Email Verified' : 'Verification Pending'}</span>
             </div>
           </td>
@@ -915,6 +920,10 @@ async function loadUsersTable({ silent = false } = {}) {
               ${disableSelfSuspend
                 ? '<span class="small text-muted px-1">Current session</span>'
                 : `<button type="button" class="btn btn-table-action ${isActive ? 'btn-outline-danger' : 'btn-outline-success'}" onclick="adminQuickToggleActive('${safeId}', ${!isActive})">${isActive ? 'Suspend' : 'Activate'}</button>`
+              }
+              ${(!isSelf && !isAdminRole)
+                ? `<button type="button" class="btn btn-table-action btn-outline-danger" onclick="openDeleteUserModal('${safeId}', '${e(u.email || u.name || u.id)}')">Delete</button>`
+                : ''
               }
             </div>
           </td>
@@ -1583,9 +1592,199 @@ window.adminQuickToggleActive = async function (id, nextActive) {
   try {
     await window.OBMS_API.updateAdminUser(id, { isActive: nextActive });
     window.OBMS_UI.showToast(`User ${nextActive ? 'activated' : 'suspended'}.`, 'success');
-    await Promise.all([loadUsersTable({ silent: true }), loadAuditLogsTable({ silent: true })]);
+    await Promise.all([loadUsersTable({ silent: true }), loadAccountLifecyclePanel({ silent: true }), loadAuditLogsTable({ silent: true })]);
   } catch (err) {
     window.OBMS_UI.showToast(err.message || 'Action failed.', 'error');
+  }
+};
+
+window.openDeleteUserModal = function (userId, label) {
+  document.getElementById('delUserId').value = userId;
+  document.getElementById('delUserSummary').textContent = `Target Account: ${label || userId} (UID: ${userId})`;
+  document.getElementById('delUserReason').value = '';
+  document.getElementById('delConfirmText').value = '';
+  document.getElementById('delAllowReReg').checked = true;
+  window.OBMS_UI.openModal('deleteUserModal');
+};
+
+async function handlePermanentDeleteUser(e) {
+  e.preventDefault();
+  const btn = document.getElementById('delUserSubmitBtn');
+  const userId = document.getElementById('delUserId').value.trim();
+  const reason = document.getElementById('delUserReason').value.trim();
+  const confirmText = document.getElementById('delConfirmText').value.trim().toUpperCase();
+  const allowReRegistration = Boolean(document.getElementById('delAllowReReg').checked);
+
+  if (confirmText !== 'DELETE') {
+    window.OBMS_UI.showToast('Please type DELETE to confirm permanent account deletion.', 'error');
+    return;
+  }
+
+  btn.disabled = true;
+  try {
+    await window.OBMS_API.permanentlyDeleteUser(userId, {
+      confirmText: 'DELETE',
+      confirmTargetId: userId,
+      reason,
+      allowReRegistration
+    });
+    window.OBMS_UI.closeModal('deleteUserModal');
+    window.OBMS_UI.showToast('Account permanently deleted; clinical & audit history preserved.', 'success');
+    await Promise.all([loadUsersTable({ silent: true }), loadAccountLifecyclePanel({ silent: true }), loadAdminMetrics(), loadAuditLogsTable({ silent: true })]);
+  } catch (err) {
+    window.OBMS_UI.showToast(err.message || 'Failed to delete account.', 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function loadAccountLifecyclePanel({ silent = true } = {}) {
+  const reqEl = document.getElementById('adminRecoveryRequestsPanel');
+  const missEl = document.getElementById('adminMissingProfilesPanel');
+  const tombEl = document.getElementById('adminDeletedTombstonesPanel');
+  const badgeEl = document.getElementById('adminPendingRecoveryCount');
+  if (!reqEl || !missEl || !tombEl) return;
+
+  if (!silent) {
+    window.OBMS_UI.UIState.renderLoading(reqEl, 'Loading recovery requests...');
+    window.OBMS_UI.UIState.renderLoading(missEl, 'Checking Firebase Authentication...');
+  }
+
+  try {
+    const lifecycle = await window.OBMS_API.getAdminAccountLifecycle();
+    const e = window.OBMS_UI.escapeHtml;
+    const reqs = lifecycle.recoveryRequests || [];
+    const missing = lifecycle.missingProfileAccounts || [];
+    const tombs = lifecycle.deletedAccounts || [];
+    const pendingCount = Number(lifecycle.summary?.pendingRecoveryCount || 0);
+
+    if (badgeEl) {
+      badgeEl.textContent = `${pendingCount} pending`;
+    }
+
+    if (!reqs.length) {
+      reqEl.innerHTML = '<div class="p-3 border rounded bg-light text-muted">No profile recovery requests submitted yet.</div>';
+    } else {
+      reqEl.innerHTML = reqs.map((r) => {
+        const isPending = r.status === 'PENDING';
+        const rec = r.linkedRecordsSummary || {};
+        return `
+          <div class="p-3 border rounded mb-2 bg-white">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+              <div>
+                <div class="fw-semibold text-dark">${e(r.requestedName || r.email || r.uid)}</div>
+                <div class="text-muted">${e(r.email || '—')} &middot; <span class="font-monospace">${e(r.uid)}</span></div>
+              </div>
+              ${window.OBMS_UI.renderStatusBadge(r.status)}
+            </div>
+            <div class="mt-2 text-secondary">
+              ${r.reason ? `<div>Reason: ${e(r.reason)}</div>` : ''}
+              <div>Linked records: Donor=${rec.hasDonorProfile ? (rec.bloodGroup || 'Yes') : 'No'}, Requests=${rec.requests || 0}, Donations=${rec.donations || 0}, Appts=${rec.appointments || 0}</div>
+            </div>
+            ${isPending ? `
+              <div class="d-flex gap-2 mt-2">
+                <button type="button" class="btn btn-table-action btn-outline-success" onclick="reviewRecoveryDecision('${e(r.uid)}', 'APPROVE')">Approve &amp; Restore</button>
+                <button type="button" class="btn btn-table-action btn-outline-danger" onclick="reviewRecoveryDecision('${e(r.uid)}', 'REJECT')">Reject</button>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    if (!missing.length) {
+      missEl.innerHTML = '<div class="p-3 border rounded bg-light text-success">All Firebase Authentication accounts have active Firestore profiles.</div>';
+    } else {
+      missEl.innerHTML = missing.map((m) => {
+        const eligible = m.eligibility === 'ELIGIBLE_PUBLIC';
+        const rec = m.linkedRecordsSummary || {};
+        return `
+          <div class="p-3 border rounded mb-2 bg-white">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+              <div>
+                <div class="fw-semibold text-dark">${e(m.email || m.displayName || m.uid)}</div>
+                <div class="text-muted font-monospace">${e(m.uid)}</div>
+              </div>
+              <span class="badge ${eligible ? 'bg-warning-subtle text-warning border' : 'bg-danger-subtle text-danger border'}">${e(m.eligibility)}</span>
+            </div>
+            <div class="mt-1 text-secondary">
+              Email Verified: <strong>${m.emailVerified ? 'Yes' : 'No'}</strong> &middot; Requests=${rec.requests || 0}, Donations=${rec.donations || 0}
+            </div>
+            <div class="d-flex gap-2 flex-wrap mt-2">
+              ${eligible
+                ? `<button type="button" class="btn btn-table-action btn-outline-success" onclick="adminRestoreMissingProfile('${e(m.uid)}', '${e(m.email || m.uid)}')">Restore Public Profile</button>`
+                : '<span class="text-muted">Self-service/UI restoration blocked by safety policy.</span>'}
+              ${!m.hadPrivilegedHistory
+                ? `<button type="button" class="btn btn-table-action btn-outline-danger" onclick="openDeleteUserModal('${e(m.uid)}', '${e(m.email || m.uid)}')">Delete Auth Account</button>`
+                : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    if (!tombs.length) {
+      tombEl.innerHTML = '<div class="p-3 border rounded bg-light text-muted">No deletion or deactivation tombstones recorded.</div>';
+    } else {
+      tombEl.innerHTML = `
+        <div class="table-responsive">
+          <table class="obms-table obms-table-compact">
+            <thead><tr><th>UID</th><th>Type</th><th>Prev Role</th><th>Auth State</th><th>Re-Registration</th><th>Reason</th><th>Acted At</th><th class="text-end">Action</th></tr></thead>
+            <tbody>
+              ${tombs.slice(0, 25).map((t) => `
+                <tr>
+                  <td class="font-monospace">${e(t.uid)}</td>
+                  <td><span class="badge bg-light text-dark border">${e(t.deletionType)}</span></td>
+                  <td>${e(t.previousRole)}</td>
+                  <td>${t.reconciliationRequired ? '<span class="badge bg-warning-subtle text-warning border">Reconciliation Needed</span>' : '<span class="badge bg-light text-success border">Clean</span>'}</td>
+                  <td>${t.allowReRegistration ? '<span class="text-success fw-semibold">Allowed</span>' : '<span class="text-danger">Blocked</span>'}</td>
+                  <td>${e(t.reason || '—')}</td>
+                  <td class="text-nowrap">${e(t.actedAt ? String(t.actedAt).slice(0, 16).replace('T', ' ') : '—')}</td>
+                  <td class="text-end">${t.reconciliationRequired ? `<button type="button" class="btn btn-table-action btn-outline-warning" onclick="adminReconcileDeletion('${e(t.uid)}')">Retry Auth Cleanup</button>` : '—'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+  } catch (err) {
+    reqEl.innerHTML = `<span class="text-danger">${window.OBMS_UI.escapeHtml(err.message || 'Unable to load lifecycle overview.')}</span>`;
+  }
+}
+
+window.reviewRecoveryDecision = async function (uid, decision) {
+  const verb = decision === 'APPROVE' ? 'approve and restore public profile for' : 'reject recovery request for';
+  const note = window.prompt(`Optional administrator note to ${verb} UID ${uid}:`, '');
+  if (note === null) return;
+  try {
+    await window.OBMS_API.reviewRecoveryRequest(uid, { decision, note: note.trim() || undefined });
+    window.OBMS_UI.showToast(`Recovery request ${decision === 'APPROVE' ? 'approved & profile restored' : 'rejected'}.`, 'success');
+    await Promise.all([loadUsersTable({ silent: true }), loadAccountLifecyclePanel({ silent: true }), loadAdminMetrics(), loadAuditLogsTable({ silent: true })]);
+  } catch (err) {
+    window.OBMS_UI.showToast(err.message || 'Recovery review failed.', 'error');
+  }
+};
+
+window.adminRestoreMissingProfile = async function (uid, label) {
+  if (!window.confirm(`Restore verified public USER profile for ${label} (UID: ${uid}) under its original UID?`)) return;
+  try {
+    await window.OBMS_API.restoreMissingProfileByAdmin(uid, { note: 'Verified restoration from Account Lifecycle Console' });
+    window.OBMS_UI.showToast('Missing public profile restored cleanly.', 'success');
+    await Promise.all([loadUsersTable({ silent: true }), loadAccountLifecyclePanel({ silent: true }), loadAdminMetrics(), loadAuditLogsTable({ silent: true })]);
+  } catch (err) {
+    window.OBMS_UI.showToast(err.message || 'Profile restoration failed.', 'error');
+  }
+};
+
+window.adminReconcileDeletion = async function (uid) {
+  if (!window.confirm(`Retry Firebase Auth deletion cleanup for tombstone UID ${uid}?`)) return;
+  try {
+    await window.OBMS_API.reconcileUserDeletion(uid);
+    window.OBMS_UI.showToast('Interrupted account deletion reconciled cleanly.', 'success');
+    await Promise.all([loadAccountLifecyclePanel({ silent: true }), loadAuditLogsTable({ silent: true })]);
+  } catch (err) {
+    window.OBMS_UI.showToast(err.message || 'Deletion reconciliation failed.', 'error');
   }
 };
 
